@@ -1,0 +1,11 @@
+theme: book
+lang: en
+vars:
+  title: Mostly Harmless Compilers
+files:
+  - 00-preface.md
+  - 01-how-a-compiler-works.md
+  - 02-where-does-a-token-end.md
+outputs:
+  print:
+    format: pdf

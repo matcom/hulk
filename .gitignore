@@ -26,5 +26,5 @@ gemini.log
 hulk-vscode.vsix
 
 # Scriptorium pilot
-/build/pilot/
-/book/calculator.py
+/build/opening/
+/book/lexer.py

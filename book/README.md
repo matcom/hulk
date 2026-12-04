@@ -1,19 +1,26 @@
 # Mostly Harmless Compilers
 
-The pilot is [A Calculator for HULK](01-a-calculator-for-hulk.md). The chapter
-contains the source of the Python calculator.
+Start with the [preface](00-preface.md), then read [How a Compiler
+Works](01-how-a-compiler-works.md) and [Where Does a Token
+End?](02-where-does-a-token-end.md).
 
-Use a Python environment with Scriptorium from a checkout at [`feeed4b`](https://github.com/gia-uh/scriptorium/commit/feeed4beeef4f886b4d942a3bbb4a4429418f921) or later. Install the highlighting plugin in editable mode so it can
-read the version of `syntax/hulk.yaml` in this checkout.
+Use a Python environment with Scriptorium from a checkout at
+[`feeed4b`](https://github.com/gia-uh/scriptorium/commit/feeed4beeef4f886b4d942a3bbb4a4429418f921)
+or later. Install the highlighting plugin in editable mode so it can read
+the version of `syntax/hulk.yaml` in this checkout. Run these commands from
+the repository root:
 
 ```bash
 uv pip install --python python -e book/highlighting
-scriptorium tangle book/01-a-calculator-for-hulk.md -d build/pilot
-python build/pilot/calculator.py input.hulk
+scriptorium tangle book/02-where-does-a-token-end.md -d build/opening
 python book/check_pilot.py
-scriptorium render book/01-a-calculator-for-hulk.md --html -o build/pilot/chapter.html
+scriptorium render book/scriptorium.yaml --html -o build/opening/book.html
+scriptorium render book/scriptorium.yaml --only print -o build/opening/book.pdf
 ```
 
-The test uses the Scriptorium executable next to the active Python interpreter.
-It checks the chapter's prose-to-code rhythm, each tangled fragment's size, the
-generated Python's nesting depth, and the calculator's output and diagnostics, and highlighting in the rendered chapter.
+The check uses the Scriptorium executable next to the active Python
+interpreter. It checks the source blocks, the generated lexer and its
+diagnostics, and the highlighting and visibility of the rendered code.
+
+The compilation mountain is from the [MATCOM compilers
+course](https://github.com/matcom/compilers/blob/8dd10297186b48784278655d348027efdd0b172b/graphics/mountain.svg).
