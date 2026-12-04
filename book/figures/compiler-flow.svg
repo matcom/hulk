@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="318" viewBox="0 0 560 318" role="img" aria-labelledby="title description">
+  <title id="title">Schematic translation of the conditional program</title>
+  <desc id="description">Initialize a, test the comparison, and follow exactly one branch. Both branches write result before they join. Then print reads result.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#41556c"/>
+    </marker>
+  </defs>
+  <rect width="560" height="318" fill="#ffffff"/>
+  <g fill="none" stroke="#41556c" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M280 54 V76"/>
+    <path d="M196 103 H137 V155"/>
+    <path d="M364 103 H423 V155"/>
+    <path d="M137 202 V233 H271"/>
+    <path d="M423 202 V233 H289"/>
+    <path d="M280 241 V263"/>
+  </g>
+  <g fill="#eff3f8" stroke="#41556c" stroke-width="1.5">
+    <rect x="198" y="14" width="164" height="40" rx="5"/>
+    <path d="M280 77 L364 103 L280 129 L196 103 Z"/>
+    <rect x="58" y="156" width="158" height="46" rx="5"/>
+    <rect x="344" y="156" width="158" height="46" rx="5"/>
+    <circle cx="280" cy="233" r="8"/>
+    <rect x="198" y="264" width="164" height="40" rx="5"/>
+  </g>
+  <g fill="#18283b" font-family="monospace" font-size="19" text-anchor="middle">
+    <text x="280" y="40">a ← 0</text>
+    <text x="280" y="110">a ≤ 0?</text>
+    <text x="137" y="185">result ← 10</text>
+    <text x="423" y="185">result ← 20</text>
+    <text x="280" y="291">print(result)</text>
+  </g>
+  <g fill="#31465f" font-family="sans-serif" font-size="16">
+    <text x="92" y="131">true</text>
+    <text x="437" y="131">false</text>
+    <text x="265" y="219">join</text>
+  </g>
+</svg>

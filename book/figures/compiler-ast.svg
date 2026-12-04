@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="340" viewBox="0 0 640 340" role="img" aria-labelledby="title description">
+  <title id="title">Abstract syntax tree of the conditional program</title>
+  <desc id="description">Let declares a and initializes it to 0. Its body calls print with an if expression. The if has a comparison and two numeric branches. A marks the declaration and its resolved use.</desc>
+  <rect width="640" height="340" fill="#ffffff"/>
+  <g fill="none" stroke="#64748b" stroke-width="2">
+    <path d="M288 52 L92 90 M304 52 L222 90 M335 52 L421 90"/>
+    <path d="M421 124 V153"/>
+    <path d="M397 187 L282 219 M421 187 V219 M445 187 L547 219"/>
+    <path d="M263 253 L206 286 M300 253 L350 286"/>
+  </g>
+  <g fill="#eff3f8" stroke="#41556c" stroke-width="1.5">
+    <rect x="273" y="18" width="94" height="34" rx="5"/>
+    <rect x="19" y="90" width="146" height="34" rx="5"/>
+    <rect x="172" y="90" width="100" height="34" rx="5"/>
+    <rect x="358" y="90" width="126" height="34" rx="5"/>
+    <rect x="375" y="153" width="92" height="34" rx="5"/>
+    <rect x="233" y="219" width="98" height="34" rx="5"/>
+    <rect x="371" y="219" width="100" height="34" rx="5"/>
+    <rect x="494" y="219" width="106" height="34" rx="5"/>
+    <rect x="142" y="286" width="128" height="34" rx="5"/>
+    <rect x="300" y="286" width="100" height="34" rx="5"/>
+  </g>
+  <g fill="#18283b" font-family="sans-serif" font-size="17" text-anchor="middle">
+    <text x="320" y="41">Let</text>
+    <text x="92" y="113">Declare a [A]</text>
+    <text x="222" y="113">Number 0</text>
+    <text x="421" y="113">Call print</text>
+    <text x="421" y="176">If</text>
+    <text x="282" y="242">Compare ≤</text>
+    <text x="421" y="242">Number 10</text>
+    <text x="547" y="242">Number 20</text>
+    <text x="206" y="309">Read a [A]</text>
+    <text x="350" y="309">Number 0</text>
+  </g>
+  <g fill="#31465f" font-family="sans-serif" font-size="14">
+    <text x="116" y="70">binding</text>
+    <text x="265" y="83">initializer</text>
+    <text x="383" y="69">body</text>
+    <text x="431" y="144">argument</text>
+    <text x="290" y="196">condition</text>
+    <text x="430" y="208">then</text>
+    <text x="506" y="199">else</text>
+    <text x="195" y="269">left</text>
+    <text x="338" y="270">right</text>
+  </g>
+</svg>

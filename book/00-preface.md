@@ -1,8 +1,10 @@
 # Preface {.unnumbered}
 
-A compiler takes a program that expresses an idea in one language and produces a program that expresses the same idea in another. How do you keep the idea intact when the two languages give you very different operations? This book answers that question by building a compiler for HULK.
+A compiler translates a program from one language into another. How do you preserve the program's behavior when the two languages give you different operations? This book answers that question by building a compiler for HULK.
 
-You should be comfortable with functions, recursion, lists, and trees. We introduce the language theory as we need it. At each question, try to predict the result or trace the next step before reading on.
+You should be comfortable with functions, recursion, lists, and trees. We introduce the language theory as we need it.
+
+When a chapter poses a question, predict the result, then trace the example by hand. Use the diagrams to track what changes at each step. Then inspect the implementation or try writing it yourself. Use the worked variants to see how a change in the input affects your trace.
 
 ## The three parts
 
@@ -14,9 +16,9 @@ You should be comfortable with functions, recursion, lists, and trees. We introd
 
 ## Reading and running the book
 
-The book contains the compiler's implementation and produces both the web book and the PDF. Visible blocks explain how the compiler works. Supporting blocks can prepare examples and check results without appearing on the page.
+The chapters are the source of the compiler implementation, and Scriptorium renders them as a web book and a PDF. Tangling extracts and assembles code fragments into source files. Supporting blocks can prepare examples and check results without appearing on the page.
 
-Use the [checkout instructions](README.md) to set up Scriptorium and the HULK highlighter. From the repository root, extract the lexer to `build/opening/lexer.py` and check the opening. Edit the chapter to change the generated code.
+Use the [checkout instructions](README.md) to set up Scriptorium and the HULK highlighter. From the repository root, extract the lexer to `build/opening/lexer.py` and check the opening. To change the lexer, edit the chapter and tangle it again.
 
 ```bash
 scriptorium tangle book/02-where-does-a-token-end.md -d build/opening

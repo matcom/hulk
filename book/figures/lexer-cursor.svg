@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="510" height="250" viewBox="0 0 510 250" role="img" aria-labelledby="title description">
+  <title id="title">Cursor positions while scanning a&lt;=12</title>
+  <desc id="description">Offsets label the boundaries between characters. A cursor at offset zero advances to one after a, then three after the comparison operator, and finally five after the number.</desc>
+  <rect x="1" y="1" width="508" height="248" rx="12" fill="#f7fafc" stroke="#c3cfdb"/>
+  <g fill="#25364b" font-family="sans-serif" font-size="15">
+    <text x="20" y="34">Offset</text>
+    <text x="20" y="89">Start</text>
+    <text x="20" y="133">After name</text>
+    <text x="20" y="177">After operator</text>
+    <text x="20" y="221">After number</text>
+  </g>
+  <g stroke="#d0dae5" stroke-dasharray="3 4">
+    <path d="M154 45v185 M212 45v185 M270 45v185 M328 45v185 M386 45v185 M444 45v185"/>
+  </g>
+  <g fill="#25364b" font-family="monospace" text-anchor="middle">
+    <text y="34" font-size="15"><tspan x="154">0</tspan><tspan x="212">1</tspan><tspan x="270">2</tspan><tspan x="328">3</tspan><tspan x="386">4</tspan><tspan x="444">5</tspan></text>
+    <g font-size="22">
+      <text y="89"><tspan x="183">a</tspan><tspan x="241">&lt;</tspan><tspan x="299">=</tspan><tspan x="357">1</tspan><tspan x="415">2</tspan></text>
+      <text y="133"><tspan x="183">a</tspan><tspan x="241">&lt;</tspan><tspan x="299">=</tspan><tspan x="357">1</tspan><tspan x="415">2</tspan></text>
+      <text y="177"><tspan x="183">a</tspan><tspan x="241">&lt;</tspan><tspan x="299">=</tspan><tspan x="357">1</tspan><tspan x="415">2</tspan></text>
+      <text y="221"><tspan x="183">a</tspan><tspan x="241">&lt;</tspan><tspan x="299">=</tspan><tspan x="357">1</tspan><tspan x="415">2</tspan></text>
+    </g>
+  </g>
+  <path d="M154 68v24 M212 112v24 M328 156v24 M444 200v24" stroke="#007068" stroke-width="4" stroke-linecap="round"/>
+</svg>
