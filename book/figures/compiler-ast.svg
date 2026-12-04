@@ -14,13 +14,13 @@
     <rect x="172" y="90" width="100" height="34" rx="5"/>
     <rect x="358" y="90" width="126" height="34" rx="5"/>
     <rect x="375" y="153" width="92" height="34" rx="5"/>
-    <rect x="233" y="219" width="98" height="34" rx="5"/>
+    <rect x="226" y="219" width="112" height="34" rx="5"/>
     <rect x="371" y="219" width="100" height="34" rx="5"/>
     <rect x="494" y="219" width="106" height="34" rx="5"/>
     <rect x="142" y="286" width="128" height="34" rx="5"/>
     <rect x="300" y="286" width="100" height="34" rx="5"/>
   </g>
-  <g fill="#18283b" font-family="sans-serif" font-size="17" text-anchor="middle">
+  <g fill="#18283b" font-family="sans-serif" font-size="18" text-anchor="middle">
     <text x="320" y="41">Let</text>
     <text x="92" y="113">Declare a [A]</text>
     <text x="222" y="113">Number 0</text>
@@ -32,7 +32,7 @@
     <text x="206" y="309">Read a [A]</text>
     <text x="350" y="309">Number 0</text>
   </g>
-  <g fill="#31465f" font-family="sans-serif" font-size="14">
+  <g fill="#31465f" font-family="sans-serif" font-size="16">
     <text x="116" y="70">binding</text>
     <text x="265" y="83">initializer</text>
     <text x="383" y="69">body</text>

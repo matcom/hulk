@@ -35,7 +35,7 @@ The tokens tell us that `if`, `(`, and `a` occur in that order. We still need to
 
 The parser builds an **abstract syntax tree**, or AST. It keeps a binding for `a`, a call to `print`, and an `if` node with a condition and two branches. It can leave out the punctuation that already served its purpose. The Part I chapters on parsing and expressions show how to build those trees and how precedence affects their shape.
 
-<img src="figures/compiler-ast.svg" alt="The let expression declares a and initializes it to 0. Its body calls print with an if expression. The if compares a with 0 and yields 10 or 20. Both occurrences marked A refer to the declaration." style="width: 100%; height: auto; display: block; margin: auto;">
+<img src="figures/compiler-ast.svg" alt="The let expression declares a and initializes it to 0. Its body calls print with an if expression. The if compares a with 0 and yields 10 or 20. Both occurrences marked A refer to the declaration." style="width: 100%; max-width: 460px; height: auto; display: block; margin: auto;">
 
 Follow the parentheses in the source line. The one at column 30 closes the condition, while the one at column 42 closes the argument list. In the tree, the entire `if` is a single argument to `print`. The two numbers in the branches are children of the `if`, and the operands of `<=` belong to a separate child, the condition. The edges record these relationships without the parentheses. This diagram also carries the binding mark added during semantic analysis.
 
@@ -57,7 +57,7 @@ We can walk the analyzed tree and run the program directly. Bind `a` to zero, ev
 
 On the way down the mountain, the **code generator** expresses the same choices as instructions. A tree edge can tell an evaluator which child to visit. An instruction sequence needs a test and a way to jump to the selected branch. It also needs a place for that branch to put the argument to `print`.
 
-<img src="figures/compiler-flow.svg" alt="Schematic translation. Set a to 0 and test a less than or equal to 0. The true path writes 10 to result and the false path writes 20. Both paths join before print reads result." style="width: 90%; height: auto; display: block; margin: auto;">
+<img src="figures/compiler-flow.svg" alt="Schematic translation. Set a to 0 and test a less than or equal to 0. The true path writes 10 to result and the false path writes 20. Both paths join before print reads result." style="width: 100%; max-width: 380px; height: auto; display: block; margin: auto;">
 
 This is a schematic translation. The boxes group operations and the arrows show where execution can go next. The temporary `result` represents storage reserved by the translation. Each branch writes that same temporary, and both branch exits go to the join. The call after the join can read the temporary because every path reaching it has written a value there. The Part II chapters on expressions and control flow show how these choices become BANNER instructions.
 

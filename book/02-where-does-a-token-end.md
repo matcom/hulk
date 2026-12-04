@@ -15,7 +15,7 @@ Use a small set of rules for this example. A name starts with an ASCII letter an
 
 The cursor marks the next character that has yet to be consumed. Its offset is the number of characters to its left, so it starts at zero. In `a<=12`, the character offsets are 0 for `a`, 1 for `<`, 2 for `=`, 3 for `1`, and 4 for `2`. Offset 5 is the boundary just after the source. Keep the start of the current token fixed while considering possible ends.
 
-![The cursor begins before a, then moves past a, past the two characters of <=, and past 12 to the end.](figures/lexer-cursor.svg)
+<img src="figures/lexer-cursor.svg" alt="The cursor begins before a, then moves past a, past the two characters of &lt;=, and past 12 to the end." style="width: 100%; max-width: 355px; height: auto; display: block; margin: auto;">
 
 At offset 0, the name rule accepts `a`. A longer name would need a permitted continuation character at offset 1. The next character is `<`, so the longest accepted prefix is `a`. Emit a name and move the cursor one place. The `<` is still available for the next token.
 
