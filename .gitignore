@@ -24,3 +24,7 @@ pages/_book/
 # Hulk
 gemini.log
 hulk-vscode.vsix
+
+# Scriptorium pilot
+/build/opening/
+/book/lexer.py

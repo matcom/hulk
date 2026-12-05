@@ -1,0 +1,14 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hulk-book-highlighting"
+version = "0.1.0"
+dependencies = ["pygments", "pyyaml"]
+
+[project.entry-points."pygments.lexers"]
+hulk = "hulk_book_lexer:HulkLexer"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hulk_book_lexer"]
