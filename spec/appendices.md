@@ -4,6 +4,8 @@
 
 # B · Surface forms {.unnumbered .outline #app-surface-forms}
 
+**Semicolons.** Separate consecutive expressions in a block with `;`. A single trailing `;` is optional after the [entry expression](#sec-hello-hulk) or the last expression of a [nonempty block](#sec-blocks-and-sequencing). It does not discard the result.
+
 # C · Predefined environment {.unnumbered .outline #app-predefined-environment}
 
 # D · Type and effect relations {.unnumbered .outline #app-type-and-effect-relations}

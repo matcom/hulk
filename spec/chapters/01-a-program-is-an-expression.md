@@ -50,6 +50,8 @@ print(
 
 Notice that we have written a single expression on three lines. A line break does not end an expression in HULK. The opening parenthesis after `print` introduces the argument of the call, and the closing parenthesis indicates where the call ends.
 
+A semicolon separates consecutive expressions in a block. A line break alone cannot serve as a separator. As with the entry expression, the semicolon after the last expression in a block is optional. We will examine this rule in [Section 2.3](#sec-blocks-and-sequencing).
+
 Outside a string literal, two consecutive slashes introduce a *comment*. The comment extends to the end of the line. In particular, if we move the closing parenthesis after the word `argument` on the same line, it becomes part of the comment and the call is incomplete.
 
 Spaces, tabs, line breaks and comments can separate the individual symbols of a program. You can write `print ("Hello world")` with a space before the opening parenthesis. You cannot write `pr int` in place of `print`, since these are two separate names.
