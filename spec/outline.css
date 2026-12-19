@@ -1,0 +1,37 @@
+/* Compact chapter entries until each chapter acquires its own text. */
+h1.outline {
+  font-size: 15pt;
+  margin: 8mm 0 2mm;
+  line-height: 1.25;
+  break-after: avoid;
+}
+h1.outline:not(.unnumbered)::before {
+  display: inline-block;
+  min-width: 2em;
+  font: 600 0.9em var(--heading-font);
+  margin: 0;
+}
+h1.part, h1.unnumbered { line-height: 1.15; }
+h1.part { break-before: auto; margin-bottom: 12mm; }
+p { text-indent: 0; text-align: left; hyphens: none; }
+p:has(> a[href^="#part-"]), p:has(> a[href="#appendices"]) {
+  font-family: var(--heading-font);
+  font-size: 11pt;
+  margin: 1.1mm 0;
+}
+@media print {
+  p > a[href^="#part-"]::after, p > a[href="#appendices"]::after {
+    content: target-counter(attr(href url), page);
+    float: right;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+}
+@media screen {
+  body.document .page.titlepage { width: 100%; height: auto; padding: 3rem 0; }
+  body.document .tp-title { font-size: clamp(2rem, 6vw, 3rem); }
+  body.document .pagebreak { margin: 3rem 0; border-top: 1px solid #ccd7d3; }
+  body.document h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); }
+  body.document h1.outline { font-size: 1.2rem; }
+  body.document .unit { overflow-wrap: anywhere; }
+}

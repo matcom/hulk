@@ -1,0 +1,40 @@
+theme: book
+lang: en
+css: outline.css
+vars:
+  title: The HULK Language Specification
+  subtitle: Working draft · Chapter outline
+  accent: "#226454"
+  accent-dark: "#17483d"
+files:
+  - title.md
+  - contents.md
+  - parts/01-a-program-is-an-expression.md
+  - parts/02-names-scope-and-choice.md
+  - parts/03-functions-and-recursion.md
+  - parts/04-state-and-repetition.md
+  - parts/05-numbers-text-and-equality.md
+  - parts/06-data-by-construction.md
+  - parts/07-generic-and-higher-order-functions.md
+  - parts/08-objects-and-inheritance.md
+  - parts/09-protocols-and-type-relations.md
+  - parts/10-collections-and-iteration.md
+  - parts/11-modules-and-public-interfaces.md
+  - parts/12-effects-and-authority.md
+  - parts/13-memory-ownership-and-lifetime.md
+  - parts/14-contracts-as-obligations.md
+  - parts/15-properties-and-counterexamples.md
+  - parts/16-types-that-depend-on-values.md
+  - parts/17-programs-as-proofs.md
+  - parts/18-metaprogramming-and-aspects.md
+  - parts/19-concurrent-programs.md
+  - parts/20-whole-programs-and-conformance.md
+  - appendices.md
+
+outputs:
+  print:
+    format: pdf
+    file: build/hulk-spec.pdf
+  web:
+    format: html
+    dir: build/web
