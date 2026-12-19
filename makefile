@@ -33,3 +33,9 @@ preview:
 
 dev:
 	find pages | grep qmd$ | entr make test
+
+.PHONY: spec
+spec:
+	scriptorium render spec/scriptorium.yaml
+	pdftotext -layout spec/build/hulk-spec.pdf spec/build/hulk-spec.txt
+	rift check spec

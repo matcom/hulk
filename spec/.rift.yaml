@@ -1,0 +1,20 @@
+rules:
+  # Ligatures can make different operators copy as the same text from a PDF.
+  - name: The comparison rows survive PDF extraction in source order
+    severity: error
+    extract:
+      file: chapters/01-*.md
+      regex: '^\| `([<>=!]+(?: [<>=!]+)+)` \|'
+    require:
+      in: build/hulk-spec.txt
+      as: mention
+
+  # Adjacent separators are intentional negative examples, including in tables.
+  - name: Invalid double semicolons survive PDF extraction
+    severity: error
+    extract:
+      file: chapters/02-*.md
+      regex: '`(\{ [^`\n]*;;[^`\n]*\})`'
+    require:
+      in: build/hulk-spec.txt
+      as: mention

@@ -49,3 +49,12 @@ p:has(> a[href^="#chap-"]), p:has(> a[href="#appendices"]) {
   body.document h1.outline, body.document h2.outline { font-size: 1.2rem; }
   body.document .unit { overflow-wrap: anywhere; }
 }
+
+/* Keep operator spellings intact in copied and extracted code. */
+code, pre, .hl {
+  font-variant-ligatures: none;
+  font-feature-settings: "calt" 0, "liga" 0;
+}
+
+/* Match the spacing of highlighted code when a lexer is unavailable. */
+pre.hl { margin: 0; }

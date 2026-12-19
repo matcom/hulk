@@ -48,17 +48,19 @@ print(
 )
 ```
 
-Notice that we have written a single expression on three lines. A line break does not end an expression in HULK. The opening parenthesis after `print` introduces the argument of the call, and the closing parenthesis indicates where the call ends.
+The parentheses delimit the argument of `print`. Notice that a single expression can occupy several lines.
 
-A semicolon separates consecutive expressions in a block. A line break alone cannot serve as a separator. As with the entry expression, the semicolon after the last expression in a block is optional. We will examine this rule in [Section 2.3](#sec-blocks-and-sequencing).
+A semicolon separates consecutive expressions in a block. A line break alone cannot separate them. As with the entry expression, the final semicolon is optional (see [Section 2.3](#sec-blocks-and-sequencing)).
 
-Outside a string literal, two consecutive slashes introduce a *comment*. The comment extends to the end of the line. In particular, if we move the closing parenthesis after the word `argument` on the same line, it becomes part of the comment and the call is incomplete.
+Outside a string literal, `//` introduces a *comment* that extends to the end of the line. If we move the closing parenthesis to the end of the comment line, the call is incomplete.
 
 Spaces, tabs, line breaks and comments can separate the individual symbols of a program. You can write `print ("Hello world")` with a space before the opening parenthesis. You cannot write `pr int` in place of `print`, since these are two separate names.
 
-A name, also called an *identifier*, begins with a letter and may contain letters, digits and underscores. For example, `point`, `point2` and `point_2` are valid identifiers. HULK distinguishes uppercase and lowercase letters. Thus, `Print` and `print` are different names.
+A name, also called an *identifier*, begins with a letter. The remaining characters may be letters, digits or underscores. HULK accepts Unicode letters, so `point_2`, `café`, `π` and `α2` are valid identifiers. Neither `_point` nor `2point` is valid. Identifiers are case-sensitive. Thus, `Print` and `print` are different names.
 
-Inside a string literal, spaces and slashes are part of the string. Consider the following program.
+[Appendix B](#app-surface-forms) will specify character classes and Unicode normalization.
+
+Inside a string literal, spaces and slashes are part of the string.
 
 ```hulk
 print("Type \"//\" to begin a comment.")
@@ -72,7 +74,7 @@ Type "//" to begin a comment.
 
 The sequence `\"` represents a double quote inside the string. Other *escape sequences* include `\n` for a line break, `\t` for a tab and `\\` for a single backslash.
 
-Throughout this book we will use expressions such as `print(e)` to describe a general form. In this notation, *e* stands for an expression supplied by the programmer. The parentheses belong to the call.
+When we write `print(e)` to describe the general form of a call, *e* stands for an expression. The parentheses belong to the call.
 
 \newpage
 
@@ -86,19 +88,13 @@ Consider the following three expressions.
 42 == 42
 ```
 
-Each line is a separate example. The first expression evaluates to the number 42. The second evaluates to a string containing the digits 4 and 2. The third compares two numbers for equality and evaluates to `true`.
+Each line is a separate example. The first yields the number 42, the second a string containing the digits 4 and 2, and the third the Boolean value `true`.
 
-Every expression in a valid HULK program has a *type*. The type of an expression determines which operations you can perform on its value. The types of the three expressions above are `Number`, `String` and `Boolean`, respectively. The two values of type `Boolean` are `true` and `false`.
+Every expression in a valid HULK program has a *type*. The types of the three expressions above are `Number`, `String` and `Boolean`, respectively. The two values of type `Boolean` are `true` and `false`.
 
-HULK is *statically typed*. The types of expressions are checked before the program runs. Notice that none of the examples above mentions a type. Determining a type from the expression and its context is called *type inference*.
+HULK is *statically typed*. Expressions are checked before the program runs. Determining the type of an expression from its parts and its context is called *type inference*.
 
-Consider the following program.
-
-```hulk
-print(40 + 2)
-```
-
-Both operands have type `Number`, and adding two numbers produces a number. We will write this rule as follows.
+Consider the expression `40 + 2`. Both operands have type `Number`, and adding two numbers produces a number. We will write this rule as follows.
 
 ```text
 a : Number      b : Number
@@ -108,15 +104,22 @@ a : Number      b : Number
 
 Read `a : Number` as “the expression *a* has type `Number`.” The statements above the line are the premises of the rule. When both hold, we can conclude the statement below the line.
 
-What happens if we put quotes around the second operand?
+What happens if we write `40 + "2"`? The second operand has type `String`. HULK does not implicitly convert it to a number, so the expression has a type error.
+
+The type `Unit` has exactly one value. Its literal is `()`. A successful call to `print` returns this value. What does the following program print?
 
 ```hulk
-print(40 + "2")
+print(print("Hello"))
 ```
 
-The second operand now has type `String`. HULK does not implicitly convert it to a number. The program has a type error and is rejected before execution.
+```text
+Hello
+()
+```
 
-A call to `print` is itself an expression. Its type is `Unit`, a type with a single value. All successful calls to `print` return this same value, regardless of what they write. Thus, `print(40) + 2` also has a type error. It produces no output.
+The inner call writes the first line and returns `()`. The outer call receives this value and writes the second line. All four types introduced here are *printable*. This means that each of their values has a textual representation.
+
+In `print(40) + 2`, the left operand has type `Unit`. The addition is invalid, so HULK rejects the program before it prints anything.
 
 \newpage
 
@@ -138,8 +141,8 @@ The following table lists the operators introduced in this section in order of d
 | `-` (one operand) | Negation | Right |
 | `*` `/` `%` | Multiplication, division, remainder | Left |
 | `+` `-` | Addition, subtraction | Left |
-| `<` `<=` `>` `>=` | Order comparisons | No chaining |
-| `==` `!=` | Equality, inequality | No chaining |
+| `< <= > >=` | Order comparisons | No chaining |
+| `== !=` | Equality, inequality | No chaining |
 
 The last column describes *associativity*. For example, `10 - 3 - 2` means `(10 - 3) - 2` and evaluates to 5. On the other hand, `2 ^ 3 ^ 2` means `2 ^ (3 ^ 2)` and evaluates to 512.
 
@@ -155,15 +158,58 @@ Precedence determines how operands are grouped. In each binary operation above, 
 
 ## Text and observable output {#sec-text-and-observable-output}
 
-The operator `@` concatenates two strings. For example, the following program prints `Hello world`.
+The function `print` accepts a single printable value. It evaluates its argument once, writes the textual representation of the value to standard output, appends a line break and returns `()`. Passing an expression of a nonprintable type is a static error.
 
-```hulk
-print("Hello" @ " " @ "world")
+For a string, `print` writes the characters in the string without the enclosing quotes. The Boolean values are written as `true` and `false`. The program `print({})` prints `()`, the value of an empty block (see [Section 2.3](#sec-blocks-and-sequencing)).
+
+### Writing numbers
+
+What does `print(3.50)` write? The literals `3.50` and `3.5` denote the same value. In both cases, `print` writes `3.5` followed by a line break.
+
+Each number has a default textual representation independent of the system locale. In ordinary decimal notation, HULK uses a period as the decimal separator, omits trailing zeros in the fractional part and omits the separator if the fractional part is zero.
+
+| Program | Output |
+| --- | --- |
+| `print(42)` and `print(42.0)` | `42` |
+| `print(3.50)` | `3.5` |
+| `print(7 / 2)` | `3.5` |
+| `print(1 / 4)` | `0.25` |
+
+Chapter 5 will specify rounding, scientific notation, signed zero and exceptional values.
+
+### Output traces
+
+How many lines does `print("Hello\nworld")` write?
+
+```text
+Hello
+world
 ```
 
-The expression `a @@ b` is equivalent to `a @ " " @ b`. It inserts one space between the strings. Thus, we can also write `print("Hello" @@ "world")`.
+One line break comes from the string and one from `print`. The sequence of characters written to standard output is the *output trace* of the program.
 
-Both operators group to the left and have lower precedence than addition and higher precedence than comparisons. When one operand is a string and the other is a number, HULK uses the text representation of the number. Consider the following program.
+Both `print("Hello world")` and `print("Hello\nworld")` return `()`. Their output traces differ by one character. The space in the first becomes a line break in the second.
+
+\newpage
+
+### Concatenation
+
+The expression `a @ b` concatenates the textual representations of two printable values. Writing `a @@ b` inserts one space, just as in `a @ " " @ b`.
+
+Both operators accept any two printable operands and produce a `String`. A nonprintable operand is a static error. HULK evaluates each operand once, from left to right, and uses the same textual representation as `print`. Concatenation itself writes nothing to standard output. [Chapter 9](#sec-structural-protocols) will explain how a user-defined type can be printable.
+
+| Expression | Value |
+| --- | --- |
+| `"Hello" @@ "world"` | `"Hello world"` |
+| `1 @ 2` | `"12"` |
+| `1 @@ 2` | `"1 2"` |
+| `true @ false` | `"truefalse"` |
+| `42 @ ()` | `"42()"` |
+| `"x =" @@ 3.50` | `"x = 3.5"` |
+
+Notice that neither operand of `1 @ 2` is a string. With `@` we can also combine a number and a string. Thus, `40 @ "2"` yields `"402"`, whereas `40 + "2"` is a type error.
+
+Both concatenation operators group to the left. They have lower precedence than addition and higher precedence than comparisons. Consider the following program.
 
 ```hulk
 print("The answer is" @@ 40 + 2)
@@ -175,17 +221,6 @@ The addition is performed first, so the program prints `The answer is 42`. What 
 print("The answer is" @@ 40 @ 2)
 ```
 
-The first concatenation produces the string `"The answer is 40"`. Appending the text representation of 2 gives `"The answer is 402"`.
+The first concatenation produces the string `"The answer is 40"`. Appending the textual representation of 2 gives `"The answer is 402"`.
 
-A call to `print` evaluates its argument once, writes its text representation to standard output and appends a line break. For a string, the text consists of the characters in the string, without the enclosing quotes. The Boolean values are written as `true` and `false`.
-
-How many lines does `print("Hello\nworld")` write?
-
-```text
-Hello
-world
-```
-
-The string contains one line break, and `print` supplies another.
-
-We call the sequence of characters written to standard output the *output trace* of the program. The calls `print("Hello world")` and `print("Hello\nworld")` both return the single value of type `Unit`. Their output traces differ by one character. Where the first call writes a space, the second writes a line break.
+A separate operator for concatenation keeps the rules for addition independent of printability.
