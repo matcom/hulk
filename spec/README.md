@@ -8,27 +8,15 @@ The first chapter of each part also carries its part heading.
 
 ## Build both editions
 
-From this directory, with [Scriptorium](https://github.com/gia-uh/scriptorium/tree/feeed4b)
-and its PDF dependencies installed, run
+From the repository root, with [Scriptorium](https://github.com/gia-uh/scriptorium/tree/feeed4b)
+and its PDF dependencies, Poppler's `pdftotext` and Rift on the path, run
 
 ```bash
-scriptorium render scriptorium.yaml
+make spec
 ```
 
-Open `build/hulk-spec.pdf` or serve `build/web/` over HTTP and open its
-index. Both outputs use the same ordered sources. Generated files stay local.
+Open `spec/build/hulk-spec.pdf` or serve `spec/build/web/` over HTTP and open
+its index. Both outputs use the same ordered sources. Generated files stay local.
 
-## Close a chapter
-
-Keep the chapter and section anchors stable. Replace each section's scope
-line with the agreed text and remove the section heading's `.outline` class.
-Keep the chapter links in `contents.md` in reading order.
-
-Introduce the surface form, typing and effects, evaluation and observable
-memory behavior together. Give each rule a stable name. Keep the complete
-derivation available in print for each HTML activity. Leave unresolved
-language decisions open until agreed.
-
-Review both editions and the chapter links. Commit the finished chapter
-and push directly to `origin/language-spec`. Keep this branch open between
-chapters.
+See [Writing the HULK language specification](../know-how/writing-the-language-specification.md)
+for editorial conventions, examples and chapter review.
