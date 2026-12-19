@@ -2,7 +2,9 @@
 
 This English Scriptorium project lives on the long-lived `language-spec` branch.
 It defines the language. Compiler construction belongs to the separate book.
-The current edition contains only the contents and chapter scopes.
+The outline groups 20 chapters into five parts, with five sections per
+chapter and eight appendices. Each chapter has one file in `chapters/`.
+The first chapter of each part also carries its part heading.
 
 ## Build both editions
 
@@ -18,10 +20,9 @@ index. Both outputs use the same ordered sources. Generated files stay local.
 
 ## Close a chapter
 
-Find the heading in `parts/` and retain its stable anchor. Replace the scope
-line with the agreed text and remove the heading's `.outline` class. When
-a chapter needs its own file, split it at the heading and list the new file
-in reading order in `scriptorium.yaml`. Keep the contents links stable.
+Keep the chapter and section anchors stable. Replace each section's scope
+line with the agreed text and remove the section heading's `.outline` class.
+Keep the chapter links in `contents.md` in reading order.
 
 Introduce the surface form, typing and effects, evaluation and observable
 memory behavior together. Give each rule a stable name. Keep the complete

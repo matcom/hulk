@@ -1,21 +1,21 @@
-# Effects and authority {.part #part-effects-and-authority}
+# Effects and authority {#chap-effects-and-authority}
 
-# Observable effects {#chap-observable-effects .outline}
+## Observable effects {#sec-observable-effects .outline}
 
 Output, state, input, randomness, failure and explicit effect restrictions.
 
-# Higher-order effects {#chap-higher-order-effects .outline}
+## Higher-order effects {#sec-higher-order-effects .outline}
 
 Effect variables, unions, callbacks and method compatibility.
 
-# Failure and recovery {#chap-failure-and-recovery .outline}
+## Failure and recovery {#sec-failure-and-recovery .outline}
 
 Recoverable errors, contract violations, cancellation and divergence.
 
-# Capabilities {#chap-capabilities .outline}
+## Capabilities {#sec-capabilities .outline}
 
 Opaque authority, delegation, restriction, capture and permission checks.
 
-# Programs at the boundary {#chap-programs-at-the-boundary .outline}
+## Programs at the boundary {#sec-programs-at-the-boundary .outline}
 
 External input, tool permissions and the console of a one-line program.

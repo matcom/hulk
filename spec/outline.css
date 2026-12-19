@@ -1,26 +1,40 @@
-/* Compact chapter entries until each chapter acquires its own text. */
-h1.outline {
+/* Compact section entries for the outline edition. */
+h1.outline, h2.outline {
   font-size: 15pt;
   margin: 8mm 0 2mm;
   line-height: 1.25;
   break-after: avoid;
 }
-h1.outline:not(.unnumbered)::before {
+.unit:has(> h1) { counter-reset: subsection; }
+h2 { counter-increment: subsection; }
+h2::before {
+  content: counter(chapter) "." counter(subsection) " ";
+
   display: inline-block;
-  min-width: 2em;
+  min-width: 2.8em;
+  color: var(--accent);
   font: 600 0.9em var(--heading-font);
   margin: 0;
 }
 h1.part, h1.unnumbered { line-height: 1.15; }
-h1.part { break-before: auto; margin-bottom: 12mm; }
+h1.part { break-before: auto; margin-bottom: 7mm; font-size: 19pt; }
+h1.part::before { font-size: 11pt; margin-bottom: 1mm; }
+h1:not(.part):not(.unnumbered)::before {
+  content: "Chapter " counter(chapter);
+  font: 600 13pt var(--heading-font);
+}
+#contents { margin-bottom: 4mm; }
+p:has(> strong:only-child) { margin: 1.5mm 0 0; color: var(--accent-dark); }
+
 p { text-indent: 0; text-align: left; hyphens: none; }
-p:has(> a[href^="#part-"]), p:has(> a[href="#appendices"]) {
+p:has(> a[href^="#chap-"]), p:has(> a[href="#appendices"]) {
   font-family: var(--heading-font);
-  font-size: 11pt;
-  margin: 1.1mm 0;
+  font-size: 10.5pt;
+  line-height: 1.33;
+  margin: 0 0 0 6mm;
 }
 @media print {
-  p > a[href^="#part-"]::after, p > a[href="#appendices"]::after {
+  p > a[href^="#chap-"]::after, p > a[href="#appendices"]::after {
     content: target-counter(attr(href url), page);
     float: right;
     color: var(--muted);
@@ -32,6 +46,6 @@ p:has(> a[href^="#part-"]), p:has(> a[href="#appendices"]) {
   body.document .tp-title { font-size: clamp(2rem, 6vw, 3rem); }
   body.document .pagebreak { margin: 3rem 0; border-top: 1px solid #ccd7d3; }
   body.document h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); }
-  body.document h1.outline { font-size: 1.2rem; }
+  body.document h1.outline, body.document h2.outline { font-size: 1.2rem; }
   body.document .unit { overflow-wrap: anywhere; }
 }

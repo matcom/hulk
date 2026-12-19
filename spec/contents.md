@@ -1,43 +1,53 @@
 # Contents {.unnumbered #contents}
 
-[01 · A program is an expression](#part-a-program-is-an-expression)
+**I · The Fundamentals**
 
-[02 · Names, scope and choice](#part-names-scope-and-choice)
+[01 · A program is an expression](#chap-a-program-is-an-expression)
 
-[03 · Functions and recursion](#part-functions-and-recursion)
+[02 · Names, scope and choice](#chap-names-scope-and-choice)
 
-[04 · State and repetition](#part-state-and-repetition)
+[03 · Functions and recursion](#chap-functions-and-recursion)
 
-[05 · Numbers, text and equality](#part-numbers-text-and-equality)
+[04 · State and repetition](#chap-state-and-repetition)
 
-[06 · Data by construction](#part-data-by-construction)
+[05 · Numbers, text and equality](#chap-numbers-text-and-equality)
 
-[07 · Generic and higher-order functions](#part-generic-and-higher-order-functions)
+**II · Abstraction and Composition**
 
-[08 · Objects and inheritance](#part-objects-and-inheritance)
+[06 · Data by construction](#chap-data-by-construction)
 
-[09 · Protocols and type relations](#part-protocols-and-type-relations)
+[07 · Generic and higher-order functions](#chap-generic-and-higher-order-functions)
 
-[10 · Collections and iteration](#part-collections-and-iteration)
+[08 · Objects and inheritance](#chap-objects-and-inheritance)
 
-[11 · Modules and public interfaces](#part-modules-and-public-interfaces)
+[09 · Protocols and type relations](#chap-protocols-and-type-relations)
 
-[12 · Effects and authority](#part-effects-and-authority)
+[10 · Collections and iteration](#chap-collections-and-iteration)
 
-[13 · Memory, ownership and lifetime](#part-memory-ownership-and-lifetime)
+**III · Large and Safe Programs**
 
-[14 · Contracts as obligations](#part-contracts-as-obligations)
+[11 · Modules and public interfaces](#chap-modules-and-public-interfaces)
 
-[15 · Properties and counterexamples](#part-properties-and-counterexamples)
+[12 · Effects and authority](#chap-effects-and-authority)
 
-[16 · Types that depend on values](#part-types-that-depend-on-values)
+[13 · Memory, ownership and lifetime](#chap-memory-ownership-and-lifetime)
 
-[17 · Programs as proofs](#part-programs-as-proofs)
+**IV · Correctness by Construction**
 
-[18 · Metaprogramming and aspects](#part-metaprogramming-and-aspects)
+[14 · Contracts as obligations](#chap-contracts-as-obligations)
 
-[19 · Concurrent programs](#part-concurrent-programs)
+[15 · Properties and counterexamples](#chap-properties-and-counterexamples)
 
-[20 · Whole programs and conformance](#part-whole-programs-and-conformance)
+[16 · Types that depend on values](#chap-types-that-depend-on-values)
+
+[17 · Programs as proofs](#chap-programs-as-proofs)
+
+**V · Advanced Language Features**
+
+[18 · Metaprogramming and aspects](#chap-metaprogramming-and-aspects)
+
+[19 · Concurrent programs](#chap-concurrent-programs)
+
+[20 · Whole programs and conformance](#chap-whole-programs-and-conformance)
 
 [A–H · Appendices](#appendices)
