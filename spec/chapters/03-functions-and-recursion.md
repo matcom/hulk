@@ -239,50 +239,51 @@ Only uses of the parameter itself count. In `function f(x) => let x = 1 in x + 2
 
 ### When a local binding changes inference {#function-extraction}
 
-Suppose we want a function that adds one to its argument.
+Compare two declarations of `next`. In each case the entry expression is `next(4)`.
 
 ```hulk
 function next(x) => x + 1;
-
-next(4)
 ```
 
 As in `square`, the operator determines the type of the parameter. Now give the left operand a local name. Does HULK still infer the same signature?
 
 ```hulk
 function next(x) => let y = x in y + 1;
-
-next(4)
 ```
 
-HULK rejects this declaration. The addition requires `y` to have type `Number`. The parameter `x` occurs only in the initializer of `y`. By [LET](#rule-let), HULK infers the type of that initializer independently of the body.
+HULK rejects the second declaration. The addition requires a number, but its operand is now `y`. By [LET](#rule-let), HULK infers the type of the initializer `x` independently of the body.
 
-This rule lets us determine the type of a local name without examining every use of it. It also means that introducing a name can cost us an annotation. Neither `y + 1` nor the call `next(4)` supplies an expected type to `x`.
-
-We can keep the binding in either of two ways.
+We can determine a local name’s type without examining its uses. The cost is that neither `y + 1` nor `next(4)` supplies a type for `x`. Either of these annotations restores the signature.
 
 ```hulk
 function next(x: Number) => let y = x in y + 1;
 function next(x) => let y: Number = x in y + 1;
 ```
 
-1. The first declaration gives `x` a type directly. The initializer of `y` now has type `Number`.
-2. In the second, the annotation on `y` supplies the expected type `Number` to its initializer `x`.
+The first gives `x` a type directly. In the second, the annotation on `y` supplies the expected type `Number` to its initializer `x`. In both cases `next(4)` yields 5 and writes nothing.
 
-Both recover the original signature `(Number) → Number`. With either declaration, `next(4)` yields 5 and writes nothing.
-
-An expected type also reaches both branches of a conditional and the last expression of a nonempty block. For example, in the declaration below, the result annotation requires `x` to be a number in the first branch. The other branch checks against the same type.
+An expected type reaches both branches of a conditional and the last expression of a nonempty block. Here the result annotation requires `x` to be a number.
 
 ```hulk
 function orZero(keep: Boolean, x): Number =>
     if (keep) { print("kept"); x } else 0;
 ```
 
+### Which annotation is missing?
+
+Can you make `bit(true)` valid without annotating the parameter?
+
+```hulk
+function bit(x) => let flag = x in if (flag) 1 else 0;
+```
+
+HULK rejects the declaration. The condition requires a `Boolean` for `flag`, but that requirement does not reach `x`. Writing `let flag: Boolean = x` gives `x` the expected type. HULK infers `(Boolean) → Number` for `bit`. The call yields 1 and writes nothing.
+
 \newpage
 
 ## Recursion and divergence {#sec-recursion-and-divergence}
 
-How can we count down from 3 to 0 with a single occurrence of `print`?
+So far we have used the signature of one function to check a call in another. Can we use a function’s own signature to check its body? Consider a countdown from 3 to 0.
 
 ```hulk
 function count(n: Number): Number {
@@ -373,6 +374,8 @@ Let *a* and *b* be well-typed expressions in a block. What can we conclude if *a
 
 The result of *a* is discarded. Its finite trace α precedes the trace β of *b*. If *a* itself diverges, `{ a; b }` has the trace of *a* alone. The same order applies to arguments of a function call and then to its body.
 
+In the first two expressions of the previous block, `print("A")` returns with trace α = `"A\n"` and `print(wait())` diverges with trace β = `""`. Their combined trace α · β is `"A\n"`.
+
 ### Failure and divergence
 
 A static error prevents execution. A failure during evaluation stops the failing computation. A divergent computation continues indefinitely. Only the last two can occur after the program has written output.
@@ -401,7 +404,7 @@ print(even(4))
 
 In the declaration of `even`, the call to `odd` is a *forward reference*. The declaration of `odd` appears later in the program. Both names are visible in both bodies, so reversing the order of the declarations leaves the program unchanged.
 
-Which function reaches zero when we call `even(4)`?
+Here are the calls made while evaluating `even(4)`.
 
 ```text
 1.  even(4)  calls  odd(3)
@@ -437,9 +440,15 @@ print(even(4))
 
 HULK checks the declarations in a recursive group together. Each function has one signature throughout the group. Calls from outside the group supply no information about omitted annotations. In particular, `print` cannot determine the result type of `even`.
 
-Apply the [parameter rule](#rule-parameter-inference) throughout the group. Here both subtractions require `n` to have type `Number`. Both calls pass a number. A requirement can also pass from one function to another. If `odd` requires a number, a call `odd(n)` in `even` requires its parameter `n` to be a number too.
+First apply the [parameter rule](#rule-parameter-inference) to the uses of each parameter throughout the group. Both subtractions require `n` to have type `Number`. A requirement can also pass from one function to another. If `odd` requires a number, a call `odd(n)` in `even` requires its parameter `n` to be a number too.
 
-Write *E* for the result type of `even` and *O* for that of `odd`. Apply [IF.INFER](#rule-if-infer) to the two bodies.
+Next write *E* for the unknown result type of `even` and *O* for that of `odd`. Start with the body of `even`.
+
+1. The condition `n == 0` checks against `Boolean`. The first branch, `true`, has type `Boolean`.
+2. The argument `n - 1` checks against `Number`. By [CALL](#rule-call), the second branch, `odd(n - 1)`, has the result type *O* of `odd`.
+3. By [IF.INFER](#rule-if-infer), the whole body has type `Boolean` ∪ *O*. Since `even` has no result annotation, its result type *E* is the type of this body.
+
+Derive the equation for `odd` before reading the second row.
 
 | Body | Type at zero | Type of the recursive call | Result |
 | --- | --- | --- | --- |
@@ -458,9 +467,15 @@ Neither function returns a string in its base case. How did `String` get into th
 
 ### Why the least solution?
 
-The recursive calls only pass on a result. If we include `String` in the result of `odd`, it appears in the result of `even`, which in turn puts it back into the result of `odd`. We could do the same with any type.
+If we include `String` in the result of `odd`, it appears in the result of `even`, which in turn puts it back into the result of `odd`. We could do the same with any type.
 
-For omitted results HULK infers the *least solution*. In this solution each function’s result type is a subtype of its result type in every other solution. We can prove that `Boolean` is the least result for both functions.
+For each omitted result, write an equation by inferring the type of the body. Use the declared result type at calls to an annotated function and an unknown for each omitted result. All calls to the same function share that unknown.
+
+Each alternative in an inferred result must come from an annotation or an expression whose type is determined. In equations like these, follow each alternative back through the calls. Both occurrences of `Boolean` lead to a literal. Following `String` takes us around the cycle without ever reaching a source.
+
+HULK requires a *least solution*. Each function’s result type must be a subtype of its result type in every other solution. If these rules leave a result undetermined, it needs an annotation. Inconsistent requirements are a static error.
+
+We can now prove that `Boolean` is the least result for both functions.
 
 1. In every solution, *E* = `Boolean` ∪ *O*. Each alternative is a [subtype of the union](#rule-if-infer), so `Boolean` `<:` *E*. The second equation gives `Boolean` `<:` *O* for the same reason.
 2. Set *E* and *O* to `Boolean`. Both equations reduce to `Boolean = Boolean ∪ Boolean`, which holds because repeated alternatives count once.
@@ -493,9 +508,7 @@ print(even(4))
 
 The subtractions still determine both parameter types. For the results we have only *E* = *O* and *O* = *E*. We know the results must have the same type. Nothing in either body tells us which type.
 
-Each inferred alternative must come from an expression with a determined type or from an annotation. A cycle of calls alone supplies none. If the requirements do not determine a unique type by these rules, supply an annotation. Inconsistent requirements are a static error.
-
-HULK rejects this program before execution. Add a result annotation to `even`.
+Following either result around the cycle leads only to the other call. Neither has a source for even one alternative, so HULK rejects the program before execution. Add a result annotation to `even`.
 
 ```hulk
 function even(n): Boolean => odd(n - 1);
