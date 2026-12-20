@@ -14,10 +14,11 @@ A compiler author consulting one section should be able to predict what a
 program does and identify any decisions still open.
 
 Use the original HULK appendix in `pages/appendix-hulk-syntax.qmd` as a
-model for economy and §1.1 for voice. Current language decisions take
-precedence over the original examples. Keep one book with two ways in.
+model for economy and the [archived first chapter](https://github.com/matcom/hulk/blob/guide-draft-ad8aea0/spec/chapters/01-a-program-is-an-expression.md) for voice.
+Current language decisions take precedence over the original examples.
+Keep one book with two ways in.
 Develop programs in reading order. Give rules descriptive headings and
-link to them from the quick reference so they also work in isolation.
+link to them from the reference appendices so they also work in isolation.
 
 Use precise English for syntax, types, evaluation and observable memory
 behavior. Reserve the formal specification for later work based on the
@@ -25,6 +26,16 @@ reference compiler. Leave out grammar productions, inference judgments,
 metatheory, proof exercises, worked solutions and implementation algorithms.
 Teach proofs programmers can write in HULK when the language supports them.
 Keep the compiler construction course separate.
+
+## Follow the canonical outline
+
+Use the [book sources and chapter program list](../spec/README.md) for
+the agreed order and the outcome each chapter adds. Name chapters and
+sections for the features a reader will look up. Let the program motivate
+the progression within each chapter. Section headings are provisional.
+Spend space where readers have a new decision to make. Keep early uses
+of input, loops, vectors and files independent of the later treatment of
+generic types, protocols, effects and ownership.
 
 ## Grow the language one decision at a time
 
@@ -34,8 +45,8 @@ Keep the compiler construction course separate.
    `print` while retaining its argument isolates output from the result.
 2. Introduce a feature when it first appears. Give its full definition once
    the prerequisites are available. Summarize it in the appropriate appendix
-   and link to that definition. For example, follow the final semicolon from
-   §1.1 through §1.2 to §2.3 and Appendix B. Keep a single authoritative rule.
+   and link to that definition. For example, connect the result of a block
+   in a loop to the evaluation appendix. Keep a single authoritative rule.
 3. Preserve the meaning of programs in the earlier subset. Choose elementary
    rules that extend to the general case. A reader can use printable values
    before learning protocols. Name the exact question postponed and link to
@@ -99,7 +110,7 @@ preserves, including typing, values and effects. The conditional form of
 `a & b` describes evaluation for Boolean operands. It cannot be used to
 admit `false & 42` just because `if (false) 42 else false` is well typed.
 
-Maintain the cumulative precedence table in Appendix B. When adding an
+Maintain the cumulative precedence table in Appendix A. When adding an
 operator, place it relative to every existing level. Show a mixed expression
 whose meaning depends on that choice.
 
@@ -110,7 +121,7 @@ Each chapter has one file. Its chapter heading carries the chapter anchor.
 Open each part on a separate page before its first chapter. Use the
 preface and part openings for orientation. Link chapters in reading order.
 Keep the preface clear about which chapters are complete. Preserve existing
-anchors, replace the relevant scope lines and remove `.outline` from completed
+anchors, fill in the relevant sections and remove `.outline` from completed
 headings. Keep the contents links in reading order.
 
 Use fenced `hulk` for source and `text` for literal output.

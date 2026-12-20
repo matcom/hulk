@@ -16,6 +16,15 @@ h2::before {
   font: 600 0.9em var(--heading-font);
   margin: 0;
 }
+h3.outline {
+  color: var(--accent-dark);
+  font: 500 14pt/1.35 var(--heading-font), sans-serif;
+  margin: 7mm 0 3mm;
+}
+h2.outline {
+  border-top: 1px solid #c9dad4;
+  padding-top: 4mm;
+}
 h1.part, h1.unnumbered { line-height: 1.15; }
 h1.part {
   break-before: auto;
@@ -44,7 +53,7 @@ h1:not(.part):not(.unnumbered)::before {
   font: 600 13pt var(--heading-font);
 }
 #contents { margin-bottom: 3mm; }
-.unit:has(a.spec-contents-link, a.spec-front-link, a.spec-part-link) { margin-bottom: 2.7mm; }
+.unit:has(a.spec-contents-link, a.spec-front-link, a.spec-part-link) { margin-bottom: 1.1mm; }
 p:has(a.spec-front-link, a.spec-part-link) {
   margin: 1.6mm 0 0;
   font: 650 11pt/1.25 var(--heading-font), sans-serif;
@@ -59,15 +68,6 @@ p:has(> a.spec-contents-link) {
   margin: 0 0 0 6mm;
 }
 @media print {
-  .unit:has(> #app-notation-and-judgments) + .unit table td {
-    padding: 1.1mm 2mm;
-    line-height: 1.3;
-  }
-  .unit:has(> #app-notation-and-judgments) + .unit td a::after {
-    content: " (p. " target-counter(attr(href url), page) ")";
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
   p > a.spec-contents-link::after, p > a.spec-part-link::after,
   p > a.spec-front-link::after, p > a.part-chapter::after {
     content: target-counter(attr(href url), page);
@@ -82,6 +82,13 @@ p:has(> a.spec-contents-link) {
   body.document .pagebreak { margin: 3rem 0; border-top: 1px solid #ccd7d3; }
   body.document h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); }
   body.document h1.outline, body.document h2.outline { font-size: 1.2rem; }
+  body.document h2.outline {
+    display: grid;
+    grid-template-columns: 2.8em minmax(0, 1fr);
+    margin-top: 1.1rem;
+    padding-top: 1.1rem;
+  }
+  body.document :is(h1, h2, h3) { scroll-margin-top: 1.25rem; }
   body.document .unit { overflow-wrap: anywhere; }
 }
 
@@ -144,6 +151,11 @@ pre.hl { margin: 0; }
   }
 }
 @media screen and (max-width: 560px) {
+  body.document :is(.spec-contents-link, .spec-front-link, .spec-part-link, .part-chapter) {
+    display: block;
+    padding-block: 0.45rem;
+    font-size: 1rem;
+  }
   body.document .unit:has(> table) { overflow-x: auto; }
   body.document th, body.document td { padding-inline: 5px; }
   .codeblock[data-lang^="hulk-"] .hl {

@@ -10,26 +10,27 @@ files:
   - title.md
   - contents.md
   - preface.md
-  - chapters/01-a-program-is-an-expression.md
-  - chapters/02-names-scope-and-choice.md
-  - chapters/03-functions-and-recursion.md
-  - chapters/04-state-and-repetition.md
-  - chapters/05-numbers-text-and-equality.md
-  - chapters/06-data-by-construction.md
-  - chapters/07-generic-and-higher-order-functions.md
-  - chapters/08-objects-and-inheritance.md
-  - chapters/09-protocols-and-type-relations.md
-  - chapters/10-collections-and-iteration.md
-  - chapters/11-modules-and-public-interfaces.md
-  - chapters/12-effects-and-authority.md
-  - chapters/13-memory-ownership-and-lifetime.md
-  - chapters/14-contracts-as-obligations.md
-  - chapters/15-properties-and-counterexamples.md
-  - chapters/16-types-that-depend-on-values.md
-  - chapters/17-programs-as-proofs.md
-  - chapters/18-metaprogramming-and-aspects.md
-  - chapters/19-concurrent-programs.md
-  - chapters/20-whole-programs-and-conformance.md
+  - chapters/01-expressions-functions-and-console-io.md
+  - chapters/02-variables-loops-and-vectors.md
+  - chapters/03-files-and-error-handling.md
+  - chapters/04-strings-maps-and-sets.md
+  - chapters/05-higher-order-functions-and-closures.md
+  - chapters/06-data-types-and-pattern-matching.md
+  - chapters/07-generics-and-type-inference.md
+  - chapters/08-numbers-bytes-and-text-encodings.md
+  - chapters/09-modules-and-public-interfaces.md
+  - chapters/10-objects-and-inheritance.md
+  - chapters/11-protocols-and-extensible-interfaces.md
+  - chapters/12-iterators-and-generators.md
+  - chapters/13-effects-and-capabilities.md
+  - chapters/14-ownership-borrowing-and-lifetimes.md
+  - chapters/15-concurrency-and-communication.md
+  - chapters/16-contracts-and-invariants.md
+  - chapters/17-property-based-testing.md
+  - chapters/18-refinement-and-dependent-types.md
+  - chapters/19-proofs-and-verification.md
+  - chapters/20-macros-decorators-and-aspects.md
+  - chapters/21-interoperability-and-agent-integration.md
   - appendices.md
 
 outputs:

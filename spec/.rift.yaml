@@ -7,70 +7,65 @@ rules:
       in: build/hulk-spec.html
       as: mention
 
-  - name: The printed guide has a quick reference and no formal judgment blocks
+  - name: The contents link to each chapter and part
     severity: error
     extract:
-      list: ['(?s)\A(?!.*⊢).*Quick reference']
+      file: chapters/*.md
+      regex: '^# [^\n]+?#((?:chap|part)-[a-z0-9-]+)'
     require:
-      in: build/hulk-spec.txt
-      as: regex
+      in: contents.md
+      as: mention
 
-  - name: HULK fences use the book lexer in the downloadable edition
+  - name: Chapter and section anchors reach the offline edition
     severity: error
     extract:
-      list: ['(?s)\A(?!.*data-lang="hulk"><span class="code-src"><pre class="hl"><code>).*data-lang="hulk"']
-    require:
-      in: build/hulk-spec.html
-      as: regex
-
-  - name: The HULK highlighter colors functions and built-ins
-    severity: error
-    extract:
-      list: ['<span class="k">function</span>', '<span class="nb">debug</span>']
+      file: chapters/*.md
+      regex: '^##? [^\n]+?\{#((?:chap|sec)-[a-z0-9-]+)'
     require:
       in: build/hulk-spec.html
       as: mention
 
-  # Ligatures can make different operators copy as the same text from a PDF.
-  - name: The comparison rows survive PDF extraction in source order
+  - name: Chapter and part titles appear in the printed contents
     severity: error
     extract:
-      file: chapters/01-*.md
-      regex: '^\| `([<>=!]+(?: [<>=!]+)+)` \|'
+      file: contents.md
+      regex: '^\[((?:\d\d|[IV]+) · [^]]+)\]'
     require:
       in: build/hulk-spec.txt
       as: mention
 
-  # Adjacent separators are intentional negative examples, including in tables.
-  - name: Invalid double semicolons survive PDF extraction
+  - name: Provisional section headings survive PDF extraction
     severity: error
     extract:
-      file: chapters/02-*.md
-      regex: '`(\{ [^`\n]*;;[^`\n]*\})`'
+      file: chapters/*.md
+      regex: '^## (.+?) \{#sec-'
     require:
       in: build/hulk-spec.txt
       as: mention
 
-  - name: The PDF includes the type and diagnostic lookup entries
+  - name: The preface headings appear in print
     severity: error
     extract:
-      list: ['Expression types', 'Diagnostic requirements', 'Function signature inference']
+      file: preface.md
+      regex: '^### (.+?) \{#intro-'
     require:
       in: build/hulk-spec.txt
       as: mention
 
-  - name: The new chapters highlight mutation, numeric types and sequence operations
+  - name: Part introductions appear in print
     severity: error
     extract:
-      list: ['<span class="k">mut</span>', '<span class="kt">Nat</span>', '<span class="nb">utf8</span>']
+      file: chapters/*.md
+      regex: '^### (.+?) \{#intro-'
     require:
-      in: build/hulk-spec.html
+      in: build/hulk-spec.txt
       as: mention
 
-  - name: Assignment and scalar escapes survive extraction
+  - name: The PDF includes the six reference appendices
     severity: error
     extract:
-      list: ['total := total + 80', 'Jose\u{301}']
+      file: appendices.md
+      regex: '^# ([A-F] · [^{}]+) \{'
     require:
       in: build/hulk-spec.txt
       as: mention

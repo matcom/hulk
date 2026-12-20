@@ -2,54 +2,68 @@
 
 [Preface](#preface){.spec-front-link}
 
-[I · The Fundamentals](#part-i){.spec-part-link}
+[I · Programming in HULK](#part-i){.spec-part-link}
 
-[01 · A program is an expression](#chap-a-program-is-an-expression){.spec-contents-link}
+[01 · Expressions, Functions and Console I/O](#chap-expressions-functions-and-console-io){.spec-contents-link}
 
-[02 · Names, scope and choice](#chap-names-scope-and-choice){.spec-contents-link}
+[02 · Variables, Loops and Vectors](#chap-variables-loops-and-vectors){.spec-contents-link}
 
-[03 · Functions and recursion](#chap-functions-and-recursion){.spec-contents-link}
+[03 · Files and Error Handling](#chap-files-and-error-handling){.spec-contents-link}
 
-[04 · State and repetition](#chap-state-and-repetition){.spec-contents-link}
+[04 · Strings, Maps and Sets](#chap-strings-maps-and-sets){.spec-contents-link}
 
-[05 · Numbers, text and equality](#chap-numbers-text-and-equality){.spec-contents-link}
+[II · Data and Abstraction](#part-ii){.spec-part-link}
 
-[II · Abstraction and Composition](#part-ii){.spec-part-link}
+[05 · Higher-Order Functions and Closures](#chap-higher-order-functions-and-closures){.spec-contents-link}
 
-[06 · Data by construction](#chap-data-by-construction){.spec-contents-link}
+[06 · Data Types and Pattern Matching](#chap-data-types-and-pattern-matching){.spec-contents-link}
 
-[07 · Generic and higher-order functions](#chap-generic-and-higher-order-functions){.spec-contents-link}
+[07 · Generics and Type Inference](#chap-generics-and-type-inference){.spec-contents-link}
 
-[08 · Objects and inheritance](#chap-objects-and-inheritance){.spec-contents-link}
+[08 · Numbers, Bytes and Text Encodings](#chap-numbers-bytes-and-text-encodings){.spec-contents-link}
 
-[09 · Protocols and type relations](#chap-protocols-and-type-relations){.spec-contents-link}
+[III · Organizing Programs](#part-iii){.spec-part-link}
 
-[10 · Collections and iteration](#chap-collections-and-iteration){.spec-contents-link}
+[09 · Modules and Public Interfaces](#chap-modules-and-public-interfaces){.spec-contents-link}
 
-[III · Large and Safe Programs](#part-iii){.spec-part-link}
+[10 · Objects and Inheritance](#chap-objects-and-inheritance){.spec-contents-link}
 
-[11 · Modules and public interfaces](#chap-modules-and-public-interfaces){.spec-contents-link}
+[11 · Protocols and Extensible Interfaces](#chap-protocols-and-extensible-interfaces){.spec-contents-link}
 
-[12 · Effects and authority](#chap-effects-and-authority){.spec-contents-link}
+[12 · Iterators and Generators](#chap-iterators-and-generators){.spec-contents-link}
 
-[13 · Memory, ownership and lifetime](#chap-memory-ownership-and-lifetime){.spec-contents-link}
+[13 · Effects and Capabilities](#chap-effects-and-capabilities){.spec-contents-link}
 
-[IV · Correctness by Construction](#part-iv){.spec-part-link}
+[IV · Reliable Programs](#part-iv){.spec-part-link}
 
-[14 · Contracts as obligations](#chap-contracts-as-obligations){.spec-contents-link}
+[14 · Ownership, Borrowing and Lifetimes](#chap-ownership-borrowing-and-lifetimes){.spec-contents-link}
 
-[15 · Properties and counterexamples](#chap-properties-and-counterexamples){.spec-contents-link}
+[15 · Concurrency and Communication](#chap-concurrency-and-communication){.spec-contents-link}
 
-[16 · Types that depend on values](#chap-types-that-depend-on-values){.spec-contents-link}
+[16 · Contracts and Invariants](#chap-contracts-and-invariants){.spec-contents-link}
 
-[17 · Programs as proofs](#chap-programs-as-proofs){.spec-contents-link}
+[17 · Property-Based Testing](#chap-property-based-testing){.spec-contents-link}
 
-[V · Advanced Language Features](#part-v){.spec-part-link}
+[V · Verification and Metaprogramming](#part-v){.spec-part-link}
 
-[18 · Metaprogramming and aspects](#chap-metaprogramming-and-aspects){.spec-contents-link}
+[18 · Refinement and Dependent Types](#chap-refinement-and-dependent-types){.spec-contents-link}
 
-[19 · Concurrent programs](#chap-concurrent-programs){.spec-contents-link}
+[19 · Proofs and Verification](#chap-proofs-and-verification){.spec-contents-link}
 
-[20 · Whole programs and conformance](#chap-whole-programs-and-conformance){.spec-contents-link}
+[20 · Macros, Decorators and Aspects](#chap-macros-decorators-and-aspects){.spec-contents-link}
 
-[A–H · Quick reference and appendices](#appendices){.spec-contents-link}
+[21 · Interoperability and Agent Integration](#chap-interoperability-and-agent-integration){.spec-contents-link}
+
+[Appendices](#appendices){.spec-part-link}
+
+[A · Syntax](#app-syntax){.spec-contents-link}
+
+[B · Types](#app-types){.spec-contents-link}
+
+[C · Evaluation](#app-evaluation){.spec-contents-link}
+
+[D · Library](#app-library){.spec-contents-link}
+
+[E · Guarantees](#app-guarantees){.spec-contents-link}
+
+[F · Draft status](#app-draft-status){.spec-contents-link}
