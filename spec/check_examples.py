@@ -92,12 +92,16 @@ def examples(book, chapter=None):
                 raise ValueError(f"{where}: missing cases for {key}")
             for index, run in enumerate(runs, 1):
                 label = f"{where} {key}[{index}]"
-                if (
-                    not isinstance(run, dict)
-                    or set(run) != {"stdin", "expect"}
-                    or not isinstance(run["stdin"], str)
-                ):
-                    raise ValueError(f"{label}: supply stdin and expect")
+                if not isinstance(run, dict) or "expect" not in run:
+                    raise ValueError(f"{label}: supply input and expect")
+                if set(run) == {"stdin_bytes", "expect"}:
+                    raw = run["stdin_bytes"]
+                    if not isinstance(raw, list) or not all(
+                        type(b) is int and 0 <= b <= 255 for b in raw
+                    ):
+                        raise ValueError(f"{label}: invalid byte input")
+                elif set(run) != {"stdin", "expect"} or not isinstance(run["stdin"], str):
+                    raise ValueError(f"{label}: supply either stdin or stdin_bytes")
                 check_expected(label, run["expect"])
                 for channel in ("stdout", "stderr"):
                     shown = transcripts.pop((key, str(index), channel), None)
@@ -135,7 +139,8 @@ def verify(cases, command):
     # A new Scriptorium environment for each case. No freeze cache or session replay.
     for label, source, case in cases:
         env = ExecEnv(interpreters={"hulk": command}, allow_error=False)
-        request = json.dumps({"source": source, "stdin": case["stdin"]})
+        field = "stdin_bytes" if "stdin_bytes" in case else "stdin"
+        request = json.dumps({"source": source, field: case[field]})
         try:
             result = json.loads(
                 env.run(request, "hulk").stdout, object_pairs_hook=unique_fields

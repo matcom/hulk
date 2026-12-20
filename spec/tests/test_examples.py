@@ -24,6 +24,8 @@ fn main() {
             r#"{"status":"failed","type":"T","error":"eof","stdout":"before\n","stderr":""}"#,
         r#"{"source": "invalid\n", "stdin": ""}"# =>
             r#"{"status":"rejected","phase":"check","error":"invalid","stdout":"","stderr":""}"#,
+        r#"{"source": "probe\n", "stdin_bytes": [255, 10]}"# =>
+            r#"{"status":"failed","type":"T","error":"malformed","stdout":"","stderr":""}"#,
         _ => panic!("unexpected source or input"),
     };
     println!("{response}");
@@ -78,6 +80,7 @@ class BookExamples(unittest.TestCase):
                     "read": [
                         {"stdin": "line\n", "expect": OK},
                         {"stdin": "", "expect": FAILED},
+                        {"stdin_bytes": [255, 10], "expect": {**FAILED, "error": "malformed", "stdout": ""}},
                     ],
                     "invalid": [{"stdin": "", "expect": REJECTED}],
                 }
@@ -97,13 +100,27 @@ class BookExamples(unittest.TestCase):
         cmd = [sys.executable, str(self.book / "check_examples.py"), "--chapter", "1"]
         result = subprocess.run(cmd, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("3 HULK cases verified", result.stdout)
+        self.assertIn("4 HULK cases verified", result.stdout)
         # Replacing the binary alone must invalidate the previous success.
         probe.write_text(PROBE.replace('"value":"v"', '"value":"wrong"'))
         result = subprocess.run(cmd, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("observed", result.stderr)
         self.assertIn("wrong", result.stderr)
+
+    def test_raw_input_requires_bytes_and_excludes_text(self):
+        data = json.loads(self.data.read_text())
+        for fields in (
+            {"stdin_bytes": [0], "stdin": ""},
+            {"stdin_bytes": [-1]},
+            {"stdin_bytes": [True]},
+            {"stdin_bytes": [256]},
+            {"stdin_bytes": "255"},
+        ):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                data["read"][2] = {**fields, "expect": FAILED}
+                self.data.write_text(json.dumps(data))
+                list(examples(self.book))
 
     def test_wrong_outcome_or_channel_fails(self):
         case = list(examples(self.book))[0]
