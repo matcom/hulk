@@ -14,7 +14,7 @@ let mut total = 0 in {
 
 The program yields 85. The `=` in the declaration initializes `total`. Each `:=` replaces its current value.
 
-A plain `let` binding is read-only. Adding `mut` gives the name a writable *location*. Each evaluation creates a fresh location. Its type comes from the initializer or an explicit annotation and stays fixed.
+A plain `let` is read-only. Each evaluation of a `mut` binding creates a fresh writable *location*. Its type, inferred from the initializer or given by an annotation, stays fixed.
 
 ### Reading a value
 
@@ -25,7 +25,7 @@ let mut total = 80, before = total in {
 }
 ```
 
-This prints `80 170`. Reading `total` gives `before` the number stored there. A later write to `total` leaves `before` unchanged. The modifier `mut` applies only to the name that follows it. In `let mut a = 0, mut b = 0 in a := b := 1` both names are writable.
+This prints `80 170`. The name `before` keeps the value read before the write. The modifier `mut` applies only to the name that follows it. In `let mut a = 0, mut b = 0 in a := b := 1` both names are writable.
 
 Function parameters are read-only. To update a local copy, write `let mut n = n in …` inside the function. The initializer reads the parameter. The new name [shadows](#sec-sequential-bindings) it. Assigning to the local cannot change the caller’s binding.
 
@@ -54,7 +54,7 @@ In `x := e`, the nearest binding of `x` must be writable. HULK checks `e` agains
 
 ### Order of writes
 
-HULK identifies the target, evaluates the right operand once, then stores its value. If the operand fails or never returns, the assignment makes no final write. Earlier writes by the operand still take effect.
+HULK identifies the target, evaluates the right operand once, then stores its value. If the operand [fails](#rule-checked-arithmetic) or never returns, the assignment makes no final write. Earlier writes by the operand still take effect.
 
 ```hulk
 let mut total = 80 in
@@ -85,9 +85,9 @@ In `while (condition) body`, the condition must be a `Boolean` and the body is o
 
 ### When the body never runs {#rule-loop-result}
 
-If the first test is false, there is no last body value. The loop yields `()`. HULK therefore infers the [union](#rule-if-infer) of the body type and `Unit`, even when the initial condition is a constant. An expected result type must accept both possibilities.
+If the first test is false, the loop yields `()`. A loop can return its body’s value or `()`, so HULK infers the [union](#rule-if-infer) of the body type and `Unit`, even when the first condition is a constant. An expected type must accept both possibilities.
 
-The loop above has type `Number ∪ Unit`. To get a number even for an empty sequence, read the accumulator after the loop.
+The loop above has type `Number ∪ Unit`. The same rule rejects `1 + (while (false) 42)` because `()` cannot be added to a number. To get a number even for an empty sequence, read the accumulator after the loop.
 
 ```hulk
 let mut score = 80, mut total = 0 in {
@@ -119,7 +119,7 @@ let mut total = 0 in {
 
 The three values of `i` are 0, 1 and 2. The program yields 85. A range includes its start and excludes its end. Each step adds one. If the start equals or exceeds the end, the range is empty.
 
-### Evaluating the bounds
+### Evaluating the bounds {#rule-range-bounds}
 
 ```hulk
 let mut limit = 3 in
@@ -131,7 +131,9 @@ let mut limit = 3 in
 
 The diagnostic `limit = 3` appears once. Standard output receives 0, 1 and 2 on separate lines. Changing `limit` cannot shorten a traversal that has already started.
 
-A range describes a sequence. Each `for` evaluates its source once and starts a fresh traversal. The call to `range` evaluates the start before the end. In the `Number` form shown here, both bounds must be finite whole numbers between −(2⁵³ − 1) and 2⁵³ − 1 inclusive. A fractional, infinite or NaN bound, or one outside that interval, fails before iteration. [Chapter 5](#sec-integers-and-naturals) introduces exact integer bounds.
+Each `for` evaluates its source once and starts a fresh traversal. As in any [call](#rule-call-eval), `range` evaluates the start and then the end. Only after both return does it validate their values.
+
+For `Number` bounds, each value must be a whole number between −(2⁵³ − 1) and 2⁵³ − 1 inclusive. Invalid bounds fail before iteration, even for an empty range. Thus `range(0.5, debug(3))` reports `3 = 3` before failing. [Chapter 5](#sec-integers-and-naturals) introduces exact integer bounds.
 
 Each iteration binds the next value to a fresh read-only name scoped to the body. The name can shadow an outer binding. The range expression still sees the outer binding.
 

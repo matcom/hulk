@@ -2,7 +2,7 @@
 
 ## Integers and naturals {#sec-integers-and-naturals}
 
-A count of grades is a nonnegative integer. We can make that requirement part of a function’s signature.
+The [report](#sec-reasoning-about-state) accepts a `Number` and prints an average. We can separate the calculation from the report. The following function takes a nonnegative integer count and returns the exact total.
 
 ```hulk
 function total(count: Nat): Nat =>
@@ -32,7 +32,7 @@ Without a numeric context, `3` and `3.0` both have type `Number`. A decimal inte
 
 Arithmetic requires matching operand types. Where several types are possible, an expected numeric result type selects one. Otherwise a typed operand sets the type of a neighboring literal, including in comparisons. With no other constraint, arithmetic defaults to `Number`, as in [average](#sec-optional-annotations).
 
-The bounds of `range` share an integer type or both have type `Number`. In `range(0, count)` the bound `count` gives the zero and the index type `Nat`. Integer ranges advance exactly.
+The bounds of `range` share an integer type or both have type `Number`. In `range(0, count)` the bound `count` gives the zero and the index type `Nat`. Integer ranges advance exactly. A nonempty `U8` range ending at 255 stops after the value 254. Exhaustion cannot overflow.
 
 \newpage
 
@@ -45,7 +45,7 @@ let x: F32 = 16777216 in
     print((x + 1) - x)
 ```
 
-The program prints `0`. At this magnitude the next larger `F32` value is 16777218. The exact sum lies halfway between them. HULK rounds to the nearest representable value, breaking ties in favor of the even low bit. Here that gives the original `x`. Changing the annotation to `F64` makes the program print `1`.
+The program prints `0`. At this magnitude the next larger `F32` value is 16777218. The exact sum lies halfway between them. HULK rounds to the nearest representable value. At a tie it chooses the one whose last stored binary digit is zero. Here that is 16777216. Changing the annotation to `F64` makes the program print `1`.
 
 HULK rounds a floating-point literal directly to its type. It rounds each addition, subtraction, multiplication and division separately. Grouping and intermediate rounding matter. An implementation cannot combine operations if doing so changes the result. Gradual underflow retains subnormal values before rounding to zero.
 
@@ -66,8 +66,6 @@ Floating overflow rounds to the infinity of the corresponding sign. A nonzero fi
 \newpage
 
 ### Printing a number {#rule-print-number}
-
-Printing a quotient leaves its value unchanged.
 
 ```hulk
 let mean = (80 + 81 + 83) / 3 in {
@@ -110,7 +108,7 @@ let total: Nat = 255, count: Nat = 3 in
 
 It prints `85`. HULK never implicitly promotes a value from one numeric type to another. Once a binding has a type, reading it in a different context cannot change that type.
 
-Write the destination type as a call to convert a numeric value. A conversion evaluates its argument once. An integer destination requires a finite, integral value within range. A floating destination rounds to its own precision and preserves the sign of zero and infinity. NaN converts to NaN.
+Write the destination type as a call to convert a numeric value. A conversion evaluates its argument once. An integer destination requires a finite, integral value within range. A floating conversion rounds to the nearest value at the destination precision, breaking ties to even. Overflow yields infinity with the source sign. Conversions preserve the sign of zero and infinity. NaN converts to NaN.
 
 | Expression | Outcome |
 | --- | --- |
@@ -156,7 +154,7 @@ A floating remainder rounds once to the operand type. An exact zero keeps the di
 
 ### Choosing where to round
 
-Suppose we publish the whole-number average of each of two equally sized groups. We cannot always recover the class average from those reports.
+Suppose we publish whole-number averages for two groups of two students each.
 
 ```hulk
 let a: Nat = 161, b: Nat = 163 in {
@@ -165,13 +163,13 @@ let a: Nat = 161, b: Nat = 163 in {
 }
 ```
 
-The first line is `80`. Each group lost half a point before the final division. The second line is `81`. Adding the totals first preserves both halves.
+Dividing each group first discards two halves and gives 80. Adding first preserves them and gives 81.
 
 \newpage
 
 ## Characters, strings and bytes {#sec-characters-strings-and-bytes}
 
-A name can occupy more bytes than it has characters.
+To include student names in the report, we need to distinguish the text we display from the bytes we send.
 
 ```hulk
 let name = "José" in {
@@ -189,11 +187,11 @@ Jos
 
 A `String` is an immutable sequence of Unicode scalar values. A `Char` holds one scalar value. Surrogate code points are invalid. The final `é` above is one scalar value encoded in two UTF-8 bytes.
 
-The call `at(name, 3)` returns the `Char` for `é`. The slice `slice(name, 3, 4)` returns a `String` containing it. Printing either writes the same character. A diagnostic encloses a character in single quotes and a string in double quotes. [Appendix B](#app-diagnostic-text) covers escaping.
+The call `at(name, 3)` returns the `Char` for `é`. The call `slice(name, 3, 4)` returns a `String` containing it. Printing either writes the same character. A diagnostic encloses a character in single quotes and a string in double quotes. [Appendix B](#app-diagnostic-text) covers escaping.
 
 ### Indexing and conversion {#rule-text-index}
 
-A `Bytes` value is an immutable sequence of `U8` values. Decode it explicitly before printing or inspecting it with `debug`. The same operations work on text and bytes. All positions start at zero and have type `Nat`.
+A `Bytes` value is an immutable sequence of `U8` values. Decode it explicitly before printing or inspecting it with `debug`. The functions `length`, `at` and `slice` accept both text and bytes. All positions start at zero and have type `Nat`.
 
 | Call | Result |
 | --- | --- |
@@ -224,7 +222,7 @@ The output is `4 5` followed by `false` on the next line. In a string, `\u{301}`
 
 ### Comparing values {#rule-value-equality}
 
-For the values introduced here, `==` and `!=` require a common comparison rule. Both operands must have the same scalar or sequence type. HULK rejects `1 == "1"` and comparisons between distinct numeric types. A union permits comparison only if every possible operand pair supports it. Neither `Object` nor `Printable` alone supplies an equality rule.
+Equality and ordering both require operands of the same type that support the comparison. The table lists the available comparisons. HULK rejects `1 == "1"` and comparisons between distinct numeric types. A union permits comparison only if every possible operand pair supports it. Neither `Object` nor `Printable` alone supplies an equality rule.
 
 | Values | Equality and ordering |
 | --- | --- |
@@ -242,7 +240,7 @@ These comparisons inspect values. They reveal nothing about whether two bindings
 
 ### Mathematical functions {#rule-math-builtins}
 
-The following functions take and return `Number` values. The constants `PI` and `E` are the nearest `Number` values to π and the base of natural logarithms.
+These functions take and return `Number` values. The constants `PI` and `E` are π and the base of natural logarithms rounded to `Number`.
 
 | Expression | Meaning | Example |
 | --- | --- | --- |
@@ -251,9 +249,11 @@ The following functions take and return `Number` values. The constants `PI` and 
 | `exp(x)` | Exponential with base `E` | `exp(0)` yields 1 |
 | `log(b, x)` | Logarithm of `x` to base `b` | `log(2, 8)` yields 3 |
 
-The power operator `^` takes two `Number` operands and returns a `Number`. For finite inputs, a negative base requires an integral exponent. Zero raised to zero gives 1. Zero raised to a negative exponent gives infinity. A negative zero keeps its sign for odd integral powers.
+The power operator `^` takes two `Number` operands and returns a `Number`. With a zero base and a finite exponent, the result is 1 for exponent zero, zero for a positive exponent and infinity for a negative exponent. Zero and infinity take a negative sign only for a negative zero base and an odd integer exponent. Thus `(-0.0) ^ -1` yields `-Infinity`.
 
-A negative square root or a negative base with a fractional exponent gives NaN. The logarithm requires a positive argument and a positive base other than 1. Invalid inputs give NaN. Valid finite results round to the nearest `Number`. For these functions and powers, NaN inputs produce NaN. For an infinite input, `sqrt` accepts positive infinity and `exp` maps negative infinity to zero and positive infinity to itself. Other infinite inputs give NaN.
+For finite inputs, `sqrt` of a negative number and a strictly negative base raised to a fractional power give NaN. The logarithm requires a positive argument and a positive base other than 1. Invalid inputs give NaN. Round valid results to the nearest `Number`, ties to even.
+
+For these functions and powers, NaN inputs produce NaN. The square root of positive infinity is positive infinity. The function `exp` maps negative infinity to zero and positive infinity to itself. Other infinite inputs give NaN.
 
 ### Random draws {#rule-random-draws}
 
@@ -267,4 +267,4 @@ The program always prints `true`. In `rand() == rand()` the calls make separate 
 
 Each call to `rand()` returns a `Number` chosen uniformly from the 2⁵³ values `k / 2^53` for integers `k` from 0 through 2⁵³ − 1. Zero is possible and 1 is excluded. No particular sequence is promised.
 
-[Chapter 12](#sec-observable-effects) will return to randomness as an observable effect.
+A random draw is an [observable effect](#sec-observable-effects), even if the program discards the value.

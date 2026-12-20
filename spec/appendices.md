@@ -21,12 +21,13 @@
 | Calls that never return | [Divergence](#rule-divergence) |
 | Forward references and cycles | [Recursive groups](#sec-mutually-recursive-definitions) and [inference](#rule-recursive-group) |
 | Reassigning a name | [Writable bindings](#sec-bindings-and-locations) and [assignment](#sec-assignment-as-an-expression) |
-| Loop results and empty inputs | [While](#rule-loop-result) and [ranges](#sec-counting-and-ranges) |
+| Loop results and empty inputs | [While](#rule-loop-result) and [for](#sec-counting-and-ranges) |
+| Range bounds and evaluation | [Evaluating the bounds](#rule-range-bounds) |
 | Literal types and conversion | [Literals](#rule-numeric-literals) and [conversions](#sec-conversions-and-arithmetic-failure) |
-| Division, remainder and overflow | [Floats](#rule-floating-exceptions), [integers](#rule-checked-arithmetic) and [remainder](#rule-remainder) |
+| `/`, `div`, `%` and overflow | [Floats](#rule-floating-exceptions), [integers](#rule-checked-arithmetic) and [remainder](#rule-remainder) |
 | Text length and encoding | [Scalars and bytes](#rule-text-index) |
 | Comparison | [Equality and ordering](#rule-value-equality) |
-| Decisions still open | [Draft coverage](#app-compatibility-and-open-decisions) |
+| Decisions still open | [Open decisions](#rule-open-decisions) |
 
 \newpage
 
@@ -110,7 +111,7 @@ All numeric types and `Char` support printing and diagnostics. `Bytes` supports 
 
 Use [`let mut`](#sec-bindings-and-locations) for a name that will be assigned. To update a parameter, bind a writable local copy. An [empty loop](#rule-loop-result) contributes `Unit` to the result type. The default [number](#sec-floating-point-numbers) now has 64 bits. Use `F32` to request the earlier precision. The upper endpoint of [`rand()`](#rule-random-draws) is now excluded.
 
-### Open decisions
+### Open decisions {#rule-open-decisions}
 
 | Topic | What remains open |
 | --- | --- |
