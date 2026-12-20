@@ -86,11 +86,11 @@ function average(a, b) => (a + b) / 2;
 average(80, 90)
 ```
 
-Addition requires numbers and division produces a number. The inferred signature is the same as in [Section 3.1](#sec-declaring-a-function), even if we remove the call. Each parameter annotation and the result annotation can be omitted independently when the remaining information determines the signature.
+Both parameters and the result have type `Number`. Each annotation is optional when the other information determines its type. Calls from outside a [recursive group](#rule-recursive-group) cannot determine its signatures. The same restriction applies to nonrecursive functions.
 
 ### Inferring and checking the result {#rule-function-result}
 
-When the result annotation is absent, HULK infers the type of the body with the parameters in scope. When the result annotation is present, HULK checks the body against that type. In either case, callers use the resulting signature.
+HULK checks the body against a declared result type or infers the result from the body. Callers use the resulting signature.
 
 ```hulk
 function label(n: Number) =>
@@ -105,7 +105,7 @@ Adding `: Object` after the parameter list leaves the declaration valid but make
 
 ### Inferring a parameter type {#rule-parameter-inference}
 
-For an unannotated parameter, HULK collects the types required at its uses in the body. An operator requires its operand types, a call requires its parameter types and an annotated result requires its declared type. For example, `function copy(x): String => x;` requires `String`.
+An operator, a function parameter or an annotated result can give an expression an expected type. A call uses the callee’s signature even when inferred or declared later. In `function f(x) => g(x);` followed by `function g(y) => y + 1;`, addition requires a number for `y`. Calling `g(x)` then requires a number for `x`.
 
 ```hulk
 function showNext(x) {
@@ -114,7 +114,7 @@ function showNext(x) {
 }
 ```
 
-The first use requires `Printable` and the second `Number`. HULK infers the required type that is a subtype of all the others, here `Number`. A single requirement suffices. Conflicting requirements are a static error.
+HULK infers the unique required type that is a subtype of all the others. Here `Number` satisfies both `Printable` and `Number`. If the requirements admit values but identify no unique choice among the required types, annotate the parameter. Incompatible requirements are a static error.
 
 \newpage
 
@@ -122,7 +122,7 @@ The first use requires `Printable` and the second `Number`. HULK infers the requ
 
 In `function identity(x) => x;` the body supplies no requirement for `x`. Even if the only call is `identity(42)`, the declaration needs an annotation. Writing `x: Number` permits that call and rules out `identity("text")`. [Chapter 7](#sec-type-parameters) will cover generic functions.
 
-Only uses of the parameter itself count. In `function f(x) => let x = 1 in x + 2;` the addition uses the local `x`. The unused parameter needs an annotation.
+Whether `debug(x)` alone determines a parameter type [remains open](#app-compatibility-and-open-decisions). Only uses of the parameter itself count. In `function f(x) => let x = 1 in x + 2;` the addition uses the local `x`. The unused parameter needs an annotation.
 
 ### When a local binding changes inference {#function-extraction}
 
@@ -133,7 +133,7 @@ function next(x) => x + 1;
 function next(x) => let y = x in y + 1;
 ```
 
-The first declaration infers `Number` for `x`. The second is invalid. The addition constrains `y`, but HULK infers a [local initializer](#rule-let) independently of the body. Neither the use of `y` nor a call like `next(4)` supplies a type for `x`.
+In the first declaration, `x + 1` requires `x` to be a number. In the second, HULK must infer the type of the [initializer](#rule-let) `x` without using `y + 1`. The addition requires a number for `y` alone. Even a call like `next(4)` cannot supply the missing type for `x`.
 
 Annotate the parameter or give its occurrence in the initializer an expected type. Either declaration makes `next(4)` yield 5.
 
@@ -159,7 +159,7 @@ The program writes `kept` and returns 85. With `false` as the first argument it 
 
 ## Recursion and divergence {#sec-recursion-and-divergence}
 
-A function’s own signature is available when HULK checks its body. In the following countdown, the result of the recursive call supplies the result of the entire function.
+In this countdown, each recursive call supplies the result of the preceding call.
 
 ```hulk
 function count(n: Number): Number {
@@ -172,7 +172,7 @@ count(3)
 
 The program writes 3, 2, 1 and 0 on separate lines. The call `count(0)` returns 0 and each waiting call returns the same value. With `print(count(3))` as the entry expression, the program writes a fifth line containing another zero.
 
-HULK checks `n - 1` against the parameter type `Number`. The call has the declared result type `Number`, so both branches satisfy the result annotation.
+HULK uses the declared signature to check the recursive call. The argument `n - 1` and the result both have type `Number`, so both branches satisfy the result annotation.
 
 ### A call that never returns {#rule-divergence}
 
@@ -202,7 +202,7 @@ These examples assume no resource limit. HULK makes no guarantee here about maxi
 
 ## Mutually recursive definitions {#sec-mutually-recursive-definitions}
 
-The same countdown can alternate between two functions. For a positive integer `n`, `n` is even exactly when `n - 1` is odd.
+To test parity, let each step of the countdown switch between `even` and `odd`.
 
 ```hulk
 function even(n: Number): Boolean =>
@@ -217,7 +217,7 @@ print(even(4))
 
 The calls alternate from `even(4)` through `odd(3)`, `even(2)` and `odd(1)` to `even(0)`. The last call returns `true`. Each waiting call returns that value, so the program prints `true`.
 
-The call to `odd` in `even` is a *forward reference*. Reversing the declarations or removing the [documentation line](#rule-literate-prose) leaves the result unchanged.
+The call to `odd` in `even` is a *forward reference*.
 
 ### Recursive groups
 

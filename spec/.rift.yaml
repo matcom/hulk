@@ -50,3 +50,11 @@ rules:
     require:
       in: build/hulk-spec.txt
       as: mention
+
+  - name: The PDF includes the type and diagnostic lookup entries
+    severity: error
+    extract:
+      list: ['Expression types', 'Diagnostic requirements', 'Function signature inference']
+    require:
+      in: build/hulk-spec.txt
+      as: mention

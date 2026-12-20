@@ -59,6 +59,11 @@ p:has(> a.spec-contents-link) {
   margin: 0 0 0 6mm;
 }
 @media print {
+  .unit:has(> #app-notation-and-judgments) + .unit td a::after {
+    content: " (p. " target-counter(attr(href url), page) ")";
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
   p > a.spec-contents-link::after, p > a.spec-part-link::after,
   p > a.spec-front-link::after, p > a.part-chapter::after {
     content: target-counter(attr(href url), page);

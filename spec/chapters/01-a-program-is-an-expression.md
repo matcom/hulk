@@ -68,7 +68,7 @@ print(
 )
 ```
 
-Outside a string, `//` starts a comment that runs to the end of the line. Spaces, tabs, line breaks and comments separate tokens. You can write `print ("Hello world")`, but `pr int` is two names. A line break cannot replace the semicolon between expressions in a [block](#sec-blocks-and-sequencing).
+Outside a string, `//` starts a comment that runs to the end of the line. Spaces, tabs, line breaks and comments separate tokens. A line break cannot replace the semicolon between expressions in a [block](#sec-blocks-and-sequencing).
 
 An *identifier* begins with a letter, followed by letters, digits or underscores. HULK accepts Unicode letters. Names such as `point_2`, `café` and `π` are valid. Neither `_point` nor `2point` is valid. Case matters, so `Print` and `print` are different names. [Appendix G](#app-compatibility-and-open-decisions) lists open Unicode questions.
 
@@ -106,7 +106,7 @@ This program yields `true`.
 
 Every expression in a valid program has a *type*. For example, `42` has type `Number`, `"42"` has type `String` and `42 == 42` has type `Boolean`. The Boolean values are `true` and `false`.
 
-HULK is *statically typed*. Expressions are checked before the program runs. Determining the type of an expression from its parts and its context is called *type inference*.
+HULK infers types from expressions and their context. It checks them before execution. This is *static typing*.
 
 In `40 + 2`, both operands have type `Number` and the sum has type `Number`. In `40 + "2"`, the second operand has type `String`. HULK rejects the addition. It never converts the string to a number implicitly.
 
@@ -121,7 +121,7 @@ Hello
 ()
 ```
 
-The inner call writes `Hello`. The outer call writes its return value. All four types introduced here are *printable*. Each value has a textual representation.
+The inner call writes `Hello`. The outer call writes its return value. All four types introduced here are *printable*.
 
 In `print(40) + 2`, the left operand has type `Unit`. HULK rejects the addition before anything is printed.
 
@@ -180,8 +180,6 @@ print("The answer is" @@ 40 @ 2)
 ```
 
 The first writes `The answer is 42`. The second joins `"The answer is 40"` and `"2"` to write `The answer is 402`.
-
-A separate operator for concatenation keeps the rules for addition independent of printability.
 
 \newpage
 

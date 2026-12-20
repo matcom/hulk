@@ -7,15 +7,16 @@
 | Entry point and program result | [Hello, HULK](#sec-hello-hulk) |
 | Names, comments and string escapes | [Reading a program](#sec-reading-a-program) |
 | Semicolons and block results | [Blocks and sequencing](#sec-blocks-and-sequencing) |
-| Order of writes to each channel | [Order of effects](#rule-debug-trace) |
+| Order of writes to each channel | [Blocks](#rule-debug-trace), [operands](#sec-arithmetic-and-comparison) and [calls](#rule-call-eval) |
 | Operator grouping | [Precedence table](#app-precedence) |
 | Skipped operands | [Short circuits](#rule-short-circuit) |
-| Scope and shadowing | [Sequential bindings](#sec-sequential-bindings) |
-| Inferred and required types | [Inference and checking](#rule-subsumption) |
+| Scope and shadowing | [Scope](#rule-let) and [sequential bindings](#sec-sequential-bindings) |
+| Which values can `debug` inspect? | [Diagnostic requirements](#rule-debug-type) |
+| Expression types | [Inference and checking](#rule-subsumption) |
 | Mixed branches | [Union types](#rule-if-infer) and [expected types](#rule-if-check) |
 | Permitted argument types | [Checking a call](#rule-call) |
 | Argument order and scope | [Evaluating a call](#rule-call-eval) |
-| Missing annotations | [Parameters](#rule-parameter-inference) and [results](#rule-function-result) |
+| Function signature inference | [Parameters](#rule-parameter-inference) and [results](#rule-function-result) |
 | Refactoring a parameter into a local | [Local bindings and inference](#function-extraction) |
 | Calls that never return | [Divergence](#rule-divergence) |
 | Forward references and cycles | [Recursive groups](#sec-mutually-recursive-definitions) and [inference](#rule-recursive-group) |
@@ -25,7 +26,7 @@
 
 # B · Surface forms {.unnumbered .outline #app-surface-forms}
 
-**Documentation.** Before a declaration or the entry expression, start each [Markdown line](#rule-literate-prose) with `>` followed by whitespace or the end of the line. Inside an expression `>` remains a comparison.
+**Documentation.** Before a declaration or the entry expression, start each [Markdown line](#rule-literate-prose) with `>` followed by a space, tab or end of line. Inside an expression `>` remains a comparison.
 
 **Diagnostics.** [`debug(e)`](#rule-debug) evaluates *e* once, reports its syntax and value to standard error and returns that value. See [diagnostic requirements](#rule-debug-type) and [formatting](#app-diagnostic-text).
 
@@ -91,5 +92,7 @@ The following decisions remain open in the current draft. Compiler authors shoul
 | [Arithmetic](#sec-arithmetic-and-comparison) | Rounding, division by zero, exceptional values and signed remainder |
 | [Numeric output](#sec-text-and-observable-output) | Scientific notation, signed zero and rounding |
 | [Equality](#sec-arithmetic-and-comparison) | Comparison across types |
+| [Subtyping](#rule-printable) | Whether `Printable` itself is a subtype of `Object` |
+| [Parameter inference](#rule-parameter-inference) | Whether `debug(x)` alone supplies a type for an unannotated parameter, as in `function inspect(x) => debug(x);` |
 
 # H · Conformance cases and glossary {.unnumbered .outline #app-conformance-cases-and-glossary}

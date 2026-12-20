@@ -50,14 +50,9 @@ The block prints `Average 85` and returns 85. Its last expression supplies its t
 
 ### Separating expressions
 
-A semicolon is required between consecutive expressions. A single semicolon may also follow the last expression. Adding or removing this trailing semicolon leaves the type, value and effects of the block unchanged.
+A semicolon separates consecutive expressions. One optional trailing semicolon preserves the type, value and effects of a nonempty block. Both `{ 1; 42 }` and `{ 1; 42; }` yield 42.
 
-| Block | Meaning |
-| --- | --- |
-| `{ 42 }` and `{ 42; }` | Both evaluate to 42. |
-| `{ 1; 42 }` and `{ 1; 42; }` | Both discard 1 and evaluate to 42. |
-| `{ 1 42 }` | Invalid. The separator is missing. |
-| `{ 1;; 42 }` and `{ 42;; }` | Invalid. A semicolon cannot stand for an expression. |
+The block `{ 1 42 }` lacks a separator. Both `{ 1;; 42 }` and `{ 42;; }` are invalid because a semicolon cannot stand for an expression.
 
 The empty block `{}` has type `Unit` and yields `()` without any effects. In `{;}` there is no preceding expression, so the semicolon is invalid.
 
@@ -108,7 +103,7 @@ let average = (80 + 90) / 2 in
     else "fail"
 ```
 
-The result is `"pass"`. Each `elif` introduces a conditional inside the preceding `else`. HULK evaluates conditions in order until one succeeds. At 90 the first test succeeds and the second never runs. If none succeeds, HULK evaluates the final `else` branch.
+The result is `"pass"`. Each `elif` introduces a conditional inside the preceding `else`. HULK evaluates conditions in order until one succeeds. If none succeeds, HULK evaluates the final `else` branch.
 
 ### Nested conditionals {#rule-if-grouping}
 
@@ -176,13 +171,13 @@ Only one branch runs, but the type of `result` must account for both. The progra
 
 ### Inference and checking {#rule-subsumption}
 
-HULK uses *bidirectional typing*. It can infer the type of an expression from its parts or check the expression against a type required by its context. For example, addition requires both operands to be numbers.
+HULK infers a type for `result` from the two branches. In `5 + result`, addition requires a number and rejects the possibility of `"pending"`. Inferring a type from an expression and checking it against a type required by its context are the two directions of *bidirectional typing*.
 
 An expression whose inferred type is a *subtype* of the expected type passes the check. A subtype can be used wherever its supertype is required. Every type is a subtype of itself, and subtyping is transitive. Both `Number` and `String` are subtypes of `Object`. Neither is a subtype of the other.
 
 ### Inferring a result type {#rule-if-infer}
 
-With no expected type, HULK infers the *union* of the branch types. In our example the type of `result` is `Number ∪ String`, even when the condition is a constant. The selected value undergoes no conversion. We use ∪ in the book only. HULK has no union annotation syntax in this draft.
+With no expected type, HULK infers the *union* of the branch types. In our example the type of `result` is `Number ∪ String`, even when the condition is a constant. The selected value undergoes no conversion. The symbol ∪ is book notation. It cannot appear in an annotation.
 
 A union may be used where a type is expected exactly when every alternative is a subtype of that type. Each alternative is itself a subtype of the union. An operation on a union must be available for every alternative.
 
@@ -217,11 +212,11 @@ let result: Printable = if (true) 85 else "pending"
 in print(result)
 ```
 
-Both `Number` and `String` are subtypes of `Printable`. The annotation preserves printability. Replacing it with `Object` still permits both branches, but now `print(result)` is a static error. The same restriction applies to each operand of `@` and `@@`.
+Both `Number` and `String` are subtypes of `Printable`. Its relation to `Object` [remains open](#app-compatibility-and-open-decisions). Replacing it with `Object` still permits both branches, but now `print(result)` is a static error. The same restriction applies to each operand of `@` and `@@`.
 
 ### Inspecting a value {#rule-debug-type}
 
-An expected type passes through `debug` to its argument. Its static type must also guarantee a diagnostic representation. A union qualifies exactly when every alternative does. The same value can support different operations depending on the type we give the name.
+An expected type passes through `debug` to its argument. The argument’s static type must also guarantee a diagnostic representation. A union qualifies exactly when every alternative does. The same value can support different operations depending on the type we give the name.
 
 | Binding | Type of `x` | `print(x)` | `debug(x)` |
 | --- | --- | --- | --- |
