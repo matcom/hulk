@@ -1,28 +1,37 @@
 ---
-when: outlining, writing, editing, reviewing or publishing the HULK language specification in spec/, including examples, notation and interactive activities
+when: outlining, writing, editing or publishing The HULK Programming Language, the guide and reference in spec/
 ---
 
-# Writing the HULK language specification
+# Writing the HULK guide and reference
 
 ## Scope and audience
 
-Write in English for a CS student familiar with Python or JavaScript who
-has never used HULK. An experienced developer should be able to consult one
-rule, and a coding agent should be able to derive test expectations from it.
-Use the opening section of Chapter 1 as the model for tone and depth.
+Write *The HULK Programming Language* in English. Its subtitle is *A Guide
+and Reference*. Assume a programmer coming from another language, including
+a third-year CS student familiar with Python and JavaScript. Readers should
+learn to read and write idiomatic HULK and explain its distinctive choices.
+A compiler author consulting one section should be able to predict what a
+program does and identify any decisions still open.
 
-Specify what a HULK program means. Cover surface forms, static semantics,
-evaluation and observable memory behavior. Leave full grammar productions
-for a later pass. Parsing algorithms, storage layouts, collectors, compiler
-internals, backends, bootstrapping and command manuals belong elsewhere.
-A reader should be able to apply a rule without choosing an implementation.
+Use the original HULK appendix in `pages/appendix-hulk-syntax.qmd` as a
+model for economy and §1.1 for voice. Current language decisions take
+precedence over the original examples. Keep one book with two ways in.
+Develop programs in reading order. Give rules descriptive headings and
+link to them from the quick reference so they also work in isolation.
+
+Use precise English for syntax, types, evaluation and observable memory
+behavior. Reserve the formal specification for later work based on the
+reference compiler. Leave out grammar productions, inference judgments,
+metatheory, proof exercises, worked solutions and implementation algorithms.
+Teach proofs programmers can write in HULK when the language supports them.
+Keep the compiler construction course separate.
 
 ## Grow the language one decision at a time
 
-1. Start with a small complete program or a clearly identified fragment.
-   Give the reader a question whose answer distinguishes two plausible
-   interpretations. Change one thing at a time. Removing `print` while
-   retaining its argument isolates output from the result.
+1. Start with a useful program or a clearly identified fragment. Assume
+   familiarity with programming. Explain what is particular to HULK.
+   Change one detail when contrasting plausible readings. Removing
+   `print` while retaining its argument isolates output from the result.
 2. Introduce a feature when it first appears. Give its full definition once
    the prerequisites are available. Summarize it in the appropriate appendix
    and link to that definition. For example, follow the final semicolon from
@@ -30,7 +39,7 @@ A reader should be able to apply a rule without choosing an implementation.
 3. Preserve the meaning of programs in the earlier subset. Choose elementary
    rules that extend to the general case. A reader can use printable values
    before learning protocols. Name the exact question postponed and link to
-   its destination. Keep undecided proposals out of normative prose.
+   its destination. Keep undecided proposals separate from settled rules.
 4. Keep advanced guarantees opt-in. State what is inferred, what must be
    proved, what is explicitly checked at runtime and what is only sampled.
    A failed proof cannot silently become a runtime check. A successful test
@@ -38,15 +47,14 @@ A reader should be able to apply a rule without choosing an implementation.
 
 ## Write the rule beside the example
 
-Use direct, semi-formal sentences. Define a term at first use. Ask a short
-question at a genuine choice, let the reader predict, then give the answer
-and explain why. Use “notice” to point to a specific detail. Avoid sales
+Use direct, semi-formal sentences. Define a term at first use. Use questions
+sparingly, when a familiar assumption would change the answer. State
+ordinary consequences directly. Use “notice” to point to a specific detail. Avoid sales
 language, generic praise, long feature inventories and unexplained analogies.
 Keep prose free of semicolons and explanatory colons. Preserve punctuation
-in code and formal notation.
+in code.
 
-Make three functions of the text easy to distinguish. A normative statement
-specifies the behavior every implementation must provide. An example works
+Make three functions of the text easy to distinguish. A rule states the behavior every implementation must provide. An example works
 out one consequence. A rationale explains the decision without introducing
 another requirement. For example, state the operand domain and result of
 `@`, derive `1 @ 2` as `"12"`, then explain why addition remains independent
@@ -68,33 +76,24 @@ For each operation, answer these questions in prose or a compact table.
 - What is invalid? Show the smallest useful counterexample. Distinguish
   rejection before execution from a failure after effects have occurred.
 
-Introduce formal notation only when it clarifies a rule. Explain every
-symbol, read the premises and conclusion aloud in prose, and apply them to
-the same example. Extend the judgments as new concepts become necessary,
-showing how the previous cases still follow. Give rules stable names and
-linkable anchors so later chapters can cite them independently of pagination.
+Spend space in proportion to the decisions readers face. A compact
+table comparing annotations or a pair of similar programs can do more
+than a long trace. Use ordinary mathematical notation only when it helps
+apply a rule. Distinguish it from writable syntax. Explain inference and
+checking by showing which expression supplies an expected type. Teach
+the branch requirements before using conditionals to explain Boolean
+operators. Leave bottom until the language needs it.
 
-Introduce a formal concept when it answers a question raised by a concrete
-program. For example, teach how to type both branches of a conditional
-before using it to explain Boolean operators. Wait for a program that cannot
-return normally before introducing the bottom type. Distinguish mathematical
-notation from syntax that a programmer can write.
+Keep an explanation if it helps a reader write idiomatic HULK, distinguishes
+plausible outcomes or resolves a real implementation question. Remove
+repeated narrations, arithmetic walkthroughs and quizzes. If a reader
+cannot decide an outcome, first look for a missing condition or a misplaced
+rule. Adding a second example cannot repair a missing rule.
 
 State the premises of an equivalence before using it. Identify what it
 preserves, including typing, values and effects. The conditional form of
 `a & b` describes evaluation for Boolean operands. It cannot be used to
 admit `false & 42` just because `if (false) 42 else false` is well typed.
-
-Use stable names such as `LET.SEQ`. Chapter 1 uses `a : A` to state a type.
-Distinguish inference `Γ ⊢ e ⇒ S` from checking `Γ ⊢ e ⇐ T` when the
-direction matters. Cite the applicable rule for passing an expected type
-inward. Check the same example with an inferred binding and with an
-annotation, and explain any difference.
-
-Use `ρ ⊢ e ⇓ v, τ` for successful evaluation. Omitting the trace asserts
-empty output. Introduce the store σ when mutation becomes relevant. For
-concurrent programs, distinguish a single trace from a guarantee that holds
-for every execution.
 
 Maintain the cumulative precedence table in Appendix B. When adding an
 operator, place it relative to every existing level. Show a mixed expression
@@ -104,16 +103,13 @@ whose meaning depends on that choice.
 
 Use the ordered Markdown sources in `spec/scriptorium.yaml` for both editions.
 Each chapter has one file. Its chapter heading carries the chapter anchor.
-Open each part on a separate page before its first chapter. Continue the
-course example from the preface and link to the chapters in reading order.
+Open each part on a separate page before its first chapter. Use the
+preface and part openings for orientation. Link chapters in reading order.
 Keep the preface clear about which chapters are complete. Preserve existing
 anchors, replace the relevant scope lines and remove `.outline` from completed
 headings. Keep the contents links in reading order.
 
-Use fenced `hulk` for source and `text` for literal output. Use `hulk-rule`
-for inference rules with a horizontal bar. Put premises above the bar and
-the conclusion below it. The style centers each line. Use `hulk-formal`
-for signatures, equations, traces and aligned steps without a rule bar.
+Use fenced `hulk` for source and `text` for literal output.
 Use `debug(e)` when observing an intermediate value. Keep `print` when
 standard output is part of the task. Identify the channel of each trace
 and check that adding a diagnostic preserves the expression’s type and value.
@@ -122,15 +118,15 @@ Label independent snippets, intentional errors and metavariables. Keep exact
 operator spellings, quotes, spaces and escapes copyable. Code ligatures can
 corrupt extracted text even when the page looks right.
 
-Make activities work on paper. Put the prediction before the answer, then
-number the steps of the derivation or trace. An HTML reader can reveal
-steps or compare variants. A PDF reader must have the complete rule and
-solution. Keep normative material accessible as text.
+An interactive HTML example can let readers change a program and compare
+outcomes. Include everything needed to understand each case on paper.
 
 ## Review and close a chapter
 
-Check that the chapter includes a worked derivation, a boundary case and a
-rejected program with its reason. Run `make spec` from the repository root.
+Check that a programmer can adapt a complete example and a compiler author
+can find the rule that determines the outcome of an unfamiliar case.
+Check that a shorter presentation would preserve the behavior described.
+Run `make spec` from the repository root.
 Check the spelling of operators in extracted PDF text as well as on screen.
 Check token colors in the PDF and offline HTML. Extend the shared syntax
 rules for new constructs and keep plain output blocks unhighlighted.
