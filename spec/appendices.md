@@ -6,6 +6,10 @@
 
 **Evaluation.** The judgment `ρ ⊢ e ⇓ v, τ` records successful evaluation in environment ρ with value *v* and [output trace](#rule-block-eval) τ. Omitting τ asserts that the trace is empty (ε). The dot in `τ₁ · τ₂` concatenates traces in order. The notation `ρ[x ↦ v]` binds *x* to *v*. The symbol ≡ denotes equivalence under the stated premises.
 
+**Functions.** The [signature](#sec-declaring-a-function) `f : (A, B) → R` gives the ordered parameter types and the result type. [CALL](#rule-call) checks each argument against its parameter type.
+
+**Divergence.** The judgment [`ρ ⊢ e ⇑ τ`](#rule-divergence) records a divergent evaluation. Its trace can be finite or infinite.
+
 # B · Surface forms {.unnumbered .outline #app-surface-forms}
 
 **Semicolons.** Separate consecutive expressions in a block with `;`. A single trailing `;` is optional after the [entry expression](#sec-hello-hulk) or the last expression of a [nonempty block](#sec-blocks-and-sequencing). It does not discard the result.
@@ -13,6 +17,8 @@
 **Bindings.** [Local bindings](#sec-local-bindings) use `let x = a in b` or `let x: T = a in b` with an [annotation](#rule-if-check). [LET.SEQ](#sec-sequential-bindings) expands a comma-separated list into nested bindings.
 
 **Choice.** In a [conditional](#sec-conditions-and-short-circuits), zero or more `elif (c) e` clauses may appear between `if (c) a` and `else b`. Each `else` completes the [innermost unfinished conditional](#rule-if-grouping). The final branch extends as far to the right as the enclosing expression permits. Parentheses around a nested conditional are optional.
+
+**Declarations and calls.** The [arrow form](#function-bodies) ends with a semicolon. In the block form the closing brace ends the declaration. [Annotations](#sec-optional-annotations) may be omitted when the signature can be inferred. A call such as `f(a, b)` evaluates the arguments once, from left to right, before entering the body.
 
 \newpage
 
@@ -22,6 +28,7 @@ Higher rows bind more tightly. Operators in a row have the same precedence. The 
 
 | Operators | Operation | Grouping |
 | --- | --- | --- |
+| `f(…)` | Function call | Parenthesized arguments |
 | `^` | Exponentiation | Right |
 | `-` (unary) and `!` | Numeric and Boolean negation | Right |
 | `* / %` | Multiplication, division, remainder | Left |
