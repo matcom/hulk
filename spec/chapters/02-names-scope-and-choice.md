@@ -51,21 +51,21 @@ Consider the following program.
 let x = 6 in x * 7
 ```
 
-To determine the type of `x * 7`, we need the type of `x`. To evaluate the product, we need its value. We record these two kinds of information separately.
+What do we need to know about `x` to type the product? What do we need to evaluate it?
 
-A *typing context* Γ associates names with types. We read `Γ ⊢ a : A` as “in the context Γ, the expression *a* has type *A*.” We write `Γ[x ↦ A]` for the context in which *x* has type *A* and all other names retain their previous types.
+A *typing context* Γ associates names with types. We read `Γ ⊢ a ⇒ A` as “in context Γ, we infer type *A* for expression *a*.” The arrow makes the direction of inference explicit. In `Γ[x ↦ A]`, *x* has type *A* and other names keep their types.
 
 The rule **LET** gives the type of the entire expression.
 
 ```text
-Γ ⊢ a : A       Γ[x ↦ A] ⊢ b : B
+Γ ⊢ a ⇒ A       Γ[x ↦ A] ⊢ b ⇒ B
 ────────────────────────────────
-      Γ ⊢ let x = a in b : B
+      Γ ⊢ let x = a in b ⇒ B
 ```
 
-First type the initializer in the original context. Then use its type for *x* when typing the body. In the example, `6` has type `Number`. With `x` of type `Number`, the product has type `Number`, and so does the entire expression.
+First infer the type of the initializer independently of the body. Here `6` has type `Number`. With `x` of type `Number`, the product has type `Number`, and so does the entire expression.
 
-An *environment* ρ associates names with values in the programs of this chapter. The judgment `ρ ⊢ e ⇓ v` means that *e* evaluates to *v* in ρ. We omit ρ for a literal. As with Γ, the notation `ρ[x ↦ 6]` gives *x* a new binding.
+An *environment* ρ associates names with values. In `ρ[x ↦ 6]` the value of *x* is 6. The judgment `ρ ⊢ e ⇓ v, τ` means that *e* evaluates successfully to *v* in ρ with [output trace](#sec-text-and-observable-output) τ. We omit the trace only when it is empty. We can omit ρ for a literal.
 
 ```text
 1.  6 ⇓ 6
@@ -99,7 +99,7 @@ A single `let` can introduce several bindings separated by commas. HULK evaluate
 let x = a, y = b in c  ≡  let x = a in (let y = b in c)
 ```
 
-The symbol ≡ means that the two forms are equivalent. The names *x* and *y* may coincide. For a longer list, apply the rule repeatedly, starting with the first binding.
+The symbol ≡ means that the two forms have the same typing and behavior. The names *x* and *y* may coincide. For a longer list, repeat the rule from the left.
 
 Our example is therefore equivalent to the following program.
 
@@ -218,6 +218,57 @@ Running this program writes two lines.
 
 \newpage
 
+### Recording the output of a block {#rule-block-eval}
+
+Do the following two expressions have the same value? Do they have the same output trace?
+
+```hulk
+42
+```
+
+```hulk
+{ print("Hello"); 42 }
+```
+
+Both yield 42. The first writes nothing. The second writes `Hello` followed by a line break. Let ε denote the empty trace. We can now record both results explicitly.
+
+```text
+ρ ⊢ 42 ⇓ 42, ε
+ρ ⊢ { print("Hello"); 42 } ⇓ 42, "Hello\n"
+```
+
+The rule **BLOCK.EVAL** describes the successful evaluation of a block with two expressions. We write `τ₁ · τ₂` for the characters of the first trace followed by those of the second.
+
+```text
+ρ ⊢ a ⇓ v₁, τ₁        ρ ⊢ b ⇓ v₂, τ₂
+────────────────────────────────────
+      ρ ⊢ { a; b } ⇓ v₂, τ₁ · τ₂
+```
+
+Evaluate *a* first, then *b*. Keep the value of *b* and both traces, in order. For a longer block, append the trace of each successive expression. The empty block yields `()` with trace ε.
+
+The rule **LET.EVAL** combines traces in the same order. Only the body sees the new binding.
+
+```text
+ρ ⊢ a ⇓ u, τ₁        ρ[x ↦ u] ⊢ b ⇓ v, τ₂
+─────────────────────────────────────────
+      ρ ⊢ let x = a in b ⇓ v, τ₁ · τ₂
+```
+
+What happens when the initializer of a binding produces output?
+
+```hulk
+let x = print("A") in { print(x); x }
+```
+
+1. The initializer yields `()` with trace `"A\n"`. Bind `x` to `()`.
+2. In this environment, `print(x)` yields `()` with trace `"()\n"`. Reading `x` yields `()` with trace ε. The block therefore yields `()` with trace `"()\n"`.
+3. The trace of the `let` is the initializer's trace followed by the body's trace. The result is `()` and the complete trace is `"A\n()\n"`.
+
+The judgment ⇓ describes an evaluation that finishes with a value. If evaluation fails or continues indefinitely, any output already written remains observable.
+
+\newpage
+
 ## Conditions and short circuits {#sec-conditions-and-short-circuits}
 
 What does the following program print?
@@ -227,13 +278,13 @@ let n = 7 in
     print(if (n % 2 == 0) "even" else "odd")
 ```
 
-The expression `n % 2 == 0` evaluates to `false`. The argument of `print` is therefore the string `"odd"`, and the program writes `odd` followed by a line break.
+The expression `n % 2 == 0` evaluates to `false`. The program writes `odd` followed by a line break.
 
-In `if (c) a else b`, *c* is the *condition* and *a* and *b* are the *branches*. The parentheses around the condition and the `else` branch are required. Each branch is a single expression. As usual, that expression can be a block.
+In `if (c) a else b`, *c* is the *condition* and *a* and *b* are the *branches*. The condition requires parentheses. Every `if` requires an `else`. Each branch is a single expression, which may be a block.
 
-The condition must have type `Boolean`. The program `if (1) 2 else 3` has a type error. HULK provides no implicit conversion from a number to a Boolean value.
+The condition must have type `Boolean`. The program `if (1) 2 else 3` has a type error. HULK checks both branches, even when the condition is a constant. If both branches infer the same type, HULK infers that type for the conditional. The opening conditional therefore has type `String`. [Section 2.5](#sec-types-across-branches) covers branches of different types.
 
-HULK evaluates the condition once. If the result is `true`, HULK evaluates *a*. If it is `false`, HULK evaluates *b*. The conditional yields the value of the selected branch. A failure in that branch propagates to the enclosing expression. If the condition fails or does not terminate, neither branch runs.
+HULK evaluates the condition once. If it yields `true`, HULK evaluates *a*. If it yields `false`, HULK evaluates *b*. The conditional yields the value of the selected branch. A failure propagates to the enclosing expression. If the condition fails or never returns, neither branch runs.
 
 ### Several conditions
 
@@ -260,17 +311,49 @@ There may be any number of `elif` clauses. Conditions are evaluated in order unt
 
 \newpage
 
+### Nested conditionals {#rule-if-grouping}
+
+Which `else` belongs to the first `if`?
+
+```hulk
+if (true) if (false) 1 else 2 else 3
+```
+
+Each `else` belongs to the innermost `if` still awaiting its final branch. The first `else` completes the inner conditional. The second completes the outer one. Parentheses around a nested conditional are optional. Adding them makes the grouping explicit.
+
+```hulk
+if (true) (if (false) 1 else 2) else 3
+```
+
+The outer condition selects the inner conditional. Its condition is false, so the result is 2. The same grouping applies if we put each branch on a separate line.
+
+As with the body of a `let`, the final branch extends as far to the right as the enclosing expression permits. Consider these two programs.
+
+```hulk
+if (true) 1 else 2 + 3
+```
+
+```hulk
+(if (true) 1 else 2) + 3
+```
+
+The first program yields 1. The addition belongs to the branch that is skipped. In the second program the conditional yields 1 and the addition yields 4.
+
 ### Boolean operators {#rule-boolean-operators}
 
-The expression `1 < x < 10` is invalid, as we saw in [Section 1.4](#sec-arithmetic-and-comparison). How can we test whether `x` lies strictly between 1 and 10?
+How can we test whether `x` lies strictly between 1 and 10? As we saw in [Section 1.4](#sec-arithmetic-and-comparison), the expression `1 < x < 10` is invalid.
 
 ```hulk
 let x = 7 in print(1 < x & x < 10)
 ```
 
-The operator `&` denotes *conjunction*. The two comparisons yield `true`, so the program prints `true`. The operator `|` denotes *disjunction* and `!` denotes *negation*. Each operand must have type `Boolean`. The result also has type `Boolean`.
+The operator `&` denotes *conjunction*. Both comparisons yield `true`, so the program prints `true`. The operator `|` denotes *disjunction* and `!` denotes *negation*. Every operand must have type `Boolean`. The result also has type `Boolean`.
 
-The following equivalences specify the result, the order of evaluation and which operands HULK evaluates.
+\newpage
+
+### Short circuits {#rule-short-circuit}
+
+For expressions *a* and *b* of type `Boolean`, the following equivalences specify the result, the order of evaluation and the effects.
 
 ```text
 !a       ≡   if (a) false else true
@@ -299,35 +382,97 @@ B
 true
 ```
 
-Negation binds more tightly than comparisons. Comparisons bind more tightly than `&`, and `&` binds more tightly than `|`. Both binary operators group to the left. Thus, `!a | b & c` means `(!a) | (b & c)`.
+The Boolean premise matters. In `false & print("A")` the right operand has type `Unit`. The program is rejected before execution. Similarly, `false & 42` is invalid even though `if (false) 42 else false` is valid. [Section 2.5](#rule-if-infer) explains the type of the latter expression.
 
-Short-circuiting affects evaluation. Both operands must still be well typed. In `false & print("A")` the right operand has type `Unit`, so the program is rejected.
+### Precedence
+
+What does `!true @ "x"` mean? The operator `!` has the same precedence as unary `-`. Both bind more tightly than concatenation, so the expression means `(!true) @ "x"` and yields `"falsex"`. Writing `!(true @ "x")` would apply `!` to a string, a type error.
+
+Comparisons bind more tightly than `&`, which binds more tightly than `|`. Both binary Boolean operators group to the left. Thus, `!a | b & c` means `(!a) | (b & c)`. [Appendix B](#app-precedence) lists the operators introduced so far.
 
 \newpage
 
 ## Types across branches {#sec-types-across-branches}
 
-Consider the following program.
+What is the type of a conditional with a number in one branch and a string in the other?
 
 ```hulk
-let n = 7 in
-    1 + (if (n < 10) 2 else 3)
+if (true) 42 else "42"
 ```
 
-The result is 3. What happens if we put quotes around the last `3`?
+The program is valid and yields the number 42. Now use the same conditional as an operand of addition.
 
 ```hulk
-let n = 7 in
-    1 + (if (n < 10) 2 else "3")
+1 + (if (true) 42 else "42")
 ```
 
-The condition still holds, so the second branch would never be selected. Nevertheless, the addition requires a number as its right operand. The expression `"3"` has type `String`. HULK rejects the program before execution.
+The right operand must be a number. The second branch would never run, but `"42"` is a string. HULK rejects the addition. How can we describe both decisions?
+
+### Inference and checking {#rule-subsumption}
+
+In the first program we ask which type the conditional has. In the second we ask whether it can be used where a number is required. HULK uses *bidirectional typing* to answer these two questions.
+
+| Judgment | Reading |
+| --- | --- |
+| `Γ ⊢ e ⇒ S` | In context Γ, infer type *S* for *e*. |
+| `Γ ⊢ e ⇐ T` | In context Γ, check *e* against the expected type *T*. |
+
+A type *S* is a *subtype* of *T*, written `S <: T`, if a value of *S* can be used wherever a value of *T* is required. Every type is a subtype of itself. Subtyping is transitive. If `S <: T` and `T <: U`, then `S <: U`.
+
+For example, `Object` is a common *supertype* of `Number` and `String`. Both `Number <: Object` and `String <: Object` hold. Neither `String <: Number` nor `Number <: String` holds. [Chapter 8](#sec-single-inheritance) introduces the type hierarchy.
+
+The rule **SUB** connects inference to checking. It is called *subsumption*.
+
+```text
+Γ ⊢ e ⇒ S       S <: T
+──────────────────────
+      Γ ⊢ e ⇐ T
+```
+
+We infer `Number` for `42`. Since `Number <: Number`, the literal checks against `Number`. Since `Number <: Object`, the same literal also checks against `Object`. In either case its value is the number 42.
+
+\newpage
+
+### Inferring a result type {#rule-if-infer}
+
+Return to `if (true) 42 else "42"`. The type `Object` would tell us too little. We know that the result must be either a number or a string.
+
+The *union* of two types *A* and *B* contains the values of either type. We write `A ∪ B` in the specification. The symbol ∪ is mathematical notation and cannot appear in a HULK type annotation.
+
+When no expected type is supplied, the rule **IF.INFER** gives the conditional the union of the inferred branch types.
+
+```text
+Γ ⊢ c ⇐ Boolean     Γ ⊢ a ⇒ A     Γ ⊢ b ⇒ B
+───────────────────────────────────────────
+        Γ ⊢ if (c) a else b ⇒ A ∪ B
+```
+
+1. The condition `true` checks against `Boolean`.
+2. The branches infer `Number` and `String`, respectively.
+3. The conditional has type `Number ∪ String`. Evaluation selects the number 42. No conversion takes place.
+
+When can we use a value of `A ∪ B` where a value of *T* is expected? Precisely when both `A <: T` and `B <: T` hold. Each alternative is itself a subtype of the union. Thus `Number ∪ String` is a subtype of `Object`.
+
+### Simplifying unions
+
+The order and grouping of alternatives do not matter. Repeating an alternative adds no values. We can also omit a type when another alternative already includes all its values.
+
+```text
+A ∪ B       = B ∪ A
+(A ∪ B) ∪ C = A ∪ (B ∪ C)
+A ∪ A       = A
+A ∪ B       = B              if A <: B
+```
+
+For example, `Number ∪ Number` is `Number`, as required by [Section 2.4](#sec-conditions-and-short-circuits). The union `Number ∪ Object` is `Object`. The conditional `if (false) 42 else false` has type `Number ∪ Boolean`. A chain of `elif` clauses gives a finite union by repeated applications of **IF.INFER**.
+
+Forming a union grants no new permissions. For example, if one alternative cannot be copied, a value known only to have the union type cannot be copied either (see [Chapter 13](#chap-memory-ownership-and-lifetime)).
+
+\newpage
 
 ### Checking against an expected type {#rule-if-check}
 
-An *expected type* is a type required by the surrounding expression. When a conditional is expected to produce a value of type *T*, each branch must be acceptable at type *T*. The condition must have type `Boolean`.
-
-We write `Γ ⊢ e ⇐ T` to mean that the expression *e* checks against the expected type *T* in context Γ. The rule **IF.CHECK** applies the same requirement to both branches.
+In `1 + (if (true) 42 else "42")`, the addition supplies the expected type `Number`. The rule **IF.CHECK** passes this requirement to both branches.
 
 ```text
 Γ ⊢ c ⇐ Boolean     Γ ⊢ a ⇐ T     Γ ⊢ b ⇐ T
@@ -335,52 +480,36 @@ We write `Γ ⊢ e ⇐ T` to mean that the expression *e* checks against the exp
           Γ ⊢ if (c) a else b ⇐ T
 ```
 
-In the first program, *T* is `Number`. Both `2` and `3` meet this requirement. In the second program, the last premise fails.
+The first branch checks against `Number`. The second infers `String` and `String` is not a subtype of `Number`. The last premise fails. Changing the second branch to `43` makes the program valid and the sum is 43.
 
-A type annotation can supply the expected type directly.
-
-```hulk
-let n = 7,
-    bonus: Number = if (n < 10) 2 else 3
-in 1 + bonus
-```
-
-In `let x: T = a in b`, the initializer *a* must check against *T*. The name *x* then has type *T* in the body. An expected type for a `let` applies to its body. In a nonempty block it applies to the last expression.
-
-\newpage
-
-### Inferring a result type {#rule-if-infer}
-
-Remove the annotation from `bonus`. With no expected type, HULK infers the type of the conditional from its branches. When both have the same type, that type is the result. Here, both `2` and `3` have type `Number`.
-
-What is the type of the following program?
+An expected type for a `let` applies to its body. In a nonempty block it applies to the last expression. A *type annotation* supplies an expected type for an initializer.
 
 ```hulk
-let flag = true in
-    if (flag) 42 else "42"
+let x: Object = if (true) 42 else "42" in x
 ```
 
-The value is the number 42. The static type is `Object`, the most specific type that includes both numbers and strings. The conditional performs no conversion between them.
+In `let x: T = a in b`, *a* must check against *T*. The name *x* has type *T* in *b*. Here both branches check against `Object`. The body has type `Object` and yields the number 42.
 
-For classes, HULK chooses the most specific common ancestor (see [Chapter 8](#sec-single-inheritance)). When the result is ambiguous, HULK requires an annotation. [Chapter 9](#sec-inference-with-subtyping) explains why two types can satisfy several unrelated protocols.
+### Which values can we print? {#rule-printable}
 
-### A branch that never returns
-
-Suppose `ready` is a Boolean. What happens when its value is `false`?
+Compare these two programs.
 
 ```hulk
-if (ready) print("Ready") else {}
+print(if (true) 42 else "42")
 ```
 
-The empty block yields `()`. Both branches return a value of type `Unit`, although only one writes a line.
+```hulk
+let x = if (true) 42 else "42" in print(x)
+```
 
-A recursive call may run forever (see [Section 3.4](#sec-recursion-and-divergence)).
+Both write `42` followed by a line break and return `()`. In the first, `print` requires each branch to be printable. In the second, HULK infers `Number ∪ String` for `x` independently of its use. A union guarantees printability exactly when every alternative does.
 
-We write ⊥ for the type with no values. An expression of type ⊥ can be used at any expected type because it can never return a value of the wrong type.
+Can we still print `x` if we declare its type to be `Object`?
 
-| Types of the branches | Inferred type |
-| --- | --- |
-| *T* and ⊥, in either order | *T* |
-| ⊥ and ⊥ | ⊥ |
+```hulk
+let x: Object = if (true) 42 else "42" in print(x)
+```
 
-A call of type `Number` still contributes `Number` to the result type even if it runs forever on a particular input.
+Here `Object` does not guarantee printability. The call is a static error, even in `let x: Object = 42 in print(x)`. Both `@` and `@@` impose the same static requirement on each operand.
+
+Replacing `Object` with `Printable` makes the program valid. Both `Number` and `String` are subtypes of `Printable`. [Chapter 9](#sec-structural-protocols) explains how a type satisfies such a requirement.

@@ -74,13 +74,31 @@ the same example. Extend the judgments as new concepts become necessary,
 showing how the previous cases still follow. Give rules stable names and
 linkable anchors so later chapters can cite them independently of pagination.
 
-Use names such as `LET.SEQ` for rules that later chapters cite. Begin with
-`e ⇓ v` for a pure expression that evaluates to a value and `Γ ⊢ e : T` for
-a typing judgment in context. A local statement such as `a : Number` can
-omit the context when it plays no role. Introduce the environment `ρ`,
-store `σ` and trace `τ` as state and effects become relevant. For concurrent
-programs, describe the possible transitions and distinguish a single trace
-from a guarantee that holds for every execution.
+Introduce a formal concept when it answers a question raised by a concrete
+program. For example, teach how to type both branches of a conditional
+before using it to explain Boolean operators. Wait for a program that cannot
+return normally before introducing the bottom type. Distinguish mathematical
+notation from syntax that a programmer can write.
+
+State the premises of an equivalence before using it. Identify what it
+preserves, including typing, values and effects. The conditional form of
+`a & b` describes evaluation for Boolean operands. It cannot be used to
+admit `false & 42` just because `if (false) 42 else false` is well typed.
+
+Use stable names such as `LET.SEQ`. Chapter 1 uses `a : A` to state a type.
+Distinguish inference `Γ ⊢ e ⇒ S` from checking `Γ ⊢ e ⇐ T` when the
+direction matters. Cite the applicable rule for passing an expected type
+inward. Check the same example with an inferred binding and with an
+annotation, and explain any difference.
+
+Use `ρ ⊢ e ⇓ v, τ` for successful evaluation. Omitting the trace asserts
+empty output. Introduce the store σ when mutation becomes relevant. For
+concurrent programs, distinguish a single trace from a guarantee that holds
+for every execution.
+
+Maintain the cumulative precedence table in Appendix B. When adding an
+operator, place it relative to every existing level. Show a mixed expression
+whose meaning depends on that choice.
 
 ## Prepare both editions
 
@@ -107,7 +125,6 @@ rejected program with its reason. Run `make spec` from the repository root.
 Check the spelling of operators in extracted PDF text as well as on screen.
 When an example changes, verify that the extraction checks still cover it.
 
-
 Check the rendered pages on a phone and desktop and inspect the PDF. Follow
 the links in both directions. Keep a question, its program and the answer
 close enough to compare. Verify output and diagnostics against the stated
@@ -116,9 +133,11 @@ rules. Distinguish manually derived examples from programs actually run.
 For an Elephant Goldfish review, provide the same edition to independent readers
 without the design discussion. Ask a student, a seasoned developer and a
 coding agent to predict the behavior of small variations before critiquing
-the prose. Separate missing rules from assumptions imported from other
-languages and from defects in the published files. Resolve design choices
-with the maintainer before changing a promise.
+the prose. Ask a programming languages instructor to check prerequisites,
+the order of introduction and the validity of the formal rules. Separate
+missing rules from assumptions imported from other languages and defects
+in the published files. Resolve design choices with the maintainer before
+changing a promise.
 
 Commit the agreed chapter and push directly to `origin/language-spec`.
 Keep the branch open between chapters. Share the HTML and PDF from the same

@@ -139,8 +139,8 @@ The following table lists the operators introduced in this section in order of d
 | --- | --- | --- |
 | `^` | Exponentiation | Right |
 | `-` (one operand) | Negation | Right |
-| `*` `/` `%` | Multiplication, division, remainder | Left |
-| `+` `-` | Addition, subtraction | Left |
+| `* / %` | Multiplication, division, remainder | Left |
+| `+ -` | Addition, subtraction | Left |
 | `< <= > >=` | Order comparisons | No chaining |
 | `== !=` | Equality, inequality | No chaining |
 
@@ -150,7 +150,7 @@ Notice that the minus sign in `-2 ^ 2` applies to the result of the power. The r
 
 For operands of type `Number`, `/` denotes floating-point division. Thus, `7 / 2` evaluates to 3.5. The expression `7 % 2` evaluates to 1, the remainder of dividing 7 by 2. Chapter 5 specifies rounding, exceptional values and the rules for the other numeric types.
 
-A comparison of two numbers produces a value of type `Boolean`. For example, `2 + 3 * 4 == 14` evaluates to `true`. A sequence such as `1 < 2 < 3` is invalid. Section 2.4 explains how to combine two comparisons.
+A comparison of two numbers produces a value of type `Boolean`. For example, `2 + 3 * 4 == 14` evaluates to `true`. A sequence such as `1 < 2 < 3` is invalid. [Section 2.4](#sec-conditions-and-short-circuits) explains how to combine two comparisons.
 
 Precedence determines how operands are grouped. In each binary operation above, HULK evaluates the left operand first. If that evaluation fails or does not terminate, the right operand is never evaluated.
 
@@ -158,7 +158,7 @@ Precedence determines how operands are grouped. In each binary operation above, 
 
 ## Text and observable output {#sec-text-and-observable-output}
 
-The function `print` accepts a single printable value. It evaluates its argument once, writes the textual representation of the value to standard output, appends a line break and returns `()`. Passing an expression of a nonprintable type is a static error.
+The function `print` accepts a single printable value. It evaluates its argument once, writes the textual representation of the value to standard output, appends a line break and returns `()`. The static type of the argument must guarantee printability.
 
 For a string, `print` writes the characters in the string without the enclosing quotes. The Boolean values are written as `true` and `false`. The program `print({})` prints `()`, the value of an empty block (see [Section 2.3](#sec-blocks-and-sequencing)).
 
@@ -196,7 +196,7 @@ Both `print("Hello world")` and `print("Hello\nworld")` return `()`. Their outpu
 
 The expression `a @ b` concatenates the textual representations of two printable values. Writing `a @@ b` inserts one space, just as in `a @ " " @ b`.
 
-Both operators accept any two printable operands and produce a `String`. A nonprintable operand is a static error. HULK evaluates each operand once, from left to right, and uses the same textual representation as `print`. Concatenation itself writes nothing to standard output. [Chapter 9](#sec-structural-protocols) will explain how a user-defined type can be printable.
+Both operators accept any two printable operands and produce a `String`. The static type of each operand must guarantee printability. HULK evaluates each operand once, from left to right, and uses the same textual representation as `print`. Concatenation itself writes nothing to standard output. [Chapter 9](#sec-structural-protocols) will explain how a user-defined type can be printable.
 
 | Expression | Value |
 | --- | --- |
