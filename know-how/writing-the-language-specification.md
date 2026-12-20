@@ -130,14 +130,9 @@ the links in both directions. Keep a question, its program and the answer
 close enough to compare. Verify output and diagnostics against the stated
 rules. Distinguish manually derived examples from programs actually run.
 
-For an Elephant Goldfish review, provide the same edition to independent readers
-without the design discussion. Ask a student, a seasoned developer and a
-coding agent to predict the behavior of small variations before critiquing
-the prose. Ask a programming languages instructor to check prerequisites,
-the order of introduction and the validity of the formal rules. Separate
-missing rules from assumptions imported from other languages and defects
-in the published files. Resolve design choices with the maintainer before
-changing a promise.
+End every chapter draft with the [Elephant Goldfish review](reviewing-the-language-specification.md).
+Collect the independent teacher, developer and programming language expert
+verdicts before closing the chapter.
 
 Commit the agreed chapter and push directly to `origin/language-spec`.
 Keep the branch open between chapters. Share the HTML and PDF from the same
