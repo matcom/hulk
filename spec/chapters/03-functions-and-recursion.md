@@ -2,82 +2,70 @@
 
 ## Declaring a function {#sec-declaring-a-function}
 
-How many times does the following program evaluate the product `x * x`?
+A function gives a name to a computation. The following program defines a function called `square` and calls it with the argument `3`.
 
 ```hulk
 function square(x: Number): Number => x * x;
 
-print(square(3) + square(4))
+square(3)
 ```
 
-The product is evaluated twice. The first call to `square` yields 9 and the second yields 16. The call to `print` writes 25 followed by a line break and returns `()`.
+The first line is a *function declaration*. The name `x` is a *parameter* of `square`. The expression `x * x` is its *body*. The call `square(3)` binds `x` to 3 and evaluates the body. The program yields 9 and writes nothing.
 
-The first line is a *function declaration*. It gives the name `square` to a computation that takes a number and produces a number. The expression to the right of `=>` is the *body* of the function.
+Now replace the argument `3` with a block that writes a line and yields 3.
 
-The name `x` is a *parameter*. In the call `square(3)`, the expression `3` is the *argument*. The call binds the parameter to the value of the argument and evaluates the body. The value of the body is the result of the call.
+```hulk
+function square(x: Number): Number => x * x;
 
-The first `Number` specifies the type of the parameter. The second specifies the *result type*. The ordered parameter types and the result type form the *signature* of the function. We write the signature of `square` as follows.
+square({ print("A"); 3 })
+```
+
+The body uses `x` twice. Does the program print `A` twice?
+
+The argument is evaluated once. It writes `A` followed by a line break and yields 3. Both occurrences of `x` refer to that value. As in a [`let` expression](#sec-local-bindings), using the name a second time does not repeat the computation.
+
+In this chapter you will learn to trace the calls in a program and to determine which type annotations a function needs, even when two functions call each other.
+
+### The signature of a function
+
+The first `Number` in the declaration of `square` specifies the type of `x`. The second specifies the *result type*. The ordered parameter types and the result type form the *signature* of a function.
 
 ```text
 square : (Number) → Number
 ```
 
-The arrow → belongs to the notation of the specification. The symbol `=>` in the program introduces the body.
-
-### When does the body run?
-
-Replace the entry expression with `42`.
-
-```hulk
-function square(x: Number): Number => x * x;
-
-42
-```
-
-This program yields 42 and prints nothing. The declaration makes `square` available to the program. Evaluating the entry expression never calls it.
-
-HULK checks the body of every function before execution. Replacing `x * x` with `x * "2"` would make this program invalid even though it never calls `square`.
+The arrow → belongs to the notation of the specification. In the program, `=>` introduces the body.
 
 \newpage
 
 ### Expression bodies and block bodies {#function-bodies}
 
-Suppose we want to see the argument of each call to `square`.
+Suppose we want to see when the body of `square` runs. Move the call to `print` from the argument to the body.
 
 ```hulk
 function square(x: Number): Number {
-    print(x);
+    print("A");
     x * x;
 }
 
-print(square(3) + square(4))
+square(3)
 ```
 
-Running the program writes three lines.
+The program still writes one line and yields 9. Now use `let y = square(3) in y + y` as the entry expression. The program writes `A` once and yields 18. Replacing it with `square(3) + square(3)` gives the same result but writes `A` twice, on separate lines.
 
-```text
-3
-4
-25
-```
+Each call evaluates the body. If the entry expression is simply `42`, the program yields 42 and prints nothing. HULK still checks the body before execution. Replacing `x * x` with `x * "2"` would make even this last program invalid.
 
-A function can have a block as its body. The [rule for blocks](#sec-blocks-and-sequencing) gives the body the value of its last expression. Notice that the semicolon after `x * x` preserves the product. No separate instruction is needed to return it.
+By the [rule for blocks](#sec-blocks-and-sequencing), the value of the body is the value of its last expression. Notice that the semicolon after `x * x` preserves the product.
 
 In `function f(x: A): B => e;` the final semicolon is required. A line break cannot replace it. In the block form, write the block directly after the signature. Its closing brace ends the declaration. The entry expression still permits a final semicolon.
 
-A function with no parameters has an empty parameter list. A call to it still requires parentheses.
-
-```hulk
-function answer(): Number => 42;
-
-print(answer())
-```
+A function with no parameters has an empty parameter list. For example, the declaration `function answer(): Number => 42;` introduces a function we call by writing `answer()`.
 
 ### Names and scope
 
-Function declarations precede the entry expression. Each function has a unique name in the program. Two declarations of `square` are invalid even if their parameter lists differ. A declaration cannot replace a built-in function such as `print`.
+Function declarations precede the entry expression. Each name identifies a single function, regardless of the parameter list. A declaration cannot replace a built-in function such as `print`.
 
-Parameter names must be distinct within a declaration. Each parameter is in scope throughout its body. Two functions may both use a parameter named `x`. A local binding in a body can shadow a parameter, just as it can shadow another local binding.
+Parameter names must be distinct within a declaration. A parameter is in scope throughout the body. A local binding can shadow it. Two functions may both have a parameter named `x`.
 
 A body can call any function declared in the program, including itself and functions declared later. We will use this property in [Section 3.5](#sec-mutually-recursive-definitions).
 
@@ -85,7 +73,7 @@ A body can call any function declared in the program, including itself and funct
 
 ## Calling a function {#sec-calling-a-function}
 
-In what order does this program write the letters `A`, `B` and `C`?
+The body of `square` uses its parameter twice. What happens to an argument whose parameter the body never uses?
 
 ```hulk
 function mark(label: String, n: Number): Number {
@@ -98,10 +86,10 @@ function first(x: Number, y: Number): Number {
     x
 }
 
-print(first(mark("A", 2), mark("B", 3)))
+let x = 3 in print(first(mark("A", 2), mark("B", x)))
 ```
 
-The function `first` never uses its second parameter. Does the second call to `mark` run?
+The call to `first` supplies two arguments. Each calls `mark`, which writes a label and returns a number. The body of `first` ignores `y`. Predict the output before reading on.
 
 ```text
 A
@@ -113,7 +101,7 @@ C
 HULK evaluates the arguments once each, from left to right, before entering the body. This order applies even when the body ignores an argument or uses a parameter more than once.
 
 1. The first call to `mark` writes `A` and yields 2.
-2. The second call writes `B` and yields 3.
+2. The second call reads the caller’s `x`, writes `B` and yields 3.
 3. The call to `first` binds `x` to 2 and `y` to 3. Its body writes `C` and yields 2.
 4. The outer call writes 2 and returns `()`. The entire program has type `Unit`.
 
@@ -127,30 +115,21 @@ The number of parameters is the *arity* of the function. A call must supply exac
 
 ### Checking a call {#rule-call}
 
-Suppose `f` has signature `(A, B) → R`. The rule **CALL** checks each argument against the corresponding parameter type. The result type of the call is *R*.
+Let Σ give the signature of each function in the program. The rule **CALL** looks up the signature of `f` and checks each argument against the corresponding parameter type. Here is the rule for two arguments.
 
 ```text
-Γ ⊢ a ⇐ A         Γ ⊢ b ⇐ B
-────────────────────────────
-      Γ ⊢ f(a, b) ⇒ R
+Σ(f) = (A, B) → R     Γ ⊢ a ⇐ A     Γ ⊢ b ⇐ B
+────────────────────────────────────────────────
+              Γ ⊢ f(a, b) ⇒ R
 ```
 
-In `mark("A", 2)`, the arguments check against `String` and `Number`, respectively. The call has type `Number`. Reversing the arguments gives a type error. At any arity there is one premise per argument.
+In the call to `first`, both arguments must check against `Number`. Each call to `mark` takes a `String` and a `Number` and returns a `Number`. The caller’s `x` has type `Number`, so both calls check. The result of `first` also has type `Number`. At any arity there is one checking premise per argument.
 
 ### Evaluating a call {#rule-call-eval}
 
-Where does HULK look up the name `x` in the second argument of `difference`?
+We can see which `x` the second call to `mark` reads by replacing the last expression `x` in the body of `first` with `y`. The last line of output changes from 2 to 3. The caller’s `x` is still in scope when HULK evaluates the second argument.
 
-```hulk
-function difference(x: Number, y: Number): Number =>
-    x - y;
-
-let x = 4 in difference(10, x)
-```
-
-The caller binds `x` to 4. Both arguments are evaluated in that environment, before either parameter is bound. The arguments therefore yield 10 and 4.
-
-Let ρ₀ be the global environment. It contains all the program's function declarations, including recursive definitions. The rule **CALL.EVAL** assumes that looking up *f* in ρ₀ gives a declaration with parameters *x* and *y* and body *e*.
+Let ρ₀ contain all the function declarations. Suppose the declaration of `f` in ρ₀ has parameters `x` and `y` and body *e*. The rule **CALL.EVAL** evaluates both arguments in the caller’s environment ρ. It evaluates the body in ρ₀ extended with the two parameter bindings.
 
 ```text
 ρ ⊢ a ⇓ u, α         ρ ⊢ b ⇓ v, β
@@ -159,31 +138,31 @@ Let ρ₀ be the global environment. It contains all the program's function decl
 ρ ⊢ f(a, b) ⇓ w, α · β · γ
 ```
 
-The argument traces α and β precede the body trace γ. In our example all three are empty. We can now write out the evaluation of `difference(10, x)`.
+For the original `first`, let ρ = ρ₀[`x` ↦ 3]. The first two lines give the argument values and traces. The third gives the value and trace of the body.
 
 ```text
-ρ₀[x ↦ 4] ⊢ 10 ⇓ 10
-ρ₀[x ↦ 4] ⊢ x ⇓ 4
-ρ₀[x ↦ 10, y ↦ 4] ⊢ x - y ⇓ 6
-─────────────────────────────────
-ρ₀[x ↦ 4] ⊢ difference(10, x) ⇓ 6
+ρ ⊢ mark("A", 2) ⇓ 2, "A\n"
+ρ ⊢ mark("B", x) ⇓ 3, "B\n"
+ρ₀[x ↦ 2, y ↦ 3] ⊢ { print("C"); x } ⇓ 2, "C\n"
+─────────────────────────────────────────────────────────
+ρ ⊢ first(mark("A", 2), mark("B", x)) ⇓ 2, "A\nB\nC\n"
 ```
 
-Notice that the body extends ρ₀ with the parameter bindings. A name local to the caller cannot supply a missing binding in the body.
+The outer `print` supplies the final `"2\n"`. A name local to the caller cannot supply a missing binding in the body.
 
 \newpage
 
 ## Optional annotations {#sec-optional-annotations}
 
-How much of the declaration of `square` can we omit?
+To check `square(3)`, we used the signature `(Number) → Number`. Can HULK recover that signature if we leave both types out of the declaration?
 
 ```hulk
 function square(x) => x * x;
 
-print(square(5))
+square(3)
 ```
 
-This program prints 25. Multiplication requires two numbers and produces a number. The body supplies enough information to infer the types of both the parameter and the result.
+Multiplication requires two numbers and produces a number. The body alone tells us that `x` and the result have type `Number`. The program still yields 9. We would obtain the same signature if the entry expression never called `square`.
 
 A parameter annotation and a result annotation can be omitted independently. Each line below is an alternative declaration of the same function.
 
@@ -258,15 +237,17 @@ Only uses of the parameter itself count. In `function f(x) => let x = 1 in x + 2
 
 \newpage
 
-### Extracting a helper function {#function-extraction}
+### When a local binding changes inference {#function-extraction}
 
-Consider the following program.
+Suppose we want a function that adds one to its argument.
 
 ```hulk
-let y = 4 in y + 1
+function next(x) => x + 1;
+
+next(4)
 ```
 
-We want to name this computation so we can use it with other numbers. Does the following declaration supply enough information to infer the type of `x`?
+As in `square`, the operator determines the type of the parameter. Now give the left operand a local name. Does HULK still infer the same signature?
 
 ```hulk
 function next(x) => let y = x in y + 1;
@@ -274,21 +255,21 @@ function next(x) => let y = x in y + 1;
 next(4)
 ```
 
-The addition requires `y` to have type `Number`. The parameter `x` occurs only in the initializer of `y`. By [LET](#rule-let), HULK must infer the type of that initializer independently of the body. The use of `y` in the addition supplies no expected type to `x`. The call `next(4)` cannot supply it either. The program requires an annotation.
+HULK rejects this declaration. The addition requires `y` to have type `Number`. The parameter `x` occurs only in the initializer of `y`. By [LET](#rule-let), HULK infers the type of that initializer independently of the body.
 
-Here are three alternative declarations that work.
+This rule lets us determine the type of a local name without examining every use of it. It also means that introducing a name can cost us an annotation. Neither `y + 1` nor the call `next(4)` supplies an expected type to `x`.
+
+We can keep the binding in either of two ways.
 
 ```hulk
 function next(x: Number) => let y = x in y + 1;
 function next(x) => let y: Number = x in y + 1;
-function next(x) => x + 1;
 ```
 
 1. The first declaration gives `x` a type directly. The initializer of `y` now has type `Number`.
 2. In the second, the annotation on `y` supplies the expected type `Number` to its initializer `x`.
-3. In the third, `x` is an operand of addition. The operator supplies the requirement directly.
 
-In each case the signature is `(Number) → Number`. With any one of these declarations, `next(4)` yields 5 and writes nothing.
+Both recover the original signature `(Number) → Number`. With either declaration, `next(4)` yields 5 and writes nothing.
 
 An expected type also reaches both branches of a conditional and the last expression of a nonempty block. For example, in the declaration below, the result annotation requires `x` to be a number in the first branch. The other branch checks against the same type.
 
@@ -406,7 +387,7 @@ These rules describe evaluation without a resource limit. This chapter specifies
 
 ## Mutually recursive definitions {#sec-mutually-recursive-definitions}
 
-Can we define `even` in terms of `odd` and `odd` in terms of `even`?
+In `count(3)`, each recursive call reduced the argument by one. We can use the same countdown to decide whether 4 is even. If 3 is odd, then 4 is even. If 2 is even, then 3 is odd. This time each call passes the smaller number to a different function.
 
 ```hulk
 function even(n: Number): Boolean =>
@@ -420,7 +401,7 @@ print(even(4))
 
 In the declaration of `even`, the call to `odd` is a *forward reference*. The declaration of `odd` appears later in the program. Both names are visible in both bodies, so reversing the order of the declarations leaves the program unchanged.
 
-For a small positive integer, subtracting 1 changes its parity. To find out whether 4 is even, we can ask whether 3 is odd. Continue until the argument is zero.
+Which function reaches zero when we call `even(4)`?
 
 ```text
 1.  even(4)  calls  odd(3)
@@ -442,7 +423,7 @@ For this purpose we consider calls written in the bodies, including those in bra
 
 ### Inferring a recursive signature {#rule-recursive-group}
 
-Which annotations can we remove from the parity example?
+In [Section 3.3](#sec-optional-annotations) we inferred the signature of `square` from its body. The body of `even` calls `odd`, whose body calls `even`. Where can we start if we omit the annotations?
 
 ```hulk
 function even(n) =>
@@ -451,61 +432,117 @@ function even(n) =>
 function odd(n) =>
     if (n == 0) false else even(n - 1);
 
-even(4)
+print(even(4))
 ```
 
-HULK checks the declarations in a recursive group together. Each function has one signature throughout the group. Calls from the entry expression or from other groups supply no information about omitted annotations.
+HULK checks the declarations in a recursive group together. Each function has one signature throughout the group. Calls from outside the group supply no information about omitted annotations. In particular, `print` cannot determine the result type of `even`.
 
-1. In each body, the subtraction requires `n` to have type `Number`. Both calls supply a number.
-2. The base cases contribute `Boolean` to the results of both functions.
-3. The other branches return each other’s results. Neither adds a new type.
+Apply the [parameter rule](#rule-parameter-inference) throughout the group. Here both subtractions require `n` to have type `Number`. Both calls pass a number. A requirement can also pass from one function to another. If `odd` requires a number, a call `odd(n)` in `even` requires its parameter `n` to be a number too.
 
-Write *E* and *O* for the result types of `even` and `odd`. Apply [IF.INFER](#rule-if-infer) to each body.
+Write *E* for the result type of `even` and *O* for that of `odd`. Apply [IF.INFER](#rule-if-infer) to the two bodies.
+
+| Body | Type at zero | Type of the recursive call | Result |
+| --- | --- | --- | --- |
+| `even` | `true` has type `Boolean` | `odd(n - 1)` has type *O* | E = Boolean ∪ O |
+| `odd` | `false` has type `Boolean` | `even(n - 1)` has type *E* | O = Boolean ∪ E |
+
+Both equations hold if we take *E* and *O* to be `Boolean`. They also hold if we take both to be `Boolean ∪ String`. Try substituting the second choice in the first equation.
 
 ```text
-E = Boolean ∪ O
-O = Boolean ∪ E
+Boolean ∪ (Boolean ∪ String) = Boolean ∪ String
 ```
 
-Try `Boolean` for *O*. The first equation gives *E* = `Boolean ∪ Boolean`, which simplifies to `Boolean`. Substituting this result for *E* in the second equation gives `Boolean` for *O* as well.
+Neither function returns a string in its base case. How did `String` get into the answer?
 
-Adding `String` to both results also satisfies the equations. Where would a string come from? Neither body supplies one.
+\newpage
 
-For omitted results, use the *least solution*. Each inferred result must be a subtype of the corresponding result in every other solution. Its alternatives must come from an expression with a determined type or an annotation. A cycle of calls alone supplies no alternative.
+### Why the least solution?
 
-Apply the [parameter rule](#rule-parameter-inference) throughout the group. For example, if `odd` requires a number, passing a parameter of `even` directly to `odd` requires that parameter to be a number too. If no unique type follows, supply an annotation. Inconsistent requirements are a static error.
+The recursive calls only pass on a result. If we include `String` in the result of `odd`, it appears in the result of `even`, which in turn puts it back into the result of `odd`. We could do the same with any type.
+
+For omitted results HULK infers the *least solution*. In this solution each function’s result type is a subtype of its result type in every other solution. We can prove that `Boolean` is the least result for both functions.
+
+1. In every solution, *E* = `Boolean` ∪ *O*. Each alternative is a [subtype of the union](#rule-if-infer), so `Boolean` `<:` *E*. The second equation gives `Boolean` `<:` *O* for the same reason.
+2. Set *E* and *O* to `Boolean`. Both equations reduce to `Boolean = Boolean ∪ Boolean`, which holds because repeated alternatives count once.
+3. We have a solution, and step 1 shows that neither result can be any smaller. Both signatures are `(Number) → Boolean`. The program prints `true` followed by a line break and returns `()`.
+
+### How many base cases does inference need?
+
+Remove the base case of `odd`. Leave `even` and the entry expression unchanged.
+
+```hulk
+function odd(n) => even(n - 1);
+```
+
+Now *O* = *E*. Substituting *E* for *O* in the first equation gives *E* = `Boolean` ∪ *E*. Every solution must still include `Boolean` in *E*, and therefore in *O*. Choosing `Boolean` for both still works.
+
+What happens to `odd(0)`? The original call returned `false`. The new call goes to `even(-1)` and then `odd(-2)`. The signature has stayed the same even though we have lost the case that answered the question for zero.
 
 \newpage
 
 ### Breaking a cycle with an annotation
 
-Consider the following program.
+Now remove the base case of `even` as well.
 
 ```hulk
-function left() => right();
-function right() => left();
+function even(n) => odd(n - 1);
+function odd(n) => even(n - 1);
 
-left()
+print(even(4))
 ```
 
-Neither declaration supplies a result type. Each body simply passes on the result of the other call. The equations say only that the types are equal. HULK rejects the program because the result type is undetermined.
+The subtractions still determine both parameter types. For the results we have only *E* = *O* and *O* = *E*. We know the results must have the same type. Nothing in either body tells us which type.
 
-Now add one annotation.
+Each inferred alternative must come from an expression with a determined type or from an annotation. A cycle of calls alone supplies none. If the requirements do not determine a unique type by these rules, supply an annotation. Inconsistent requirements are a static error.
+
+HULK rejects this program before execution. Add a result annotation to `even`.
 
 ```hulk
-function left(): Number => right();
-function right() => left();
+function even(n): Boolean => odd(n - 1);
+function odd(n) => even(n - 1);
 
-left()
+print(even(4))
 ```
 
-The call to `left` in the second declaration has type `Number`, so the inferred result of `right` is `Number`. The body of `left` now checks against its annotation. The program is well typed. It diverges without producing output.
+The call to `even` in the body of `odd` has type `Boolean`, so HULK infers that result for `odd`. The call to `odd` in the body of `even` now checks against `Boolean`. The program is well typed. Neither body can return without making another call. If every subtraction succeeds, evaluation diverges. In any case, `print` never receives a value.
 
 A type annotation can answer the question of what type a call has. It cannot make a recursive call return.
 
-### Exercise {#exercise-recursive-calls}
+### Exercise on result types {#exercise-recursive-types}
 
-Predict the result and the exact output trace. How many times does each body run? Pay particular attention to which `n` is visible in each argument.
+```hulk
+function up(n: Number) => if (n == 0) "done" else down(n - 1);
+function down(n: Number) => if (n == 0) 0 else up(n - 1);
+
+print(up(2))
+```
+
+Derive the two result equations. Prove that your solution is least. Does the program print a number or a string? Predict how the types and output change if the body of `down` becomes just `up(n - 1)`. Then check your [solution](#solution-recursive-types).
+
+\newpage
+
+### Solution for the result types {#solution-recursive-types}
+
+Let *U* and *D* be the result types of `up` and `down`. The two base cases now contribute different types.
+
+```text
+U = String ∪ D
+D = Number ∪ U
+```
+
+1. Every solution includes `String` in *U* and `Number` in *D*.
+2. The first equation includes all of *D* in *U*, so *U* also includes `Number`. The second includes all of *U* in *D*, so *D* also includes `String`.
+3. Substituting `String ∪ Number` for both unknowns satisfies both equations. Step 2 shows that every solution includes both alternatives in each result. This solution is least.
+
+Both alternatives are printable. The calls `up(2)`, `down(1)` and `up(0)` return the string `"done"`. The program writes `done` followed by a line break and returns `()`.
+
+If `down` simply calls `up`, the second equation becomes *D* = *U*. Only `String` is required, and choosing it for both results satisfies both equations. The trace is unchanged. The original run never used the base case of `down`, but HULK used it to infer both result types.
+
+### Exercise on calls {#exercise-recursive-calls}
+
+In `square`, two uses of a parameter shared one argument value. In the following program each function binds a new local variable with the same name as its parameter. Which value reaches the other function?
+
+Predict the result and the exact output trace. How many times does each body run?
 
 ```hulk
 function ping(n: Number): Boolean {
@@ -525,7 +562,7 @@ Change only the entry expression to `pong(0)`. Which call is skipped now? Work t
 
 \newpage
 
-### Solution {#solution-recursive-calls}
+### Solution for the calls {#solution-recursive-calls}
 
 In each body the parameter `n` has type `Number`. The initializer `n + 1` uses the parameter. The new `n` shadows the parameter in the comparison and in the argument of the recursive call. Both comparisons yield Boolean values. Each call checks against the expected type `Boolean`, so the two Boolean operations are well typed.
 
@@ -550,3 +587,5 @@ For the entry expression `pong(0)`, the same arguments reach different functions
 The last disjunction yields `true`. Both waiting calls return `true`. The body of `pong` runs twice and the body of `ping` runs once.
 
 Both entry expressions have type `Boolean`. The first yields `false` and the second yields `true`. Both have the same trace, `"0\n1\n2\n"`. As in [Section 1.1](#sec-hello-hulk), HULK never prints the result of the program automatically.
+
+Notice how the two exercises differ. To infer the result types of `up` and `down`, we needed both base cases, including the one the program skipped. To trace `ping` and `pong`, we followed only the calls the program made.
