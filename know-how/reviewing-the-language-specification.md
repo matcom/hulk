@@ -58,7 +58,8 @@ the book, using §1.1 for voice when available. Identify what the reader
 can now write or recognize as distinctive HULK. Trace a transition from
 one program to the next. Does each step earn its space for someone who
 already programs? Check for both unnecessary lessons and missing steps.
-Test one cut or shorter rewrite. Say precisely which behavior or useful
+Aim for the least prose sufficient for both readers. Test a cut or
+shorter rewrite in each written chapter. Say precisely which behavior or useful
 insight would be lost, if any. Preserve the strongest passage. Recommend
 keeping, revising locally or restructuring, and explain why.
 

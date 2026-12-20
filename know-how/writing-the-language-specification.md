@@ -76,6 +76,10 @@ For each operation, answer these questions in prose or a compact table.
 - What is invalid? Show the smallest useful counterexample. Distinguish
   rejection before execution from a failure after effects have occurred.
 
+Use the least prose that serves both readers. Delete a sentence if a
+programmer can still understand, write and predict the program and a
+compiler author can still find the intended behavior. Keep the conditions
+that decide outcomes. Prefer a shorter rewrite over a second explanation.
 Spend space in proportion to the decisions readers face. A compact
 table comparing annotations or a pair of similar programs can do more
 than a long trace. Use ordinary mathematical notation only when it helps
