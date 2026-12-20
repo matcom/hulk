@@ -15,8 +15,13 @@ and its PDF dependencies, Poppler's `pdftotext` and Rift on the path, run
 make spec
 ```
 
-Open `spec/build/hulk-spec.pdf` or serve `spec/build/web/` over HTTP and open
-its index. Both outputs use the same ordered sources. Generated files stay local.
+Open `spec/build/hulk-spec.pdf` or `spec/build/hulk-spec.html` offline.
+For the paginated website, serve `spec/build/web/` over HTTP and open its
+index. All three use the same ordered sources. Generated files stay local.
+
+Use `make spec` for publication. It makes the book’s Pygments lexer available
+to Scriptorium for this build. The lexer reads the editor rules in
+`syntax/hulk.yaml` and recognizes top-level prose in the examples.
 
 See [Writing the HULK language specification](../know-how/writing-the-language-specification.md)
 for editorial conventions, examples and chapter review.

@@ -58,3 +58,10 @@ code, pre, .hl {
 
 /* Match the spacing of highlighted code when a lexer is unavailable. */
 pre.hl { margin: 0; }
+
+/* Preserve code contrast on paper as well as on screen. */
+.codeblock[data-lang="hulk"] .hl .k, .codeblock[data-lang="hulk"] .hl .kc { color: #693392; }
+.codeblock[data-lang="hulk"] .hl .kt, .codeblock[data-lang="hulk"] .hl .nb { color: #115c89; }
+.codeblock[data-lang="hulk"] .hl .s, .codeblock[data-lang="hulk"] .hl .m { color: #963f16; }
+.codeblock[data-lang="hulk"] .hl .cs, .codeblock[data-lang="hulk"] .hl .c1 { color: #226454; }
+.codeblock[data-lang="hulk"] .hl .o { color: #43445a; }

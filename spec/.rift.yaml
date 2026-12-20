@@ -1,4 +1,20 @@
 rules:
+  - name: HULK fences use the book lexer in the downloadable edition
+    severity: error
+    extract:
+      list: ['(?s)\A(?!.*data-lang="hulk"><span class="code-src"><pre class="hl"><code>).*data-lang="hulk"']
+    require:
+      in: build/hulk-spec.html
+      as: regex
+
+  - name: The HULK highlighter colors functions and built-ins
+    severity: error
+    extract:
+      list: ['<span class="k">function</span>', '<span class="nb">debug</span>']
+    require:
+      in: build/hulk-spec.html
+      as: mention
+
   # Ligatures can make different operators copy as the same text from a PDF.
   - name: The comparison rows survive PDF extraction in source order
     severity: error

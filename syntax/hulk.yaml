@@ -15,7 +15,7 @@ tokens:
     kde_attribute: dsString
     patterns:
       - name: constant.character.escape.hulk
-        match: "\\\\(n|t|\\\")"
+        match: '\\[nt"\\]'
         kde_attribute: dsSpecialChar
 
   numbers:
@@ -48,13 +48,17 @@ tokens:
 
   builtins:
     name: support.function.hulk
-    match: "\\b(print|sin|cos|sqrt|exp|log|rand|range)\\b"
+    match: "\\b(print|debug|sin|cos|sqrt|exp|log|rand|range)\\b"
     kde_attribute: dsBuiltIn
 
   operators:
+    arrow:
+      name: keyword.operator.arrow.hulk
+      match: "(=>|->)"
+      kde_attribute: dsOperator
     arithmetic:
       name: keyword.operator.arithmetic.hulk
-      match: "(\\+|-|\\*|/|\\^)"
+      match: "(\\+|-|\\*|/|%|\\^)"
       kde_attribute: dsOperator
     comparison:
       name: keyword.operator.comparison.hulk
@@ -70,11 +74,7 @@ tokens:
       kde_attribute: dsOperator
     concatenation:
       name: keyword.operator.concatenation.hulk
-      match: "(@|@@)"
-      kde_attribute: dsOperator
-    arrow:
-      name: keyword.operator.arrow.hulk
-      match: "(=>|->)"
+      match: "(@@|@)"
       kde_attribute: dsOperator
 
   macros:
@@ -84,7 +84,7 @@ tokens:
 
   types:
     name: entity.name.type.hulk
-    match: "\\b(Number|String|Boolean|Object)\\b"
+    match: "\\b(Number|String|Boolean|Unit|Object|Printable)\\b"
     kde_attribute: dsDataType
 
   complex_types:
