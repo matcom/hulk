@@ -10,6 +10,10 @@ recover the rules from the book. Keep the three verdicts distinct.
 
 ## Prepare one edition
 
+Start the independent readings after the [chapter workflow](developing-a-hulk-chapter.md)
+has verified the implementation and cumulative examples. Keep the reference
+code, case files and execution logs out of the review prompts.
+
 Follow the [writing guide](writing-the-language-specification.md) to render
 and inspect both editions. Identify the exact revision or draft, chapter
 and page range. Give all three readers the same PDF and HTML, with the
@@ -120,6 +124,9 @@ counterexample when a clarification is needed.
 ## Close the review
 
 Check both predictions and each citation against the rendered edition.
+Only after the independent readings, compare predictions to agreed outcomes
+and the reference implementation. Add tests for uncovered distinctions.
+A disagreement calls for diagnosis before changing any expectation.
 Require a passage comparison, a concrete test of shortening and an
 independent lookup. Check the teacher’s proposed rewrite for lost
 conditions and verify the link between the promise and a new program.
@@ -136,4 +143,4 @@ Keep proposed changes separate from agreed language rules. Take unresolved
 design decisions to the maintainer one at a time, starting with the most
 consequential. Record the revision, examples and disposition of findings.
 Recheck affected passages and examples in both editions after editing.
-Return to the [chapter closing procedure](writing-the-language-specification.md#review-and-close-a-chapter).
+Repeat the chapter check and follow the [closing procedure](developing-a-hulk-chapter.md#6-close-one-consistent-revision).

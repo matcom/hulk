@@ -69,3 +69,90 @@ to Scriptorium for this build. The lexer reads the editor rules in
 
 See [Writing the HULK guide and reference](../know-how/writing-the-language-specification.md)
 for editorial conventions, examples and chapter review.
+
+## Checking chapter examples
+
+Start with the [chapter workflow](../know-how/developing-a-hulk-chapter.md).
+Use Rust with Cargo (edition 2024) and the Python environment that runs
+Scriptorium. Set `SCRIPTORIUM_PYTHON` if its Python executable is elsewhere.
+
+| Command from the repository root | Scope |
+|---|---|
+| `make reference-check` | Run Rust tests and the example checker's transport tests. |
+| `make book-examples` | Also check all examples in the book without rendering. |
+| `make spec` | Also publish and check the outline or draft. |
+| `make chapter N=1` | Require examples in Chapter 1 as well as running all the preceding checks and publishing the book. |
+
+The initial crate reserves a place for the reference library. Chapter 1
+will supply the first `hulk-ref` binary. The transport tests compile a
+temporary Rust probe that cannot run HULK. A build of headings alone
+reports zero HULK cases and cannot pass the chapter check.
+
+Give each complete program its own top-level fence, with a stable lowercase
+ID local to its source file. Mark incomplete snippets `hulk {fragment}`.
+For example, the following illustrates the authoring format using a
+program from the archived guide.
+
+````markdown
+```hulk {id=greeting}
+print("Hello")
+```
+
+```text {id=greeting-1-stdout}
+Hello
+```
+````
+
+For a source file `chapters/01-example.md`, put the expected behavior in
+`spec/examples/01-example.json`. The ID maps to an ordered list of inputs
+and independently agreed results. One program can have several input cases.
+
+```json
+{
+  "greeting": [
+    {
+      "stdin": "",
+      "expect": {
+        "status": "ok",
+        "type": "Unit",
+        "value": "()",
+        "stdout": "Hello\n",
+        "stderr": ""
+      }
+    }
+  ]
+}
+```
+
+For displayed transcripts, the suffix is the one-based case number and
+`stdout` or `stderr`. The checker compares the literal fenced text, including
+the final newline. Leave a channel undisplayed when it does not help the
+reader. Both channels are checked even if neither appears in the book.
+A fragment is for incomplete syntax only. Keep negative examples executable.
+
+### Reference process contract
+
+The checker assembles the configured source files with Scriptorium's
+project variables and passes each complete example to a fresh Scriptorium
+`ExecEnv` without a freeze cache. Publication uses the same Markdown with
+literal, checked output. Keep `run` and `continue` off these fences.
+This separates the check from rendering and avoids replaying effects.
+
+The test-only invocation `hulk-ref --example` receives one UTF-8 JSON object
+on process stdin with the strings `source` and `stdin`. The latter is the
+program's console input. Return one JSON object on process stdout. Capture
+the program's own streams inside that object, including successful diagnostics.
+The status and all other fields are strings. Compare the entire object.
+
+| Status | Fields in addition to status, stdout and stderr |
+|---|---|
+| `ok` | `type` and `value` in the agreed display notation |
+| `rejected` | `phase` and a stable `error` code. Both program streams must be empty. |
+| `failed` | `type` and a stable `error` code. Retain all earlier writes. |
+
+Return exit code zero for a well-formed observation of any of these three
+outcomes. Process errors, malformed replies, mismatches and timeouts fail
+the check. The protocol is tooling for the book. The user-facing CLI,
+language syntax, diagnostic codes and Chapter 1 semantics remain to be
+agreed. Add fixtures for files, cross-channel order or other effects
+when a chapter needs those observations.

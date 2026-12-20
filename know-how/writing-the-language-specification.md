@@ -4,6 +4,10 @@ when: outlining, writing, editing or publishing The HULK Programming Language, t
 
 # Writing the HULK guide and reference
 
+Use the [chapter workflow](developing-a-hulk-chapter.md) for the order of
+decisions, drafts, implementation, execution, review and publication. Start
+writing only after agreement on the chapter's core and necessary rules.
+
 ## Scope and audience
 
 Write *The HULK Programming Language* in English. Its subtitle is *A Guide
@@ -124,7 +128,8 @@ Keep the preface clear about which chapters are complete. Preserve existing
 anchors, fill in the relevant sections and remove `.outline` from completed
 headings. Keep the contents links in reading order.
 
-Use fenced `hulk` for source and `text` for literal output.
+Use [identified HULK fences and checked transcripts](../spec/README.md#checking-chapter-examples).
+Keep the expected behavior independent of the interpreter.
 Use `debug(e)` when observing an intermediate value. Keep `print` when
 standard output is part of the task. Identify the channel of each trace
 and check that adding a diagnostic preserves the expression’s type and value.
@@ -141,7 +146,8 @@ outcomes. Include everything needed to understand each case on paper.
 Check that a programmer can adapt a complete example and a compiler author
 can find the rule that determines the outcome of an unfamiliar case.
 Check that a shorter presentation would preserve the behavior described.
-Run `make spec` from the repository root.
+Run `make chapter N=1` from the repository root with the current chapter
+number. A plain `make spec` can also publish unfinished outlines.
 Check the spelling of operators in extracted PDF text as well as on screen.
 Check token colors in the PDF and offline HTML. Extend the shared syntax
 rules for new constructs and keep plain output blocks unhighlighted.
@@ -158,6 +164,5 @@ chapter-level writing verdict against the cited passages separately from
 their assessment of teaching, developer experience or language design.
 Resolve concerns about the progression of the chapter before closing it.
 
-Commit the agreed chapter and push directly to `origin/language-spec`.
-Keep the branch open between chapters. Share the HTML and PDF from the same
-revision. Keep generated files out of version control.
+Return to the [chapter workflow](developing-a-hulk-chapter.md) to close
+the guide, reference implementation and conformance cases together.
