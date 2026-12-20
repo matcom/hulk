@@ -148,7 +148,7 @@ Division is floating-point. For example, `7 / 2` yields 3.5 and the remainder `7
 
 Precedence determines grouping. HULK evaluates the left operand first. If it fails or never returns, HULK skips the right operand.
 
-[Chapter 5](#chap-numbers-text-and-equality) will address open cases such as `1 / 0`, `-7 % 2` and `1 == "1"`.
+See [floating-point exceptions](#rule-floating-exceptions) for `1 / 0`, [remainder](#rule-remainder) for `-7 % 2` and [equality](#rule-value-equality) for `1 == "1"`.
 
 \newpage
 
@@ -164,7 +164,7 @@ The function `print(e)` evaluates its argument once, writes its text to standard
 | `42.0` | `42` |
 | `3.50` or `7 / 2` | `3.5` |
 
-Ordinary decimal output uses a period regardless of locale. HULK drops trailing fractional zeros and drops the period if no fractional digits remain. See [Appendix G](#app-compatibility-and-open-decisions) for open formatting decisions.
+Ordinary decimal output uses a period regardless of locale. HULK drops trailing fractional zeros and drops the period if no fractional digits remain. [Chapter 5](#rule-print-number) covers rounding and scientific notation.
 
 ### Concatenation
 

@@ -14,8 +14,8 @@ One aim of HULK is to let you write a calculation and its proof in the same lang
 
 ### Reading this book {#reading-this-book}
 
-This book assumes you already program in another language. The chapters introduce HULK through complete programs, starting with a single expression. By the end of the first three chapters you can write a program with several functions, decide where to annotate a type and inspect an intermediate value without changing the result.
+This book assumes you already program in another language. The chapters introduce HULK through complete programs, starting with a single expression. Part I takes a grade report from one expression to a loop over scores. Along the way you choose where to annotate a type, inspect a calculation and decide when to round it.
 
 If you are implementing a compiler, start with the [quick reference](#appendices). It links each construct to the rules and examples that determine which programs are valid and what an execution can do. The [open decisions](#app-compatibility-and-open-decisions) identify cases where the draft leaves room for more than one answer.
 
-Chapters 1 through 3 are written. The remaining chapters outline the proposed language, including ownership, dependent types, proofs and metaprogramming. A separate formal specification will follow the reference compiler.
+Part I is complete. The remaining chapters outline the proposed language, including ownership, dependent types, proofs and metaprogramming. A separate formal specification will follow the reference compiler.

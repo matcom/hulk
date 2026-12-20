@@ -58,3 +58,19 @@ rules:
     require:
       in: build/hulk-spec.txt
       as: mention
+
+  - name: The new chapters highlight mutation, numeric types and sequence operations
+    severity: error
+    extract:
+      list: ['<span class="k">mut</span>', '<span class="kt">Nat</span>', '<span class="nb">utf8</span>']
+    require:
+      in: build/hulk-spec.html
+      as: mention
+
+  - name: Assignment and scalar escapes survive extraction
+    severity: error
+    extract:
+      list: ['total := total + 80', 'Jose\u{301}']
+    require:
+      in: build/hulk-spec.txt
+      as: mention

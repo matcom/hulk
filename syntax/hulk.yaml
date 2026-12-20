@@ -15,18 +15,18 @@ tokens:
     kde_attribute: dsString
     patterns:
       - name: constant.character.escape.hulk
-        match: '\\[nt"\\]'
+        match: '\\(?:[nt"\\]|u\{[0-9a-fA-F]{1,6}\})'
         kde_attribute: dsSpecialChar
 
   numbers:
     name: constant.numeric.hulk
-    match: "\\b\\d+(\\.\\d+)?\\b"
+    match: "\\b\\d+(\\.\\d+)?([eE][+-]?\\d+)?\\b"
     kde_attribute: dsFloat
 
   keywords:
     control:
       name: keyword.control.hulk
-      match: "\\b(if|else|elif|while|for|in|let|in|def|match|case|default)\\b"
+      match: "\\b(if|else|elif|while|for|in|let|mut|def|match|case|default)\\b"
       kde_attribute: dsControlFlow
     declaration:
       name: keyword.declaration.hulk
@@ -48,7 +48,7 @@ tokens:
 
   builtins:
     name: support.function.hulk
-    match: "\\b(print|debug|sin|cos|sqrt|exp|log|rand|range)\\b"
+    match: "\\b(print|debug|sin|cos|sqrt|exp|log|rand|range|div|isNaN|isFinite|length|at|slice|utf8|decode)\\b"
     kde_attribute: dsBuiltIn
 
   operators:
@@ -84,7 +84,7 @@ tokens:
 
   types:
     name: entity.name.type.hulk
-    match: "\\b(Number|String|Boolean|Unit|Object|Printable)\\b"
+    match: "\\b(Number|String|Boolean|Unit|Object|Printable|Nat|Int|[IU](?:8|16|32|64)|F(?:32|64)|Char|Bytes)\\b"
     kde_attribute: dsDataType
 
   complex_types:
