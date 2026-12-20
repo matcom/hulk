@@ -148,11 +148,13 @@ The last column describes *associativity*. For example, `10 - 3 - 2` means `(10 
 
 Notice that the minus sign in `-2 ^ 2` applies to the result of the power. The result is −4. To square the negative number, write `(-2) ^ 2`.
 
-For operands of type `Number`, `/` denotes floating-point division. Thus, `7 / 2` evaluates to 3.5. The expression `7 % 2` evaluates to 1, the remainder of dividing 7 by 2. Chapter 5 specifies rounding, exceptional values and the rules for the other numeric types.
+For operands of type `Number`, `/` denotes floating-point division. Thus, `7 / 2` yields 3.5. The expression `7 % 2` yields 1, the remainder of dividing 7 by 2.
 
-A comparison of two numbers produces a value of type `Boolean`. For example, `2 + 3 * 4 == 14` evaluates to `true`. A sequence such as `1 < 2 < 3` is invalid. [Section 2.4](#sec-conditions-and-short-circuits) explains how to combine two comparisons.
+Comparing two numbers yields a `Boolean`. For example, `2 + 3 * 4 == 14` yields `true`. Chaining comparisons as in `1 < 2 < 3` is invalid. [Section 2.4](#sec-conditions-and-short-circuits) shows how to combine comparisons.
 
-Precedence determines how operands are grouped. In each binary operation above, HULK evaluates the left operand first. If that evaluation fails or does not terminate, the right operand is never evaluated.
+Precedence determines grouping. HULK evaluates the left operand first. If it fails or never returns, HULK skips the right operand.
+
+[Chapter 5](#chap-numbers-text-and-equality) will specify rounding, exceptional arithmetic such as `1 / 0`, remainders with negative operands such as `-7 % 2` and whether values of different types can be compared for equality, as in `1 == "1"`.
 
 \newpage
 

@@ -27,14 +27,14 @@ h1:not(.part):not(.unnumbered)::before {
 p:has(> strong:only-child) { margin: 1.5mm 0 0; color: var(--accent-dark); }
 
 p { text-indent: 0; text-align: left; hyphens: none; }
-p:has(> a[href^="#chap-"]), p:has(> a[href="#appendices"]) {
+p:has(> a.spec-contents-link) {
   font-family: var(--heading-font);
   font-size: 10.5pt;
   line-height: 1.33;
   margin: 0 0 0 6mm;
 }
 @media print {
-  p > a[href^="#chap-"]::after, p > a[href="#appendices"]::after {
+  p > a.spec-contents-link::after {
     content: target-counter(attr(href url), page);
     float: right;
     color: var(--muted);

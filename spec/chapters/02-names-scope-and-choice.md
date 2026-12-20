@@ -45,17 +45,20 @@ The scope of *x* in `let x = a in b` includes *b* and excludes *a*. In the compl
 
 ### Types and values of names {#rule-let}
 
-Consider the following program.
+What do we need to know about `x` to type the product? What do we need to evaluate it?
 
 ```hulk
 let x = 6 in x * 7
 ```
 
-What do we need to know about `x` to type the product? What do we need to evaluate it?
+A *typing context* Γ associates names with types. An *environment* ρ associates names with values. The symbol ↦ indicates a binding. Other names keep their previous bindings.
 
-A *typing context* Γ associates names with types. We read `Γ ⊢ a ⇒ A` as “in context Γ, we infer type *A* for expression *a*.” The arrow makes the direction of inference explicit. In `Γ[x ↦ A]`, *x* has type *A* and other names keep their types.
+| Type checking | Evaluation |
+| --- | --- |
+| `Γ[x ↦ Number]` gives `x` type `Number`. | `ρ[x ↦ 6]` gives `x` the value 6. |
+| The product has type `Number`. | The product yields 42. |
 
-The rule **LET** gives the type of the entire expression.
+We read `Γ ⊢ a ⇒ A` as “in context Γ, we infer type *A* for expression *a*.” The rule **LET** gives the type of the entire expression.
 
 ```text
 Γ ⊢ a ⇒ A       Γ[x ↦ A] ⊢ b ⇒ B
@@ -63,9 +66,9 @@ The rule **LET** gives the type of the entire expression.
       Γ ⊢ let x = a in b ⇒ B
 ```
 
-First infer the type of the initializer independently of the body. Here `6` has type `Number`. With `x` of type `Number`, the product has type `Number`, and so does the entire expression.
+First infer the type of the initializer independently of the body. Then infer the type of the body with the new binding. Here the body and the entire expression have type `Number`.
 
-An *environment* ρ associates names with values. In `ρ[x ↦ 6]` the value of *x* is 6. The judgment `ρ ⊢ e ⇓ v, τ` means that *e* evaluates successfully to *v* in ρ with [output trace](#sec-text-and-observable-output) τ. We omit the trace only when it is empty. We can omit ρ for a literal.
+The judgment `ρ ⊢ e ⇓ v, τ` means that *e* evaluates successfully to *v* in ρ with [output trace](#sec-text-and-observable-output) τ. We omit the trace only when it is empty. We can omit ρ for a literal.
 
 ```text
 1.  6 ⇓ 6
@@ -361,7 +364,7 @@ a & b    ≡   if (a) b else false
 a | b    ≡   if (a) true else b
 ```
 
-The binary operators *short-circuit*. If the left operand determines the result, HULK skips the right operand, including any effects it would have produced.
+These operators act on Boolean values. They do not operate on the individual bits of a number. The binary operators *short-circuit*. If the left operand determines the result, HULK skips the right operand, including any effects it would have produced.
 
 What is the output of the following program?
 
@@ -512,4 +515,84 @@ let x: Object = if (true) 42 else "42" in print(x)
 
 Here `Object` does not guarantee printability. The call is a static error, even in `let x: Object = 42 in print(x)`. Both `@` and `@@` impose the same static requirement on each operand.
 
-Replacing `Object` with `Printable` makes the program valid. Both `Number` and `String` are subtypes of `Printable`. [Chapter 9](#sec-structural-protocols) explains how a type satisfies such a requirement.
+Omit the annotation to keep the union, or use `Printable` to require printability. Both `Number` and `String` are subtypes of `Printable`. [Chapter 9](#sec-structural-protocols) explains how a type satisfies such a requirement.
+
+\newpage
+
+### Deriving the type, value and output {#worked-binding}
+
+What are the type, value and output trace of this program?
+
+```hulk
+let x = if (2 < 3) 7 else "seven" in {
+    print(x);
+    x
+}
+```
+
+We can answer the first question without evaluating the condition. Let Γ be the initial typing context. We will use *U* as an abbreviation for `Number ∪ String`.
+
+**1.** Both `2` and `3` have type `Number`. The comparison therefore has type `Boolean`. By **SUB**, it checks against `Boolean`.
+
+**2.** The two branches have types `Number` and `String`. By **IF.INFER**, the initializer has type *U*.
+
+```text
+Γ ⊢ 2 < 3 ⇐ Boolean
+Γ ⊢ 7 ⇒ Number    Γ ⊢ "seven" ⇒ String
+─────────────────────────────────────
+Γ ⊢ if (2 < 3) 7 else "seven" ⇒ U
+```
+
+**3.** In `Γ[x ↦ U]`, the name `x` has type *U*. Both alternatives are printable, so `print(x)` has type `Unit`. The last expression, `x`, has type *U*, so the block has type *U*.
+
+**4.** Applying **LET** to the initializer and the body gives the entire program type `Number ∪ String`.
+
+Now evaluate the same program in the initial environment ρ.
+
+**1.** The comparison yields `true`. The selected branch yields 7. Neither expression writes anything. The initializer therefore yields 7 with trace ε.
+
+**2.** In `ρ[x ↦ 7]`, the call writes `7` and a line break. Reading `x` again produces no output. Apply **BLOCK.EVAL**.
+
+```text
+ρ[x ↦ 7] ⊢ print(x) ⇓ (), "7\n"
+ρ[x ↦ 7] ⊢ x ⇓ 7, ε
+────────────────────────────────────────
+ρ[x ↦ 7] ⊢ { print(x); x } ⇓ 7, "7\n"
+```
+
+**3.** By **LET.EVAL**, the result is 7 and the trace is `ε · "7\n"`, or simply `"7\n"`. The block returns the number 7. Only the call to `print` writes it.
+
+\newpage
+
+### Exercise {#exercise-binding}
+
+Reverse the comparison in the [preceding program](#worked-binding).
+
+```hulk
+let x = if (3 < 2) 7 else "seven" in {
+    print(x);
+    x
+}
+```
+
+1. Which of the three answers change when we reverse the comparison?
+2. Replace `let x =` with `let x: Printable =`. What is the type of the block now? Does the output change?
+3. Replace `Printable` with `Object`. Does the initializer still check against the annotation? Does the program run?
+
+Work out the type first. Then, for each valid program, give its value and output trace. Compare your answers with the [solution](#solution-binding) below.
+
+### Solution {#solution-binding}
+
+**1. Inferred binding.** The comparison still has type `Boolean`, and the branch types are unchanged. The initializer and the block both have type `Number ∪ String`.
+
+This time the comparison yields `false`. The initializer yields the string `"seven"` with trace ε. The call writes the characters of the string followed by a line break. The final `x` yields the same string without writing it again. Both the value and the trace have changed.
+
+**2. Printable binding.** The annotation supplies an expected type. By **IF.CHECK**, each branch must check against `Printable`. Both `Number` and `String` are subtypes of `Printable`, so both checks follow from **SUB**. The block now has type `Printable`. Its value and trace are unchanged.
+
+**3. Object binding.** Both branches check against `Object`. The error occurs in the body. The argument of `print` has static type `Object`, which does not guarantee printability. HULK rejects the program before execution.
+
+| Binding | Program type | Value | Output trace |
+| --- | --- | --- | --- |
+| Inferred | `Number ∪ String` | `"seven"` | `"seven\n"` |
+| `Printable` | `Printable` | `"seven"` | `"seven\n"` |
+| `Object` | Rejected | No result | No execution |
