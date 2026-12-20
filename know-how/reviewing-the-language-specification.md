@@ -55,9 +55,11 @@ Do not assume the chapter succeeds or fails.
 
 1. Opening. What problem can this reader see before the author gives a
    solution? Test the first question and the least useful later question,
-   if present. Give the plausible competing predictions and what the
-   example distinguishes. If only one answer is credible, say what the
-   question adds or what cutting it would lose.
+   if present. First give the answer a student with this background would
+   expect. For any competing prediction, point to a prior rule, familiar
+   language behavior or wording that would lead this student to it. Check
+   it against the entire example. If the answer is already obvious, what
+   does asking the question add? What would cutting it lose?
 
 2. Continuity. Trace the examples across the whole chapter. Identify which
    ones develop an earlier program and which ask the reader to start over.
@@ -130,9 +132,10 @@ Does the contrast reveal which detail matters?
 Skim just the headings and opening sentences of successive paragraphs.
 Can you recover the argument? Check one transition for a vague reference
 or a change of name that could make one concept look like two. Show the
-effect on the reader. Compare the opening with the closing passage and
-exercise. Does the ending explicitly return to the promised skill? Can
-the student demonstrate it? Give separate evidence for each answer.
+effect on the reader. Quote the opening question or promise and the
+closest echo in the ending, if any. Which skill does the exercise ask
+students to demonstrate? Which major skill taught along the way could
+they skip and still solve it? Support both answers from the exercise.
 
 Teaching verdict
 Can the intended student transfer the lesson to a fresh problem without
