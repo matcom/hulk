@@ -1,0 +1,90 @@
+{
+  "hello": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Hello world\n","stderr":""}}
+  ],
+  "silent": [
+    {"stdin":"","expect":{"status":"ok","type":"String","value":"\"Hello world\"","stdout":"","stderr":""}}
+  ],
+  "nested-print": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Hello world\n()\n","stderr":""}}
+  ],
+  "average": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"85\n","stderr":""}}
+  ],
+  "precedence": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"125\n","stderr":""}}
+  ],
+  "compare": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"true\n","stderr":""}}
+  ],
+  "unit-addition": [
+    {"stdin":"","expect":{"status":"rejected","phase":"check","error":"expected-number","stdout":"","stderr":""}}
+  ],
+  "string-addition": [
+    {"stdin":"","expect":{"status":"rejected","phase":"check","error":"expected-number","stdout":"","stderr":""}}
+  ],
+  "join": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Hello world\n","stderr":""}}
+  ],
+  "report": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Mean: 85.5%\n","stderr":""}}
+  ],
+  "reverse": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"racecaR\n","stderr":""}}
+  ],
+  "exact": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"false\n","stderr":""}}
+  ],
+  "lowered": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"true\n","stderr":""}}
+  ],
+  "echo-reversed": [
+    {"stdin":"Hello\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"olleh\n","stderr":""}},
+    {"stdin":" Á🐈e\u0301\r\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"\u0301e🐈á \n","stderr":""}},
+    {"stdin":"one\r","expect":{"status":"ok","type":"Unit","value":"()","stdout":"\reno\n","stderr":""}},
+    {"stdin":"\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"\n","stderr":""}},
+    {"stdin":"","expect":{"status":"failed","type":"Unit","error":"missing-value","stdout":"","stderr":""}}
+  ],
+  "expect-line": [
+    {"stdin":"one\r\ntwo","expect":{"status":"ok","type":"Unit","value":"()","stdout":"one\n","stderr":""}},
+    {"stdin":"\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"\n","stderr":""}},
+    {"stdin":"","expect":{"status":"failed","type":"Unit","error":"missing-value","stdout":"","stderr":""}}
+  ],
+  "two-reads": [
+    {"stdin":"Racecar\n","expect":{"status":"failed","type":"Unit","error":"missing-value","stdout":"","stderr":""}},
+    {"stdin":"dog\ngod","expect":{"status":"ok","type":"Unit","value":"()","stdout":"true\n","stderr":""}},
+    {"stdin":"dog\ndog\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"false\n","stderr":""}}
+  ],
+  "bind-once": [
+    {"stdin":"Racecar\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"true\n","stderr":""}},
+    {"stdin":"dog\ngod","expect":{"status":"ok","type":"Unit","value":"()","stdout":"false\n","stderr":""}}
+  ],
+  "answer": [
+    {"stdin":"Racecar\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Yes\n","stderr":""}},
+    {"stdin":"HULK\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"No\n","stderr":""}}
+  ],
+  "inspect": [
+    {"stdin":"Racecar\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Yes\n","stderr":"readLine()!.lower() = \"racecar\"\n"}},
+    {"stdin":"","expect":{"status":"failed","type":"Unit","error":"missing-value","stdout":"","stderr":""}}
+  ],
+  "declared": [
+    {"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"false\n","stderr":""}}
+  ],
+  "unknown-receiver": [
+    {"stdin":"","expect":{"status":"rejected","phase":"check","error":"unknown-receiver-type","stdout":"","stderr":""}}
+  ],
+  "palindrome": [
+    {"stdin":"Racecar\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Yes\n","stderr":""}},
+    {"stdin":"HULK\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"No\n","stderr":""}},
+    {"stdin":"Madam\r\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Yes\n","stderr":""}},
+    {"stdin":"A man a plan a canal Panama\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"No\n","stderr":""}},
+    {"stdin":"\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Yes\n","stderr":""}},
+    {"stdin":"level","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Yes\n","stderr":""}},
+    {"stdin":" level\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"No\n","stderr":""}},
+    {"stdin":"É🐈é\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Yes\n","stderr":""}},
+    {"stdin":"éxe\u0301\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"No\n","stderr":""}},
+    {"stdin":"ΣΟΣ\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"No\n","stderr":""}},
+    {"stdin":"","expect":{"status":"failed","type":"Unit","error":"missing-value","stdout":"","stderr":""}},
+    {"stdin_bytes":[255,10],"expect":{"status":"failed","type":"Unit","error":"invalid-utf8","stdout":"","stderr":""}}
+  ]
+}

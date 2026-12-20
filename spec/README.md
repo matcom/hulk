@@ -28,7 +28,7 @@ the program. The search chapters share one lower-bound contract.
 
 | Chapter | Program | What the reader should be able to check |
 |---|---|---|
-| [01](./chapters/01-expressions-functions-and-console-io.md) | Convert a race time | Distinguish EOF, blank input and an invalid duration. |
+| [01](./chapters/01-expressions-functions-and-console-io.md) | Check for a palindrome after lowercasing | Read once, compare exact scalar sequences and distinguish a blank line from EOF. |
 | [02](./chapters/02-variables-loops-and-vectors.md) | Scale a recipe by the GCD of its weights | Handle zero iterations and all-zero input. Count primes as a second use of the loops. |
 | [03](./chapters/03-files-and-error-handling.md) | Summarize a file of grades | Keep bad line numbers, handle empty input and report file failures. |
 | [04](./chapters/04-strings-maps-and-sets.md) | Count distinct visitors per page | Count one ID independently on two pages. Preserve report order after shuffling. |
@@ -139,8 +139,9 @@ literal, checked output. Keep `run` and `continue` off these fences.
 This separates the check from rendering and avoids replaying effects.
 
 The test-only invocation `hulk-ref --example` receives one UTF-8 JSON object
-on process stdin with the strings `source` and `stdin`. The latter is the
-program's console input. Return one JSON object on process stdout. Capture
+on process stdin with the source string `source` and one input field. Use
+`stdin` for text or `stdin_bytes` for a list of integers from 0 to 255
+when testing malformed UTF-8. Return one JSON object on process stdout. Capture
 the program's own streams inside that object, including successful diagnostics.
 The status and all other fields are strings. Compare the entire object.
 
@@ -152,7 +153,9 @@ The status and all other fields are strings. Compare the entire object.
 
 Return exit code zero for a well-formed observation of any of these three
 outcomes. Process errors, malformed replies, mismatches and timeouts fail
-the check. The protocol is tooling for the book. The user-facing CLI,
-language syntax, diagnostic codes and Chapter 1 semantics remain to be
-agreed. Add fixtures for files, cross-channel order or other effects
-when a chapter needs those observations.
+the check. The protocol is tooling for the book. Chapter 1 proposes the test codes `expected-number` and
+`unknown-receiver-type` in phase `check`, and `missing-value` and
+`invalid-utf8` for runtime failures. Interpreter error reports are separate
+from the program's streams. Check the source location of a failed `!` and
+the message of a failed `expect` in the reference tests. The example
+protocol checks the failure code only.
