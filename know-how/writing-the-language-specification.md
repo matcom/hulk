@@ -131,8 +131,10 @@ close enough to compare. Verify output and diagnostics against the stated
 rules. Distinguish manually derived examples from programs actually run.
 
 End every chapter draft with the [Elephant Goldfish review](reviewing-the-language-specification.md).
-Collect the independent teacher, developer and programming language expert
-verdicts before closing the chapter.
+Use the shared prompt and one role prompt per reader. Check each reader’s
+chapter-level writing verdict against the cited passages separately from
+their assessment of teaching, developer experience or language design.
+Resolve concerns about the progression of the chapter before closing it.
 
 Commit the agreed chapter and push directly to `origin/language-spec`.
 Keep the branch open between chapters. Share the HTML and PDF from the same
