@@ -12,9 +12,9 @@ From an external request to a dependent result with permissions and contracts.
 
 Results, reachable state, effects, identity, termination and environment.
 
-## Static and dynamic judgments {#sec-static-and-dynamic-judgments .outline}
+## Static checks and runtime behavior {#sec-static-and-dynamic-judgments .outline}
 
-Typing, effects, valid stores, transitions, preservation and progress.
+What type checking guarantees, which failures can still occur and what remains observable after a failure.
 
 ## Conformance by example {#sec-conformance-by-example .outline}
 

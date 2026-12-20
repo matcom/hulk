@@ -1,11 +1,19 @@
 rules:
-  - name: The two formal display styles use the notation lexer
+  - name: The offline edition identifies the guide and reference
     severity: error
     extract:
-      list: ['data-lang="hulk-rule"', 'data-lang="hulk-formal"', '<span class="ow">⊢</span>', '<span class="nn">Γ</span>']
+      list: ['The HULK Programming Language', 'A Guide and Reference']
     require:
       in: build/hulk-spec.html
       as: mention
+
+  - name: The printed guide has a quick reference and no formal judgment blocks
+    severity: error
+    extract:
+      list: ['(?s)\A(?!.*⊢).*Quick reference']
+    require:
+      in: build/hulk-spec.txt
+      as: regex
 
   - name: HULK fences use the book lexer in the downloadable edition
     severity: error

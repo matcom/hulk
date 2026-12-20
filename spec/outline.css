@@ -147,3 +147,10 @@ pre.hl { margin: 0; }
     text-wrap: balance;
   }
 }
+
+@media print {
+  .unit:not(:has(h1, a.part-chapter, a.spec-contents-link, a.spec-part-link, a.spec-front-link)) { margin-bottom: 2.7mm; }
+  h2:not(.outline) { margin-top: 4mm; }
+  h3 { margin-top: 3mm; }
+  th, td { padding-block: 1.5mm; }
+}

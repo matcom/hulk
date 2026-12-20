@@ -2,8 +2,8 @@ theme: book
 lang: en
 css: outline.css
 vars:
-  title: The HULK Language Specification
-  subtitle: Working draft
+  title: The HULK Programming Language
+  subtitle: A Guide and Reference
   accent: "#226454"
   accent-dark: "#17483d"
 files:

@@ -52,4 +52,4 @@
 
 [20 · Whole programs and conformance](#chap-whole-programs-and-conformance){.spec-contents-link}
 
-[A–H · Appendices](#appendices){.spec-contents-link}
+[A–H · Quick reference and appendices](#appendices){.spec-contents-link}

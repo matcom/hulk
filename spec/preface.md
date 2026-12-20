@@ -1,6 +1,6 @@
 # Preface {.unnumbered #preface}
 
-HULK began at the University of Havana as a language for teaching compiler construction. The student who builds a compiler and the programmer who uses it must agree on what each program means.
+HULK began at the University of Havana as a language for teaching compiler construction. Building a compiler poses a practical question for every feature of a language. If two people write compilers independently, will they agree on what a program does?
 
 Consider a program that computes the average grade for a course. Should it count a student who has yet to take the exam? What should it return if no one has taken the exam? Who may read the grades, and who may publish the result?
 
@@ -14,6 +14,8 @@ One aim of HULK is to let you write a calculation and its proof in the same lang
 
 ### Reading this book {#reading-this-book}
 
-This specification develops the language one feature at a time. Each part opens with a problem. The chapters introduce small programs, vary them and state the rules that account for the differences. Try to predict the result before reading the explanation. If two programs return the same value, ask whether someone running them can still tell them apart.
+This book assumes you already program in another language. The chapters introduce HULK through complete programs, starting with a single expression. By the end of the first three chapters you can write a program with several functions, decide where to annotate a type and inspect an intermediate value without changing the result.
 
-The first three chapters contain the current specification. The remaining chapters outline the design, including effects, ownership, dependent types, proofs and metaprogramming. The appendices collect notation and rules for reference.
+If you are implementing a compiler, start with the [quick reference](#appendices). It links each construct to the rules and examples that determine which programs are valid and what an execution can do. The [open decisions](#app-compatibility-and-open-decisions) identify cases where the draft leaves room for more than one answer.
+
+Chapters 1 through 3 are written. The remaining chapters outline the proposed language, including ownership, dependent types, proofs and metaprogramming. A separate formal specification will follow the reference compiler.

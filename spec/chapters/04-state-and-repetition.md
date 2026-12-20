@@ -18,4 +18,4 @@ Range boundaries, empty sequences and single evaluation of a traversal.
 
 ## Reasoning about state {#sec-reasoning-about-state .outline}
 
-Environments, stores, accumulator traces and equivalence of loops.
+Which changes to an accumulator survive a loop and when two loops produce the same result and effects.

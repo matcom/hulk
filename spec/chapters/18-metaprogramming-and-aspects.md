@@ -6,7 +6,7 @@ First consider the record. We might want to inspect a calculation in many places
 
 Now consider the order in which the groups finish. If one group submits a correction while another is still computing its result, which grades belong in the report? If one task fails, what may the others have written by then?
 
-These questions lead to the last task of the book. Given a complete program, its inputs and its permissions, we want to say which outcomes an implementation of HULK may produce. For a concurrent program, there can be several. How can we tell whether two implementations that produce different reports both conform to the specification?
+These questions lead to the last task of the book. Given a complete program, its inputs and its permissions, we want to say which outcomes an implementation of HULK may produce. For a concurrent program, there can be several. How can we tell whether two implementations that produce different reports both follow the rules of HULK?
 
 [18 · Metaprogramming and aspects](#chap-metaprogramming-and-aspects){.part-chapter}
 
