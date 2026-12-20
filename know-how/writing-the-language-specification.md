@@ -109,6 +109,10 @@ anchors, replace the relevant scope lines and remove `.outline` from completed
 headings. Keep the contents links in reading order.
 
 Use fenced `hulk` for source and `text` for output or a plain-text derivation.
+Use `debug(e)` when observing an intermediate value. Keep `print` when
+standard output is part of the task. Identify the channel of each trace
+and check that adding a diagnostic preserves the expression’s type and value.
+Keep `>` documentation lines inside the HULK fence.
 Label independent snippets, intentional errors and metavariables. Keep exact
 operator spellings, quotes, spaces and escapes copyable. Code ligatures can
 corrupt extracted text even when the page looks right.
@@ -123,6 +127,8 @@ solution. Keep normative material accessible as text.
 Check that the chapter includes a worked derivation, a boundary case and a
 rejected program with its reason. Run `make spec` from the repository root.
 Check the spelling of operators in extracted PDF text as well as on screen.
+Check token colors in the PDF and offline HTML. Extend the shared syntax
+rules for new constructs and keep plain output blocks unhighlighted.
 When an example changes, verify that the extraction checks still cover it.
 
 Check the rendered pages on a phone and desktop and inspect the PDF. Follow

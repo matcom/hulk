@@ -78,6 +78,38 @@ When we write `print(e)` to describe the general form of a call, *e* stands for 
 
 \newpage
 
+### Writing a literate program {#rule-literate-prose}
+
+We can include an explanation in the same file as the program.
+
+```hulk
+> # A greeting
+>
+> The following program writes **one line**.
+> Try changing the greeting.
+
+print("Hello world")
+```
+
+Running this program still writes just `Hello world` followed by a line break. A reader that displays the program as a document can render the heading and the explanation as Markdown and show the call as HULK code.
+
+At the top level, `>` introduces a *documentation line* when it is the first character after any indentation and is followed by a space, a tab or the end of the line. The marker is recognized before the first declaration, between complete declarations and before the entry expression. A program with no declarations can start with documentation, as this one does.
+
+Consecutive documentation lines form a *documentation block*. Remove the indentation, the marker and at most one following space or tab from each line. Keep the remaining characters and line breaks in order. A line containing just `>` contributes a blank line. The first unmarked line ends the block. Each line of prose needs its own marker, so deleting a blank line cannot turn the next declaration into prose.
+
+HULK retains each block and its position in the source document. The text has no effect on typing or evaluation. A block cannot supply the entry expression. [Chapter 3](#sec-declaring-a-function) shows how to place blocks between declarations.
+
+What happens if a line begins with `>` after the entry expression has started?
+
+```hulk
+2
+> 1
+```
+
+The two lines form a single comparison, `2 > 1`, which yields `true`. The marker has no special meaning inside an expression or a declaration. You can still use `//` to comment on part of an expression.
+
+\newpage
+
 ## Values and types {#sec-values-and-types}
 
 Consider the following three expressions.
@@ -226,3 +258,69 @@ print("The answer is" @@ 40 @ 2)
 The first concatenation produces the string `"The answer is 40"`. Appending the textual representation of 2 gives `"The answer is 402"`.
 
 A separate operator for concatenation keeps the rules for addition independent of printability.
+
+\newpage
+
+### Inspecting an expression {#rule-debug}
+
+Suppose we want to see the value of `2 * 3` while evaluating `1 + 2 * 3`. What happens if we write `1 + print(2 * 3)`?
+
+The program is invalid. The call to `print` has type `Unit`, and addition requires two numbers. We can use `debug` instead.
+
+```hulk
+1 + debug(2 * 3)
+```
+
+The program yields 7 and writes nothing to standard output. It writes the following line to a separate channel called *standard error*.
+
+```text
+2 * 3 = 6
+```
+
+The predefined macro `debug(e)` evaluates *e* once. When *e* yields a value, `debug` writes the expression, an equals sign with one space on each side, the diagnostic representation of the value and a line break to standard error. It returns that same value. The type of `debug(e)` is the type of *e*.
+
+Now inspect the entire sum as well.
+
+```hulk
+debug(1 + debug(2 * 3))
+```
+
+```text
+2 * 3 = 6
+1 + debug(2 * 3) = 7
+```
+
+The inner expression finishes first. Notice that the second line shows the expression we wrote, including the inner `debug`. An ordinary function receives a value. A *macro* also has access to the syntax of its argument. [Chapter 18](#sec-hygienic-macros) explains how macros work.
+
+If *e* fails or never returns, the enclosing `debug` writes no line of its own. Any output already produced by *e* remains observable. A skipped expression produces no diagnostic. These rules apply in every build.
+
+\newpage
+
+### What appears in a diagnostic? {#rule-diagnostic-text}
+
+Compare these two programs.
+
+```hulk
+print(debug("one\ntwo"))
+```
+
+```hulk
+debug(print("one\ntwo"))
+```
+
+Both programs write `one` and `two` on separate lines to standard output. Both return `()`. Their diagnostics differ.
+
+| Program | Line written to standard error |
+| --- | --- |
+| First | `"one\ntwo" = "one\ntwo"` |
+| Second | `print("one\ntwo") = ()` |
+
+In the first program `debug` sees a string. In the second it sees the result of `print`. The sequence `\n` in a diagnostic string consists of a backslash and the letter `n`. It keeps the string on one line.
+
+On the left of the equals sign, render the argument as HULK source before expanding any macros. Keep the original token spellings, including names, literals and grouping parentheses. Omit leading and trailing whitespace and comments. Replace each intervening run of whitespace and comments by one space. Leave adjacent tokens together. Thus `debug(2*3)` reports `2*3 = 6`.
+
+On the right, numbers, Boolean values and `()` use the same representation as `print`. Enclose strings in double quotes. Escape a double quote as `\"`, a backslash as `\\`, a line break as `\n` and a tab as `\t`.
+
+The static type of the argument must guarantee a diagnostic representation. All four types introduced so far do. This requirement is separate from printability. [Section 2.5](#rule-printable) explains what happens when an expression can have values of several types.
+
+The characters written to standard error form the *diagnostic trace*. We can observe this trace separately from the output trace. For example, adding `debug` around the argument of a greeting leaves the greeting on standard output and sends the explanation of its value to standard error.

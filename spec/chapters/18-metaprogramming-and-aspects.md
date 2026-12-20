@@ -4,11 +4,11 @@
 
 ## Stages and syntax {#sec-stages-and-syntax .outline}
 
-Definition, expansion and application. Syntax, types and values.
+Definition, expansion and application. Syntax, types and values. Inspecting [documentation blocks](#rule-literate-prose) in the source document.
 
 ## Hygienic macros {#sec-hygienic-macros .outline}
 
-Block arguments, symbolic references, introduced names and capture.
+Block arguments, symbolic references, introduced names and capture. Expanding [`debug`](#rule-debug) while evaluating its argument once.
 
 ## Matching syntax {#sec-matching-syntax .outline}
 

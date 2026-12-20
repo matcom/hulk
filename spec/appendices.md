@@ -4,7 +4,7 @@
 
 **Typing.** In context Γ, `Γ ⊢ e ⇒ S` [infers](#rule-let) *S* for *e* and `Γ ⊢ e ⇐ T` [checks](#rule-if-check) *e* against *T*. [Subsumption](#rule-subsumption) permits the check when `S <: T`, meaning *S* is a subtype of *T*. The symbol ∪ denotes a [union](#rule-if-infer) in the specification.
 
-**Evaluation.** The judgment `ρ ⊢ e ⇓ v, τ` records successful evaluation in environment ρ with value *v* and [output trace](#rule-block-eval) τ. Omitting τ asserts that the trace is empty (ε). The dot in `τ₁ · τ₂` concatenates traces in order. The notation `ρ[x ↦ v]` binds *x* to *v*. The symbol ≡ denotes equivalence under the stated premises.
+**Evaluation.** The judgment `ρ ⊢ e ⇓ v, τ` records successful evaluation in environment ρ with value *v* and [trace](#rule-debug-trace) τ. Write `"s"` for standard output and `D("s")` for standard error. Omitting τ asserts that both channels are silent (ε). The dot in `τ₁ · τ₂` concatenates traces in order. The notation `ρ[x ↦ v]` binds *x* to *v*. The symbol ≡ denotes equivalence under the stated premises.
 
 **Functions.** The [signature](#sec-declaring-a-function) `f : (A, B) → R` gives the ordered parameter types and the result type. [CALL](#rule-call) checks each argument against its parameter type.
 
@@ -12,15 +12,19 @@
 
 # B · Surface forms {.unnumbered .outline #app-surface-forms}
 
+**Documentation.** Before a declaration or the entry expression, start each [Markdown line](#rule-literate-prose) with `>` followed by whitespace or the end of the line. Inside an expression `>` remains a comparison.
+
+**Diagnostics.** [`debug(e)`](#rule-debug) evaluates *e* once, reports its syntax and value to standard error and returns that value. See [DEBUG](#rule-debug-type) and [DEBUG.EVAL](#rule-debug-trace).
+
 **Semicolons.** Separate consecutive expressions in a block with `;`. A single trailing `;` is optional after the [entry expression](#sec-hello-hulk) or the last expression of a [nonempty block](#sec-blocks-and-sequencing). It does not discard the result.
 
 **Bindings.** [Local bindings](#sec-local-bindings) use `let x = a in b` or `let x: T = a in b` with an [annotation](#rule-if-check). [LET.SEQ](#sec-sequential-bindings) expands a comma-separated list into nested bindings.
 
 **Choice.** In a [conditional](#sec-conditions-and-short-circuits), zero or more `elif (c) e` clauses may appear between `if (c) a` and `else b`. Each `else` completes the [innermost unfinished conditional](#rule-if-grouping). The final branch extends as far to the right as the enclosing expression permits. Parentheses around a nested conditional are optional.
 
-**Declarations and calls.** The [arrow form](#function-bodies) ends with a semicolon. In the block form the closing brace ends the declaration. [Annotations](#sec-optional-annotations) may be omitted when the signature can be inferred. A call such as `f(a, b)` evaluates the arguments once, from left to right, before entering the body.
-
 \newpage
+
+**Declarations and calls.** The [arrow form](#function-bodies) ends with a semicolon. In the block form the closing brace ends the declaration. [Annotations](#sec-optional-annotations) may be omitted when the signature can be inferred. A call such as `f(a, b)` evaluates the arguments once, from left to right, before entering the body.
 
 ### Operator precedence {#app-precedence}
 

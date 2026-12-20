@@ -12,17 +12,17 @@ square(3)
 
 The first line is a *function declaration*. The name `x` is a *parameter* of `square`. The expression `x * x` is its *body*. The call `square(3)` binds `x` to 3 and evaluates the body. The program yields 9 and writes nothing.
 
-Now replace the argument `3` with a block that writes a line and yields 3.
+Now use [`debug`](#rule-debug) to see how often HULK evaluates the argument.
 
 ```hulk
 function square(x: Number): Number => x * x;
 
-square({ print("A"); 3 })
+square(debug(2 + 1))
 ```
 
-The body uses `x` twice. Does the program print `A` twice?
+The body uses `x` twice. How many times does the diagnostic `2 + 1 = 3` appear?
 
-The argument is evaluated once. It writes `A` followed by a line break and yields 3. Both occurrences of `x` refer to that value. As in a [`let` expression](#sec-local-bindings), using the name a second time does not repeat the computation.
+The argument is evaluated once. It writes one diagnostic and yields 3. Both occurrences of `x` refer to that value. As in a [`let` expression](#sec-local-bindings), using the name a second time does not repeat the computation.
 
 In this chapter you will learn to trace the calls in a program and to determine which type annotations a function needs, even when two functions call each other.
 
@@ -40,18 +40,18 @@ The arrow → belongs to the notation of the specification. In the program, `=>`
 
 ### Expression bodies and block bodies {#function-bodies}
 
-Suppose we want to see when the body of `square` runs. Move the call to `print` from the argument to the body.
+Move `debug` into the body of `square` to see the value of the parameter on each call.
 
 ```hulk
 function square(x: Number): Number {
-    print("A");
+    debug(x);
     x * x;
 }
 
 square(3)
 ```
 
-The program still writes one line and yields 9. Now use `let y = square(3) in y + y` as the entry expression. The program writes `A` once and yields 18. Replacing it with `square(3) + square(3)` gives the same result but writes `A` twice, on separate lines.
+The program reports `x = 3` and yields 9. Now use `let y = square(3) in y + y` as the entry expression. The diagnostic appears once and the result is 18. Replacing it with `square(3) + square(3)` gives the same result but reports `x = 3` twice.
 
 Each call evaluates the body. If the entry expression is simply `42`, the program yields 42 and prints nothing. HULK still checks the body before execution. Replacing `x * x` with `x * "2"` would make even this last program invalid.
 
@@ -63,7 +63,7 @@ A function with no parameters has an empty parameter list. For example, the decl
 
 ### Names and scope
 
-Function declarations precede the entry expression. Each name identifies a single function, regardless of the parameter list. A declaration cannot replace a built-in function such as `print`.
+Function declarations precede the entry expression. Each name identifies a single function, regardless of the parameter list. A function declaration cannot replace `print` or the predefined macro `debug`.
 
 Parameter names must be distinct within a declaration. A parameter is in scope throughout the body. A local binding can shadow it. Two functions may both have a parameter named `x`.
 
@@ -76,40 +76,35 @@ A body can call any function declared in the program, including itself and funct
 The body of `square` uses its parameter twice. What happens to an argument whose parameter the body never uses?
 
 ```hulk
-function mark(label: String, n: Number): Number {
-    print(label);
-    n
-}
+function first(x: Number, y: Number): Number => debug(x);
 
-function first(x: Number, y: Number): Number {
-    print("C");
-    x
-}
-
-let x = 3 in print(first(mark("A", 2), mark("B", x)))
+let x = 3 in print(first(debug(2), debug(x)))
 ```
 
-The call to `first` supplies two arguments. Each calls `mark`, which writes a label and returns a number. The body of `first` ignores `y`. Predict the output before reading on.
+The body of `first` ignores `y`. Notice also that `debug(x)` occurs twice, once in the entry expression and once in the body. Will the two diagnostics agree?
+
+Running the program writes the following lines to standard error.
 
 ```text
-A
-B
-C
-2
+2 = 2
+x = 3
+x = 2
 ```
+
+Standard output receives just the line `2`.
 
 HULK evaluates the arguments once each, from left to right, before entering the body. This order applies even when the body ignores an argument or uses a parameter more than once.
 
-1. The first call to `mark` writes `A` and yields 2.
-2. The second call reads the caller’s `x`, writes `B` and yields 3.
-3. The call to `first` binds `x` to 2 and `y` to 3. Its body writes `C` and yields 2.
-4. The outer call writes 2 and returns `()`. The entire program has type `Unit`.
+1. The first argument reports `2 = 2` and yields 2.
+2. The second reads the caller’s `x`, reports `x = 3` and yields 3.
+3. The call to `first` binds `x` to 2 and `y` to 3. Its body reports `x = 2` and yields 2.
+4. The outer call writes 2 and returns `()`. The program has type `Unit`.
 
 If an argument fails or does not terminate, HULK never evaluates the remaining arguments or the body. A failure in the body propagates to the call. Output already written by the arguments or the body remains observable.
 
 ### Arity
 
-The number of parameters is the *arity* of the function. A call must supply exactly one argument for each parameter, in order. With the declarations above, `first(mark("A", 2))` is a static error. The program writes nothing, including the letter `A`.
+The number of parameters is the *arity* of the function. A call must supply exactly one argument for each parameter, in order. For example, `first(debug(2))` is a static error. The program writes nothing to either channel.
 
 \newpage
 
@@ -123,11 +118,11 @@ Let Σ give the signature of each function in the program. The rule **CALL** loo
               Γ ⊢ f(a, b) ⇒ R
 ```
 
-In the call to `first`, both arguments must check against `Number`. Each call to `mark` takes a `String` and a `Number` and returns a `Number`. The caller’s `x` has type `Number`, so both calls check. The result of `first` also has type `Number`. At any arity there is one checking premise per argument.
+In the call to `first`, both arguments must check against `Number`. The literal `2` and the caller’s `x` have type `Number`. By [DEBUG](#rule-debug-type), both arguments retain that type. The result of `first` also has type `Number`. At any arity there is one checking premise per argument.
 
 ### Evaluating a call {#rule-call-eval}
 
-We can see which `x` the second call to `mark` reads by replacing the last expression `x` in the body of `first` with `y`. The last line of output changes from 2 to 3. The caller’s `x` is still in scope when HULK evaluates the second argument.
+The two occurrences of `debug(x)` have the same type. To explain why they yield different values we need to know where each occurrence of `x` is bound.
 
 Let ρ₀ contain all the function declarations. Suppose the declaration of `f` in ρ₀ has parameters `x` and `y` and body *e*. The rule **CALL.EVAL** evaluates both arguments in the caller’s environment ρ. It evaluates the body in ρ₀ extended with the two parameter bindings.
 
@@ -138,17 +133,17 @@ Let ρ₀ contain all the function declarations. Suppose the declaration of `f` 
 ρ ⊢ f(a, b) ⇓ w, α · β · γ
 ```
 
-For the original `first`, let ρ = ρ₀[`x` ↦ 3]. The first two lines give the argument values and traces. The third gives the value and trace of the body.
+For the call to `first`, let ρ = ρ₀[`x` ↦ 3]. The first two premises use that environment. Only the third uses the parameter bindings.
 
 ```text
-ρ ⊢ mark("A", 2) ⇓ 2, "A\n"
-ρ ⊢ mark("B", x) ⇓ 3, "B\n"
-ρ₀[x ↦ 2, y ↦ 3] ⊢ { print("C"); x } ⇓ 2, "C\n"
+ρ ⊢ debug(2) ⇓ 2, D("2 = 2\n")
+ρ ⊢ debug(x) ⇓ 3, D("x = 3\n")
+ρ₀[x ↦ 2, y ↦ 3] ⊢ debug(x) ⇓ 2, D("x = 2\n")
 ─────────────────────────────────────────────────────────
-ρ ⊢ first(mark("A", 2), mark("B", x)) ⇓ 2, "A\nB\nC\n"
+ρ ⊢ first(debug(2), debug(x)) ⇓ 2, D("2 = 2\nx = 3\nx = 2\n")
 ```
 
-The outer `print` supplies the final `"2\n"`. A name local to the caller cannot supply a missing binding in the body.
+The outer `print` appends the output trace `"2\n"`. A name local to the caller cannot supply a missing binding in the body.
 
 \newpage
 
@@ -334,7 +329,7 @@ The signature still checks. The first call writes 3. Its condition is true, so t
 
 An evaluation that continues indefinitely *diverges*. A result type specifies the type of a value **if the call returns normally**. It makes no promise that a call will return. In this example, `count(0)` returns 0 and `count(3)` diverges.
 
-We write `ρ ⊢ e ⇑ τ` when evaluation of *e* in environment ρ diverges with output trace τ. The trace can be finite or infinite. Consider the following program.
+We write `ρ ⊢ e ⇑ τ` when evaluation of *e* in environment ρ diverges with trace τ. The trace can be finite or infinite. Consider the following program.
 
 ```hulk
 function wait(): Number => wait();
@@ -352,7 +347,7 @@ Does the program write an infinite number of lines?
 2. The second call to `print` begins by evaluating its argument. Each call to `wait` makes another call without producing output.
 3. The second call to `print` never receives a value. The program never reaches the third call.
 
-The entry expression has type `Unit`. Its evaluation diverges with the finite trace `"A\n"`. In contrast, the modified `count(3)` produces the infinite trace `"3\n3\n3\n…"`. Here the ellipsis indicates repetition. It is not part of the output.
+The entry expression has type `Unit`. Its evaluation diverges with the finite trace `"A\n"`. Replacing `print(wait())` with `debug(wait())` gives the same trace. No value ever reaches `debug`. The modified `count(3)` produces the infinite trace `"3\n3\n3\n…"`. The ellipsis indicates repetition and is not part of the output.
 
 \newpage
 
@@ -360,7 +355,7 @@ The entry expression has type `Unit`. Its evaluation diverges with the finite tr
 
 Suppose the first two lines of a run are `3` and `3`. Can we conclude from these two lines alone that the program diverges?
 
-A *prefix* of an output trace consists of its first zero or more characters. The finite trace `"3\n3\n"` is a prefix of the infinite trace in the previous example. A program that prints exactly two lines and returns could have the same prefix.
+A *prefix* of a trace consists of its first zero or more characters with their channels. The finite trace `"3\n3\n"` is a prefix of the infinite trace in the previous example. A program that prints exactly two lines and returns could have the same prefix.
 
 Every finite stage of an execution has produced a finite prefix. Later output extends this prefix. For a divergent execution, its trace is determined by all the prefixes it produces. If the program eventually stops writing, the longest such prefix is the whole trace.
 
@@ -396,11 +391,14 @@ In `count(3)`, each recursive call reduced the argument by one. We can use the s
 function even(n: Number): Boolean =>
     if (n == 0) true else odd(n - 1);
 
+> Zero is even. Each step changes the parity.
 function odd(n: Number): Boolean =>
     if (n == 0) false else even(n - 1);
 
 print(even(4))
 ```
+
+The [documentation line](#rule-literate-prose) between the declarations is part of the source document. Removing it leaves the calls unchanged.
 
 In the declaration of `even`, the call to `odd` is a *forward reference*. The declaration of `odd` appears later in the program. Both names are visible in both bodies, so reversing the order of the declarations leaves the program unchanged.
 
@@ -555,16 +553,16 @@ If `down` simply calls `up`, the second equation becomes *D* = *U*. Only `String
 
 In `square`, two uses of a parameter shared one argument value. In the following program each function binds a new local variable with the same name as its parameter. Which value reaches the other function?
 
-Predict the result and the exact output trace. How many times does each body run?
+Predict the result and the exact diagnostic trace. How many times does each body run?
 
 ```hulk
 function ping(n: Number): Boolean {
-    print(n);
+    debug(n);
     let n = n + 1 in n < 3 & pong(n)
 }
 
 function pong(n: Number): Boolean {
-    print(n);
+    debug(n);
     let n = n + 1 in n == 3 | ping(n)
 }
 
@@ -581,24 +579,24 @@ In each body the parameter `n` has type `Number`. The initializer `n + 1` uses t
 
 For the entry expression `ping(0)`, the calls proceed as follows.
 
-| Call | Line written | Local `n` | Next step |
+| Call | Diagnostic | Local `n` | Next step |
 | --- | --- | --- | --- |
-| `ping(0)` | `0` | 1 | `1 < 3` holds. Call `pong(1)`. |
-| `pong(1)` | `1` | 2 | `2 == 3` is false. Call `ping(2)`. |
-| `ping(2)` | `2` | 3 | `3 < 3` is false. Skip `pong(3)`. |
+| `ping(0)` | `n = 0` | 1 | `1 < 3` holds. Call `pong(1)`. |
+| `pong(1)` | `n = 1` | 2 | `2 == 3` is false. Call `ping(2)`. |
+| `ping(2)` | `n = 2` | 3 | `3 < 3` is false. Skip `pong(3)`. |
 
 The last conjunction yields `false`. The preceding disjunction therefore yields `false`, and so does the first conjunction. The body of `ping` runs twice and the body of `pong` runs once.
 
 For the entry expression `pong(0)`, the same arguments reach different functions.
 
-| Call | Line written | Local `n` | Next step |
+| Call | Diagnostic | Local `n` | Next step |
 | --- | --- | --- | --- |
-| `pong(0)` | `0` | 1 | `1 == 3` is false. Call `ping(1)`. |
-| `ping(1)` | `1` | 2 | `2 < 3` holds. Call `pong(2)`. |
-| `pong(2)` | `2` | 3 | `3 == 3` holds. Skip `ping(3)`. |
+| `pong(0)` | `n = 0` | 1 | `1 == 3` is false. Call `ping(1)`. |
+| `ping(1)` | `n = 1` | 2 | `2 < 3` holds. Call `pong(2)`. |
+| `pong(2)` | `n = 2` | 3 | `3 == 3` holds. Skip `ping(3)`. |
 
 The last disjunction yields `true`. Both waiting calls return `true`. The body of `pong` runs twice and the body of `ping` runs once.
 
-Both entry expressions have type `Boolean`. The first yields `false` and the second yields `true`. Both have the same trace, `"0\n1\n2\n"`. As in [Section 1.1](#sec-hello-hulk), HULK never prints the result of the program automatically.
+Both entry expressions have type `Boolean`. The first yields `false` and the second yields `true`. Both leave standard output empty and have the same diagnostic trace, `"n = 0\nn = 1\nn = 2\n"`. As in [Section 1.1](#sec-hello-hulk), HULK never prints the result of the program automatically.
 
 Notice how the two exercises differ. To infer the result types of `up` and `down`, we needed both base cases, including the one the program skipped. To trace `ping` and `pong`, we followed only the calls the program made.

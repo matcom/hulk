@@ -2,7 +2,7 @@
 
 ## Observable effects {#sec-observable-effects .outline}
 
-Output, state, input, randomness, failure and explicit effect restrictions.
+Standard output and [diagnostic traces](#rule-debug-trace), state, input, randomness, failure and explicit effect restrictions.
 
 ## Higher-order effects {#sec-higher-order-effects .outline}
 

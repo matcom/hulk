@@ -68,7 +68,7 @@ We read `Γ ⊢ a ⇒ A` as “in context Γ, we infer type *A* for expression *
 
 First infer the type of the initializer independently of the body. Then infer the type of the body with the new binding. Here the body and the entire expression have type `Number`.
 
-The judgment `ρ ⊢ e ⇓ v, τ` means that *e* evaluates successfully to *v* in ρ with [output trace](#sec-text-and-observable-output) τ. We omit the trace only when it is empty. We can omit ρ for a literal.
+The judgment `ρ ⊢ e ⇓ v, τ` means that *e* evaluates successfully to *v* in ρ with [trace](#rule-debug-trace) τ. We omit the trace only when both channels are silent. We can omit ρ for a literal.
 
 ```text
 1.  6 ⇓ 6
@@ -240,7 +240,7 @@ Both yield 42. The first writes nothing. The second writes `Hello` followed by a
 ρ ⊢ { print("Hello"); 42 } ⇓ 42, "Hello\n"
 ```
 
-The rule **BLOCK.EVAL** describes the successful evaluation of a block with two expressions. We write `τ₁ · τ₂` for the characters of the first trace followed by those of the second.
+The rule **BLOCK.EVAL** describes the successful evaluation of a block with two expressions. We write `τ₁ · τ₂` for the first trace followed by the second, preserving the channel of each character.
 
 ```text
 ρ ⊢ a ⇓ v₁, τ₁        ρ ⊢ b ⇓ v₂, τ₂
@@ -269,6 +269,43 @@ let x = print("A") in { print(x); x }
 3. The trace of the `let` is the initializer's trace followed by the body's trace. The result is `()` and the complete trace is `"A\n()\n"`.
 
 The judgment ⇓ describes an evaluation that finishes with a value. If evaluation fails or continues indefinitely, any output already written remains observable.
+
+\newpage
+
+### Recording diagnostics {#rule-debug-trace}
+
+In what order does the following program write to the two channels?
+
+```hulk
+let x = debug(2 + 3) in {
+    print(x);
+    debug(x * x)
+}
+```
+
+1. The initializer writes `2 + 3 = 5` to standard error and yields 5.
+2. The call to `print` writes `5` to standard output and returns `()`.
+3. The last expression writes `x * x = 25` to standard error and yields 25. This is the result of the block and of the program.
+
+A *trace* records the characters written during evaluation, in order, together with the channel of each character. We write `"s"` for text sent to standard output and `D("s")` for text sent to standard error. The letter `D` belongs to our notation. It does not appear in the diagnostic.
+
+By **LET.EVAL** and **BLOCK.EVAL**, the complete trace is
+
+```text
+D("2 + 3 = 5\n") · "5\n" · D("x * x = 25\n")
+```
+
+Keeping only the characters sent to standard output gives the output trace `"5\n"`. Keeping only those sent to standard error gives the diagnostic trace `"2 + 3 = 5\nx * x = 25\n"`.
+
+Let *line(e, v)* denote the [diagnostic text](#rule-diagnostic-text) for expression *e* and value *v*, including the final line break. The rule **DEBUG.EVAL** appends this line after the trace of the argument.
+
+```text
+                  ρ ⊢ e ⇓ v, τ
+───────────────────────────────────────────
+ρ ⊢ debug(e) ⇓ v, τ · D(line(e, v))
+```
+
+For example, the premise for `debug(x * x)` in the block has value 25 and empty trace. The conclusion has the same value and trace `D("x * x = 25\n")`.
 
 \newpage
 
@@ -366,23 +403,24 @@ a | b    ≡   if (a) true else b
 
 These operators act on Boolean values. They do not operate on the individual bits of a number. The binary operators *short-circuit*. If the left operand determines the result, HULK skips the right operand, including any effects it would have produced.
 
-What is the output of the following program?
+Which operands does HULK evaluate in the following program?
 
 ```hulk
 {
-    print(false & { print("A"); true });
-    print(false | { print("B"); true })
+    debug(false) & debug(true);
+    debug(false) | debug(true)
 }
 ```
 
-1. The conjunction yields `false` without entering the first inner block.
-2. The disjunction needs its right operand. The second inner block writes `B` and yields `true`.
-3. The second outer call writes the value of the disjunction.
+1. The conjunction evaluates its left operand and yields `false`. It skips `debug(true)`.
+2. The disjunction evaluates both operands and yields `true`. This is the value of the block.
+
+The program writes nothing to standard output. Standard error receives three lines.
 
 ```text
-false
-B
-true
+false = false
+false = false
+true = true
 ```
 
 The Boolean premise matters. In `false & print("A")` the right operand has type `Unit`. The program is rejected before execution. Similarly, `false & 42` is invalid even though `if (false) 42 else false` is valid. [Section 2.5](#rule-if-infer) explains the type of the latter expression.
@@ -516,6 +554,42 @@ let x: Object = if (true) 42 else "42" in print(x)
 Here `Object` does not guarantee printability. The call is a static error, even in `let x: Object = 42 in print(x)`. Both `@` and `@@` impose the same static requirement on each operand.
 
 Omit the annotation to keep the union, or use `Printable` to require printability. Both `Number` and `String` are subtypes of `Printable`. [Chapter 9](#sec-structural-protocols) explains how a type satisfies such a requirement.
+
+\newpage
+
+### Which values can we inspect? {#rule-debug-type}
+
+When `print` writes `42`, can we tell whether the argument was a number or a string? Try replacing `print` with `debug`.
+
+```hulk
+let x = if (true) 42 else "42" in debug(x)
+```
+
+The result has type `Number ∪ String` and value 42. The diagnostic is `x = 42`. Changing the condition to `false` gives `x = "42"`. The quotes identify a string. Neither program writes to standard output.
+
+Write *diagnostic(T)* when *T* guarantees a diagnostic representation. The rule **DEBUG** preserves the type of the argument.
+
+```text
+Γ ⊢ e ⇒ T     diagnostic(T)
+───────────────────────────
+      Γ ⊢ debug(e) ⇒ T
+```
+
+A union qualifies exactly when every alternative qualifies. Both `Number` and `String` do, so we can inspect `x` without knowing which branch will run. Neither `Object` nor `Printable` alone guarantees a diagnostic representation.
+
+An expected type passes through `debug` to its argument. Check the same expression against `Printable` in two ways.
+
+```hulk
+let x = 42 in print(debug(x))
+```
+
+```hulk
+let x: Printable = 42 in print(debug(x))
+```
+
+In the first program `x` has type `Number`. It satisfies both requirements. The diagnostic is `x = 42` and the output is `42`, each followed by a line break. The program returns `()`.
+
+In the second program `x` has type `Printable`. We can still call `print(x)`, but HULK rejects `debug(x)` before execution. The expected type of an expression does not grant any additional operations on its value.
 
 \newpage
 
