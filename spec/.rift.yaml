@@ -1,4 +1,12 @@
 rules:
+  - name: The two formal display styles use the notation lexer
+    severity: error
+    extract:
+      list: ['data-lang="hulk-rule"', 'data-lang="hulk-formal"', '<span class="ow">⊢</span>', '<span class="nn">Γ</span>']
+    require:
+      in: build/hulk-spec.html
+      as: mention
+
   - name: HULK fences use the book lexer in the downloadable edition
     severity: error
     extract:

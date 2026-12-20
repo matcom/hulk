@@ -30,7 +30,7 @@ In this chapter you will learn to trace the calls in a program and to determine 
 
 The first `Number` in the declaration of `square` specifies the type of `x`. The second specifies the *result type*. The ordered parameter types and the result type form the *signature* of a function.
 
-```text
+```hulk-formal
 square : (Number) → Number
 ```
 
@@ -112,10 +112,10 @@ The number of parameters is the *arity* of the function. A call must supply exac
 
 Let Σ give the signature of each function in the program. The rule **CALL** looks up the signature of `f` and checks each argument against the corresponding parameter type. Here is the rule for two arguments.
 
-```text
+```hulk-rule
 Σ(f) = (A, B) → R     Γ ⊢ a ⇐ A     Γ ⊢ b ⇐ B
 ────────────────────────────────────────────────
-              Γ ⊢ f(a, b) ⇒ R
+Γ ⊢ f(a, b) ⇒ R
 ```
 
 In the call to `first`, both arguments must check against `Number`. The literal `2` and the caller’s `x` have type `Number`. By [DEBUG](#rule-debug-type), both arguments retain that type. The result of `first` also has type `Number`. At any arity there is one checking premise per argument.
@@ -126,7 +126,7 @@ The two occurrences of `debug(x)` have the same type. To explain why they yield 
 
 Let ρ₀ contain all the function declarations. Suppose the declaration of `f` in ρ₀ has parameters `x` and `y` and body *e*. The rule **CALL.EVAL** evaluates both arguments in the caller’s environment ρ. It evaluates the body in ρ₀ extended with the two parameter bindings.
 
-```text
+```hulk-rule
 ρ ⊢ a ⇓ u, α         ρ ⊢ b ⇓ v, β
 ρ₀[x ↦ u, y ↦ v] ⊢ e ⇓ w, γ
 ─────────────────────────────────
@@ -135,7 +135,7 @@ Let ρ₀ contain all the function declarations. Suppose the declaration of `f` 
 
 For the call to `first`, let ρ = ρ₀[`x` ↦ 3]. The first two premises use that environment. Only the third uses the parameter bindings.
 
-```text
+```hulk-rule
 ρ ⊢ debug(2) ⇓ 2, D("2 = 2\n")
 ρ ⊢ debug(x) ⇓ 3, D("x = 3\n")
 ρ₀[x ↦ 2, y ↦ 3] ⊢ debug(x) ⇓ 2, D("x = 2\n")
@@ -181,7 +181,7 @@ print(label(2))
 
 The two branches have types `String` and `Number`. By [IF.INFER](#rule-if-infer), the inferred signature is
 
-```text
+```hulk-formal
 label : (Number) → String ∪ Number
 ```
 
@@ -361,10 +361,10 @@ Every finite stage of an execution has produced a finite prefix. Later output ex
 
 Let *a* and *b* be well-typed expressions in a block. What can we conclude if *a* returns but *b* diverges?
 
-```text
+```hulk-rule
 ρ ⊢ a ⇓ u, α         ρ ⊢ b ⇑ β
 ──────────────────────────────
-    ρ ⊢ { a; b } ⇑ α · β
+ρ ⊢ { a; b } ⇑ α · β
 ```
 
 The result of *a* is discarded. Its finite trace α precedes the trace β of *b*. If *a* itself diverges, `{ a; b }` has the trace of *a* alone. The same order applies to arguments of a function call and then to its body.
@@ -404,7 +404,7 @@ In the declaration of `even`, the call to `odd` is a *forward reference*. The de
 
 Here are the calls made while evaluating `even(4)`.
 
-```text
+```hulk-formal
 1.  even(4)  calls  odd(3)
 2.  odd(3)   calls  even(2)
 3.  even(2)  calls  odd(1)
@@ -455,7 +455,7 @@ Derive the equation for `odd` before reading the second row.
 
 Both equations hold if we take *E* and *O* to be `Boolean`. They also hold if we take both to be `Boolean ∪ String`. Try substituting the second choice in the first equation.
 
-```text
+```hulk-formal
 Boolean ∪ (Boolean ∪ String) = Boolean ∪ String
 ```
 
@@ -538,7 +538,7 @@ Derive the two result equations and prove that your solution is least. Predict t
 
 Let *U* and *D* be the result types of `up` and `down`. By **DEBUG**, `debug("done")` retains the type `String`.
 
-```text
+```hulk-formal
 U = String ∪ D
 D = Number ∪ U
 ```

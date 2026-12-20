@@ -17,13 +17,38 @@ h2::before {
   margin: 0;
 }
 h1.part, h1.unnumbered { line-height: 1.15; }
-h1.part { break-before: auto; margin-bottom: 7mm; font-size: 19pt; }
-h1.part::before { font-size: 11pt; margin-bottom: 1mm; }
+h1.part {
+  break-before: auto;
+  margin: 0 0 7mm;
+  padding: 11mm 0 6mm;
+  border-bottom: 0.6mm solid var(--accent);
+  font-size: 29pt;
+}
+h1.part::before { font-size: 12pt; letter-spacing: 0.15em; margin-bottom: 4mm; }
+.unit:has(> h1.part) + .unit > p,
+.unit:has(> #preface) + .unit > p {
+  color: var(--accent-dark);
+  font-size: 1.15em;
+  line-height: 1.36;
+}
+.unit:has(a.part-chapter) { margin-bottom: 0; }
+p:has(> a.part-chapter) {
+  font: 500 10.5pt/1.35 var(--heading-font), sans-serif;
+  border-top: 1px solid #c9dad4;
+  padding: 2.4mm 0;
+  margin: 0;
+}
+.unit:not(:has(a.part-chapter)) + .unit:has(a.part-chapter) { margin-top: 7mm; }
 h1:not(.part):not(.unnumbered)::before {
   content: "Chapter " counter(chapter);
   font: 600 13pt var(--heading-font);
 }
-#contents { margin-bottom: 4mm; }
+#contents { margin-bottom: 3mm; }
+.unit:has(a.spec-contents-link, a.spec-front-link, a.spec-part-link) { margin-bottom: 2.7mm; }
+p:has(a.spec-front-link, a.spec-part-link) {
+  margin: 1.6mm 0 0;
+  font: 650 11pt/1.25 var(--heading-font), sans-serif;
+}
 p:has(> strong:only-child) { margin: 1.5mm 0 0; color: var(--accent-dark); }
 
 p { text-indent: 0; text-align: left; hyphens: none; }
@@ -34,7 +59,8 @@ p:has(> a.spec-contents-link) {
   margin: 0 0 0 6mm;
 }
 @media print {
-  p > a.spec-contents-link::after {
+  p > a.spec-contents-link::after, p > a.spec-part-link::after,
+  p > a.spec-front-link::after, p > a.part-chapter::after {
     content: target-counter(attr(href url), page);
     float: right;
     color: var(--muted);
@@ -65,3 +91,59 @@ pre.hl { margin: 0; }
 .codeblock[data-lang="hulk"] .hl .s, .codeblock[data-lang="hulk"] .hl .m { color: #963f16; }
 .codeblock[data-lang="hulk"] .hl .cs, .codeblock[data-lang="hulk"] .hl .c1 { color: #226454; }
 .codeblock[data-lang="hulk"] .hl .o { color: #43445a; }
+
+/* Rules read vertically. Equations and traces keep their column alignment. */
+.unit:has(.codeblock[data-lang^="hulk-"]) { break-inside: avoid; }
+.codeblock[data-lang^="hulk-"] .hl {
+  color: #182b36;
+  background: #f0f6f5;
+  border: 0;
+  border-radius: 0;
+  border-left: 0.85mm solid #397668;
+  padding: 2.6mm 4mm;
+}
+.codeblock[data-lang^="hulk-"] .hl pre {
+  font: 9.5pt/1.42 var(--mono-font), monospace;
+  font-variant-ligatures: none;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.codeblock[data-lang="hulk-rule"] .hl {
+  border-left: 0;
+  border-block: 0.25mm solid #c9dad4;
+}
+.codeblock[data-lang="hulk-rule"] .hl pre { text-align: center; }
+.codeblock[data-lang^="hulk-"] .hl .gh { color: #53877e; font-weight: normal; }
+.codeblock[data-lang^="hulk-"] .hl .ow { color: #006451; font-weight: bold; }
+.codeblock[data-lang^="hulk-"] .hl .nn { color: #6f337f; font-weight: bold; }
+.codeblock[data-lang^="hulk-"] .hl .nv { color: #884113; }
+.codeblock[data-lang^="hulk-"] .hl .kt { color: #144f91; font-weight: 600; }
+.codeblock[data-lang^="hulk-"] .hl .k, .codeblock[data-lang^="hulk-"] .hl .nb { color: #66408a; }
+.codeblock[data-lang^="hulk-"] .hl .s, .codeblock[data-lang^="hulk-"] .hl .m { color: #933f19; }
+.codeblock[data-lang^="hulk-"] .hl .o { color: #334858; }
+@media screen {
+  .codeblock[data-lang^="hulk-"] .hl { overflow-x: auto; }
+  .codeblock[data-lang^="hulk-"] .hl pre { white-space: pre-wrap; }
+  .codeblock[data-lang^="hulk-"] .hl .s { white-space: pre; }
+  .codeblock[data-lang="hulk-rule"] .hl .gh {
+    display: inline-block;
+    max-width: 100%;
+    white-space: pre;
+    overflow: hidden;
+    vertical-align: middle;
+  }
+}
+@media screen and (max-width: 560px) {
+  body.document .unit:has(> table) { overflow-x: auto; }
+  body.document th, body.document td { padding-inline: 5px; }
+  .codeblock[data-lang^="hulk-"] .hl {
+    padding-inline: 8px;
+    margin-inline: -10px;
+  }
+  .codeblock[data-lang^="hulk-"] .hl pre {
+    font-size: clamp(11.5px, 3vw, 13px);
+    line-height: 1.65;
+    text-wrap: balance;
+  }
+}

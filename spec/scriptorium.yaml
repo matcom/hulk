@@ -3,12 +3,13 @@ lang: en
 css: outline.css
 vars:
   title: The HULK Language Specification
-  subtitle: Working draft · Chapter outline
+  subtitle: Working draft
   accent: "#226454"
   accent-dark: "#17483d"
 files:
   - title.md
   - contents.md
+  - preface.md
   - chapters/01-a-program-is-an-expression.md
   - chapters/02-names-scope-and-choice.md
   - chapters/03-functions-and-recursion.md

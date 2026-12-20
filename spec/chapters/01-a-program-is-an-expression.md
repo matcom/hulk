@@ -1,5 +1,25 @@
 # The Fundamentals {.part #part-i}
 
+Two students take an exam. One scores 80 and the other 90. A program computes their average, 85. You run the program and the screen stays blank. Has the calculation failed?
+
+In this part we will learn to answer that question by following the evaluation of an expression. We will distinguish the value an expression produces from the text it writes. We will also see why HULK can reject a program before it writes a single character, even when the error occurs in a branch that would never run.
+
+The first examples fit on one line. As we introduce names, blocks and functions, we will keep asking the same questions. Which expression runs next? What does each name denote at that point? Which conclusions can we draw from the types alone?
+
+The last two chapters of this part take up calculations that change a running total and the choice of a representation for the numbers involved. By then the difference between computing an average and displaying it will have a second consequence. Rounding a number for a report and rounding it before the next calculation can give different answers.
+
+[01 · A program is an expression](#chap-a-program-is-an-expression){.part-chapter}
+
+[02 · Names, scope and choice](#chap-names-scope-and-choice){.part-chapter}
+
+[03 · Functions and recursion](#chap-functions-and-recursion){.part-chapter}
+
+[04 · State and repetition](#chap-state-and-repetition){.part-chapter}
+
+[05 · Numbers, text and equality](#chap-numbers-text-and-equality){.part-chapter}
+
+\newpage
+
 # A program is an expression {#chap-a-program-is-an-expression}
 
 ## Hello, HULK {#sec-hello-hulk}
@@ -128,10 +148,10 @@ HULK is *statically typed*. Expressions are checked before the program runs. Det
 
 Consider the expression `40 + 2`. Both operands have type `Number`, and adding two numbers produces a number. We will write this rule as follows.
 
-```text
+```hulk-rule
 a : Number      b : Number
 ──────────────────────────
-      a + b : Number
+a + b : Number
 ```
 
 Read `a : Number` as “the expression *a* has type `Number`.” The statements above the line are the premises of the rule. When both hold, we can conclude the statement below the line.

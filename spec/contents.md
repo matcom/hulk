@@ -1,6 +1,8 @@
 # Contents {.unnumbered #contents}
 
-**I · The Fundamentals**
+[Preface](#preface){.spec-front-link}
+
+[I · The Fundamentals](#part-i){.spec-part-link}
 
 [01 · A program is an expression](#chap-a-program-is-an-expression){.spec-contents-link}
 
@@ -12,7 +14,7 @@
 
 [05 · Numbers, text and equality](#chap-numbers-text-and-equality){.spec-contents-link}
 
-**II · Abstraction and Composition**
+[II · Abstraction and Composition](#part-ii){.spec-part-link}
 
 [06 · Data by construction](#chap-data-by-construction){.spec-contents-link}
 
@@ -24,7 +26,7 @@
 
 [10 · Collections and iteration](#chap-collections-and-iteration){.spec-contents-link}
 
-**III · Large and Safe Programs**
+[III · Large and Safe Programs](#part-iii){.spec-part-link}
 
 [11 · Modules and public interfaces](#chap-modules-and-public-interfaces){.spec-contents-link}
 
@@ -32,7 +34,7 @@
 
 [13 · Memory, ownership and lifetime](#chap-memory-ownership-and-lifetime){.spec-contents-link}
 
-**IV · Correctness by Construction**
+[IV · Correctness by Construction](#part-iv){.spec-part-link}
 
 [14 · Contracts as obligations](#chap-contracts-as-obligations){.spec-contents-link}
 
@@ -42,7 +44,7 @@
 
 [17 · Programs as proofs](#chap-programs-as-proofs){.spec-contents-link}
 
-**V · Advanced Language Features**
+[V · Advanced Language Features](#part-v){.spec-part-link}
 
 [18 · Metaprogramming and aspects](#chap-metaprogramming-and-aspects){.spec-contents-link}
 

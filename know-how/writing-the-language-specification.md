@@ -103,12 +103,17 @@ whose meaning depends on that choice.
 ## Prepare both editions
 
 Use the ordered Markdown sources in `spec/scriptorium.yaml` for both editions.
-Each chapter has one file. Its first heading carries the chapter anchor.
-A part heading precedes the first chapter of that part. Preserve existing
+Each chapter has one file. Its chapter heading carries the chapter anchor.
+Open each part on a separate page before its first chapter. Continue the
+course example from the preface and link to the chapters in reading order.
+Keep the preface clear about which chapters are complete. Preserve existing
 anchors, replace the relevant scope lines and remove `.outline` from completed
 headings. Keep the contents links in reading order.
 
-Use fenced `hulk` for source and `text` for output or a plain-text derivation.
+Use fenced `hulk` for source and `text` for literal output. Use `hulk-rule`
+for inference rules with a horizontal bar. Put premises above the bar and
+the conclusion below it. The style centers each line. Use `hulk-formal`
+for signatures, equations, traces and aligned steps without a rule bar.
 Use `debug(e)` when observing an intermediate value. Keep `print` when
 standard output is part of the task. Identify the channel of each trace
 and check that adding a diagnostic preserves the expression’s type and value.

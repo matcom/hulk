@@ -60,17 +60,17 @@ A *typing context* Γ associates names with types. An *environment* ρ associate
 
 We read `Γ ⊢ a ⇒ A` as “in context Γ, we infer type *A* for expression *a*.” The rule **LET** gives the type of the entire expression.
 
-```text
+```hulk-rule
 Γ ⊢ a ⇒ A       Γ[x ↦ A] ⊢ b ⇒ B
 ────────────────────────────────
-      Γ ⊢ let x = a in b ⇒ B
+Γ ⊢ let x = a in b ⇒ B
 ```
 
 First infer the type of the initializer independently of the body. Then infer the type of the body with the new binding. Here the body and the entire expression have type `Number`.
 
 The judgment `ρ ⊢ e ⇓ v, τ` means that *e* evaluates successfully to *v* in ρ with [trace](#rule-debug-trace) τ. We omit the trace only when both channels are silent. We can omit ρ for a literal.
 
-```text
+```hulk-formal
 1.  6 ⇓ 6
 2.  ρ[x ↦ 6] ⊢ x * 7 ⇓ 42
 3.  ρ ⊢ let x = 6 in x * 7 ⇓ 42
@@ -98,7 +98,7 @@ Does the second initializer refer to the first `x`? Can we even use the same nam
 
 A single `let` can introduce several bindings separated by commas. HULK evaluates the initializers once each, from left to right. Each binding is visible in later initializers and in the body until another binding hides it. The rule **LET.SEQ** defines the meaning of the comma by nesting one `let` expression inside another.
 
-```text
+```hulk-formal
 let x = a, y = b in c  ≡  let x = a in (let y = b in c)
 ```
 
@@ -235,27 +235,27 @@ Do the following two expressions have the same value? Do they have the same outp
 
 Both yield 42. The first writes nothing. The second writes `Hello` followed by a line break. Let ε denote the empty trace. We can now record both results explicitly.
 
-```text
+```hulk-formal
 ρ ⊢ 42 ⇓ 42, ε
 ρ ⊢ { print("Hello"); 42 } ⇓ 42, "Hello\n"
 ```
 
 The rule **BLOCK.EVAL** describes the successful evaluation of a block with two expressions. We write `τ₁ · τ₂` for the first trace followed by the second, preserving the channel of each character.
 
-```text
+```hulk-rule
 ρ ⊢ a ⇓ v₁, τ₁        ρ ⊢ b ⇓ v₂, τ₂
 ────────────────────────────────────
-      ρ ⊢ { a; b } ⇓ v₂, τ₁ · τ₂
+ρ ⊢ { a; b } ⇓ v₂, τ₁ · τ₂
 ```
 
 Evaluate *a* first, then *b*. Keep the value of *b* and both traces, in order. For a longer block, append the trace of each successive expression. The empty block yields `()` with trace ε.
 
 The rule **LET.EVAL** combines traces in the same order. Only the body sees the new binding.
 
-```text
+```hulk-rule
 ρ ⊢ a ⇓ u, τ₁        ρ[x ↦ u] ⊢ b ⇓ v, τ₂
 ─────────────────────────────────────────
-      ρ ⊢ let x = a in b ⇓ v, τ₁ · τ₂
+ρ ⊢ let x = a in b ⇓ v, τ₁ · τ₂
 ```
 
 What happens when the initializer of a binding produces output?
@@ -291,7 +291,7 @@ A *trace* records the characters written during evaluation, in order, together w
 
 By **LET.EVAL** and **BLOCK.EVAL**, the complete trace is
 
-```text
+```hulk-formal
 D("2 + 3 = 5\n") · "5\n" · D("x * x = 25\n")
 ```
 
@@ -299,8 +299,8 @@ Keeping only the characters sent to standard output gives the output trace `"5\n
 
 Let *line(e, v)* denote the [diagnostic text](#rule-diagnostic-text) for expression *e* and value *v*, including the final line break. The rule **DEBUG.EVAL** appends this line after the trace of the argument.
 
-```text
-                  ρ ⊢ e ⇓ v, τ
+```hulk-rule
+ρ ⊢ e ⇓ v, τ
 ───────────────────────────────────────────
 ρ ⊢ debug(e) ⇓ v, τ · D(line(e, v))
 ```
@@ -395,7 +395,7 @@ The operator `&` denotes *conjunction*. Both comparisons yield `true`, so the pr
 
 For expressions *a* and *b* of type `Boolean`, the following equivalences specify the result, the order of evaluation and the effects.
 
-```text
+```hulk-formal
 !a       ≡   if (a) false else true
 a & b    ≡   if (a) b else false
 a | b    ≡   if (a) true else b
@@ -464,10 +464,10 @@ For example, `Object` is a common *supertype* of `Number` and `String`. Both `Nu
 
 The rule **SUB** connects inference to checking. It is called *subsumption*.
 
-```text
+```hulk-rule
 Γ ⊢ e ⇒ S       S <: T
 ──────────────────────
-      Γ ⊢ e ⇐ T
+Γ ⊢ e ⇐ T
 ```
 
 We infer `Number` for `42`. Since `Number <: Number`, the literal checks against `Number`. Since `Number <: Object`, the same literal also checks against `Object`. In either case its value is the number 42.
@@ -482,10 +482,10 @@ The *union* of two types *A* and *B* contains the values of either type. We writ
 
 When no expected type is supplied, the rule **IF.INFER** gives the conditional the union of the inferred branch types.
 
-```text
+```hulk-rule
 Γ ⊢ c ⇐ Boolean     Γ ⊢ a ⇒ A     Γ ⊢ b ⇒ B
 ───────────────────────────────────────────
-        Γ ⊢ if (c) a else b ⇒ A ∪ B
+Γ ⊢ if (c) a else b ⇒ A ∪ B
 ```
 
 1. The condition `true` checks against `Boolean`.
@@ -498,7 +498,7 @@ When can we use a value of `A ∪ B` where a value of *T* is expected? Precisely
 
 The order and grouping of alternatives do not matter. Repeating an alternative adds no values. We can also omit a type when another alternative already includes all its values.
 
-```text
+```hulk-formal
 A ∪ B       = B ∪ A
 (A ∪ B) ∪ C = A ∪ (B ∪ C)
 A ∪ A       = A
@@ -515,10 +515,10 @@ Forming a union grants no new permissions. For example, if one alternative canno
 
 In `1 + (if (true) 42 else "42")`, the addition supplies the expected type `Number`. The rule **IF.CHECK** passes this requirement to both branches.
 
-```text
+```hulk-rule
 Γ ⊢ c ⇐ Boolean     Γ ⊢ a ⇐ T     Γ ⊢ b ⇐ T
 ───────────────────────────────────────────
-          Γ ⊢ if (c) a else b ⇐ T
+Γ ⊢ if (c) a else b ⇐ T
 ```
 
 The first branch checks against `Number`. The second infers `String` and `String` is not a subtype of `Number`. The last premise fails. Changing the second branch to `43` makes the program valid and the sum is 43.
@@ -569,10 +569,10 @@ The result has type `Number ∪ String` and value 42. The diagnostic is `x = 42`
 
 Write *diagnostic(T)* when *T* guarantees a diagnostic representation. The rule **DEBUG** preserves the type of the argument.
 
-```text
+```hulk-rule
 Γ ⊢ e ⇒ T     diagnostic(T)
 ───────────────────────────
-      Γ ⊢ debug(e) ⇒ T
+Γ ⊢ debug(e) ⇒ T
 ```
 
 A union qualifies exactly when every alternative qualifies. Both `Number` and `String` do, so we can inspect `x` without knowing which branch will run. Neither `Object` nor `Printable` alone guarantees a diagnostic representation.
@@ -616,7 +616,7 @@ We can answer the first question without evaluating the condition. Let Γ be the
 
 **2.** The two branches have types `Number` and `String`. By **IF.INFER**, the initializer has type *U*.
 
-```text
+```hulk-rule
 Γ ⊢ 2 < 3 ⇐ Boolean
 Γ ⊢ 7 ⇒ Number    Γ ⊢ "seven" ⇒ String
 ─────────────────────────────────────
@@ -633,7 +633,7 @@ Now evaluate the same program in the initial environment ρ.
 
 **2.** In `ρ[x ↦ 7]`, the call writes `7` and a line break. Reading `x` again produces no output. Apply **BLOCK.EVAL**.
 
-```text
+```hulk-rule
 ρ[x ↦ 7] ⊢ print(x) ⇓ (), "7\n"
 ρ[x ↦ 7] ⊢ x ⇓ 7, ε
 ────────────────────────────────────────

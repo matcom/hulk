@@ -40,7 +40,7 @@ spec: export PYTHONPATH := $(CURDIR)/spec/highlighting:$(CURDIR)/spec/build:$(PY
 spec: export PYTHONDONTWRITEBYTECODE := 1
 spec:
 	mkdir -p spec/build/hulk_book-0.dist-info
-	printf '%s\n' '[pygments.lexers]' 'hulk = hulk_book_lexer:HulkLexer' > spec/build/hulk_book-0.dist-info/entry_points.txt
+	printf '%s\n' '[pygments.lexers]' 'hulk = hulk_book_lexer:HulkLexer' 'formal = hulk_book_lexer:HulkFormalLexer' > spec/build/hulk_book-0.dist-info/entry_points.txt
 	scriptorium render spec/scriptorium.yaml
 	scriptorium render spec/scriptorium.yaml --html -o spec/build/hulk-spec.html
 	python3 spec/standalone.py
