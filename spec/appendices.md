@@ -26,6 +26,12 @@
 
 **Declarations and calls.** The [arrow form](#function-bodies) ends with a semicolon. In the block form the closing brace ends the declaration. [Annotations](#sec-optional-annotations) may be omitted when the signature can be inferred. A call such as `f(a, b)` evaluates the arguments once, from left to right, before entering the body.
 
+### Diagnostic text {#app-diagnostic-text}
+
+In [`debug(e)`](#rule-diagnostic-text), render *e* as HULK source before macro expansion. Preserve token spellings, including names, literals and grouping parentheses. Omit leading and trailing whitespace and comments. Replace each intervening run of whitespace and comments by one space. Keep adjacent tokens together. Thus `debug(2*3)` reports `2*3 = 6`.
+
+Append a space, `=` and a space. For numbers, Boolean values and `()`, use the representation of `print`. Enclose strings in double quotes. Escape a double quote as `\"`, a backslash as `\\`, a line break as `\n` and a tab as `\t`. End the diagnostic with a line break.
+
 ### Operator precedence {#app-precedence}
 
 Higher rows bind more tightly. Operators in a row have the same precedence. The grouping column applies when operators share a precedence level.

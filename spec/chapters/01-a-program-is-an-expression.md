@@ -58,7 +58,7 @@ Spaces, tabs, line breaks and comments can separate the individual symbols of a 
 
 A name, also called an *identifier*, begins with a letter. The remaining characters may be letters, digits or underscores. HULK accepts Unicode letters, so `point_2`, `café`, `π` and `α2` are valid identifiers. Neither `_point` nor `2point` is valid. Identifiers are case-sensitive. Thus, `Print` and `print` are different names.
 
-[Appendix B](#app-surface-forms) will specify character classes and Unicode normalization.
+This draft leaves the exact Unicode character classes and the treatment of equivalent spellings open.
 
 Inside a string literal, spaces and slashes are part of the string.
 
@@ -317,10 +317,15 @@ Both programs write `one` and `two` on separate lines to standard output. Both r
 
 In the first program `debug` sees a string. In the second it sees the result of `print`. The sequence `\n` in a diagnostic string consists of a backslash and the letter `n`. It keeps the string on one line.
 
-On the left of the equals sign, render the argument as HULK source before expanding any macros. Keep the original token spellings, including names, literals and grouping parentheses. Omit leading and trailing whitespace and comments. Replace each intervening run of whitespace and comments by one space. Leave adjacent tokens together. Thus `debug(2*3)` reports `2*3 = 6`.
+Now compare `debug(3.50)` with `debug(3.5)`.
 
-On the right, numbers, Boolean values and `()` use the same representation as `print`. Enclose strings in double quotes. Escape a double quote as `\"`, a backslash as `\\`, a line break as `\n` and a tab as `\t`.
+```text
+3.50 = 3.5
+3.5 = 3.5
+```
+
+The left side preserves the spelling of the expression. The right side shows its value. Numbers, Boolean values and `()` look just as they do with `print`. Strings appear in quotes. [Appendix B](#app-diagnostic-text) gives the exact rules for spacing and escapes.
 
 The static type of the argument must guarantee a diagnostic representation. All four types introduced so far do. This requirement is separate from printability. [Section 2.5](#rule-printable) explains what happens when an expression can have values of several types.
 
-The characters written to standard error form the *diagnostic trace*. We can observe this trace separately from the output trace. For example, adding `debug` around the argument of a greeting leaves the greeting on standard output and sends the explanation of its value to standard error.
+The characters written to standard error form the *diagnostic trace*. [Section 2.3](#rule-debug-trace) shows how to record the order of writes to both channels.

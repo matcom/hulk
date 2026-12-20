@@ -353,9 +353,9 @@ The entry expression has type `Unit`. Its evaluation diverges with the finite tr
 
 ### What can we observe before a call returns? {#rule-trace-prefix}
 
-Suppose the first two lines of a run are `3` and `3`. Can we conclude from these two lines alone that the program diverges?
+Compare the modified `count(3)` with `{ print(3); print(3) }`. After two lines both have written `"3\n3\n"`. The block returns. The call continues writing.
 
-A *prefix* of a trace consists of its first zero or more characters with their channels. The finite trace `"3\n3\n"` is a prefix of the infinite trace in the previous example. A program that prints exactly two lines and returns could have the same prefix.
+A *prefix* of a trace consists of its first zero or more characters with their channels. The two runs share a prefix. Observing that prefix alone cannot establish divergence.
 
 Every finite stage of an execution has produced a finite prefix. Later output extends this prefix. For a divergent execution, its trace is determined by all the prefixes it produces. If the program eventually stops writing, the longest such prefix is the whole trace.
 
@@ -469,7 +469,9 @@ If we include `String` in the result of `odd`, it appears in the result of `even
 
 For each omitted result, write an equation by inferring the type of the body. Use the declared result type at calls to an annotated function and an unknown for each omitted result. All calls to the same function share that unknown.
 
-Each alternative in an inferred result must come from an annotation or an expression whose type is determined. In equations like these, follow each alternative back through the calls. Both occurrences of `Boolean` lead to a literal. Following `String` takes us around the cycle without ever reaching a source.
+Consider equations whose right sides are unions of known types and unknown results, including a single term. For each unknown, follow the other results on its right side. Collect the known types reached, counting each once. They come from annotations or expressions of determined type. If none are reachable, the result needs an annotation.
+
+Here both results reach `Boolean` through the literal branches. No branch introduces `String`. This argument applies to the union equations in this section.
 
 HULK requires a *least solution*. Each function’s result type must be a subtype of its result type in every other solution. If these rules leave a result undetermined, it needs an annotation. Inconsistent requirements are a static error.
 
@@ -522,19 +524,19 @@ A type annotation can answer the question of what type a call has. It cannot mak
 ### Exercise on result types {#exercise-recursive-types}
 
 ```hulk
-function up(n: Number) => if (n == 0) "done" else down(n - 1);
+function up(n: Number) => if (n == 0) debug("done") else down(n - 1);
 function down(n: Number) => if (n == 0) 0 else up(n - 1);
 
 print(up(2))
 ```
 
-Derive the two result equations. Prove that your solution is least. Does the program print a number or a string? Predict how the types and output change if the body of `down` becomes just `up(n - 1)`. Then check your [solution](#solution-recursive-types).
+Derive the two result equations and prove that your solution is least. Predict the trace on both channels. What changes if the body of `down` becomes just `up(n - 1)`? Check your [solution](#solution-recursive-types).
 
 \newpage
 
 ### Solution for the result types {#solution-recursive-types}
 
-Let *U* and *D* be the result types of `up` and `down`. The two base cases now contribute different types.
+Let *U* and *D* be the result types of `up` and `down`. By **DEBUG**, `debug("done")` retains the type `String`.
 
 ```text
 U = String ∪ D
@@ -545,7 +547,7 @@ D = Number ∪ U
 2. The first equation includes all of *D* in *U*, so *U* also includes `Number`. The second includes all of *U* in *D*, so *D* also includes `String`.
 3. Substituting `String ∪ Number` for both unknowns satisfies both equations. Step 2 shows that every solution includes both alternatives in each result. This solution is least.
 
-Both alternatives are printable. The calls `up(2)`, `down(1)` and `up(0)` return the string `"done"`. The program writes `done` followed by a line break and returns `()`.
+Both alternatives are printable. Only `up(0)` reports `"done" = "done"` on standard error. Its value returns through `down(1)` and `up(2)`. The outer `print` writes `done` on standard output and returns `()`. Both lines end in a line break.
 
 If `down` simply calls `up`, the second equation becomes *D* = *U*. Only `String` is required, and choosing it for both results satisfies both equations. The trace is unchanged. The original run never used the base case of `down`, but HULK used it to infer both result types.
 

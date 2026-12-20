@@ -435,23 +435,23 @@ Comparisons bind more tightly than `&`, which binds more tightly than `|`. Both 
 
 ## Types across branches {#sec-types-across-branches}
 
-What is the type of a conditional with a number in one branch and a string in the other?
+Only one branch runs. What can we say about the result before we choose a branch?
 
 ```hulk
 if (true) 42 else "42"
 ```
 
-The program is valid and yields the number 42. Now use the same conditional as an operand of addition.
+The program yields the number 42. Now use that conditional in an addition.
 
 ```hulk
 1 + (if (true) 42 else "42")
 ```
 
-The right operand must be a number. The second branch would never run, but `"42"` is a string. HULK rejects the addition. How can we describe both decisions?
+HULK checks both branches even when the condition is a literal. The right operand must be a number, so the string `"42"` makes the addition invalid.
 
 ### Inference and checking {#rule-subsumption}
 
-In the first program we ask which type the conditional has. In the second we ask whether it can be used where a number is required. HULK uses *bidirectional typing* to answer these two questions.
+HULK uses *bidirectional typing*. In the first program we infer a type for the conditional. In the second we check it against the type required by addition.
 
 | Judgment | Reading |
 | --- | --- |
@@ -577,7 +577,13 @@ Write *diagnostic(T)* when *T* guarantees a diagnostic representation. The rule 
 
 A union qualifies exactly when every alternative qualifies. Both `Number` and `String` do, so we can inspect `x` without knowing which branch will run. Neither `Object` nor `Printable` alone guarantees a diagnostic representation.
 
-An expected type passes through `debug` to its argument. Check the same expression against `Printable` in two ways.
+An expected type passes through `debug` to its argument. Compare the following bindings.
+
+| Binding | Type of `x` | `print(x)` | `debug(x)` |
+| --- | --- | --- | --- |
+| `let x = 42` | `Number` | Valid | Valid |
+| `let x: Printable = 42` | `Printable` | Valid | Invalid |
+| `let x: Object = 42` | `Object` | Invalid | Invalid |
 
 ```hulk
 let x = 42 in print(debug(x))
@@ -587,9 +593,9 @@ let x = 42 in print(debug(x))
 let x: Printable = 42 in print(debug(x))
 ```
 
-In the first program `x` has type `Number`. It satisfies both requirements. The diagnostic is `x = 42` and the output is `42`, each followed by a line break. The program returns `()`.
+In the first program `x` has type `Number`. The diagnostic is `x = 42` and the output is `42`, each followed by a line break. The program returns `()`.
 
-In the second program `x` has type `Printable`. We can still call `print(x)`, but HULK rejects `debug(x)` before execution. The expected type of an expression does not grant any additional operations on its value.
+In the second program `x` has type `Printable`. HULK rejects `debug(x)` before execution. The expected type of an expression does not grant additional operations on its value.
 
 \newpage
 
