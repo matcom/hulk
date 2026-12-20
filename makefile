@@ -36,6 +36,7 @@ dev:
 
 .PHONY: spec
 spec:
+	mkdir -p spec/build
 	scriptorium render spec/scriptorium.yaml
 	pdftotext -layout spec/build/hulk-spec.pdf spec/build/hulk-spec.txt
 	rift check spec
