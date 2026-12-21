@@ -149,16 +149,21 @@ extraction ::= expr "!"</pre></details>
 <section id="control">
 <h2><a href="#control">02</a>Functions, control and effects</h2>
 <div class="overview">
-<p>Bindings, blocks, mutation, loops, functions, closures, effects and capabilities.</p>
-<div class="proposal"><strong>How does a function state what it may do?</strong>
-<p>Describe effects in signatures. Pass capabilities as values that authorize operations. Keep ordinary expressions concise.</p>
-<details><summary>Provisional syntax</summary>
-<pre><span class="key">function</span> <span class="fn">greet</span>(out: <span class="key">Console</span>) ! <span class="key">IO</span> =&gt;
-    out.<span class="fn">write</span>(<span class="str">"Hello world"</span>);</pre><pre><span class="key">let</span> twice = (n: <span class="key">Number</span>) =&gt; n * <span class="num">2</span> <span class="key">in</span>
+<small>Agreed · inferred effects</small>
+<p>Functions have no special effect syntax. The compiler infers what their evaluation may do.</p>
+<div class="proposal"><strong>How should contracts and capabilities use this information?</strong>
+<pre><span class="key">function</span> <span class="fn">square</span>(x: <span class="key">Number</span>) =&gt; x ^ <span class="num">2</span>;
+<span class="key">function</span> <span class="fn">traced</span>(x: <span class="key">Number</span>) =&gt;
+    <span class="fn">debug</span>(<span class="fn">square</span>(x));</pre>
+<p>Allow only provably pure calls in contract expressions. Both functions return the same number, but only <code>square(x)</code> may appear in a contract. Calling <code>traced(x)</code> writes to standard error.</p>
+<p>Pass capabilities as ordinary values. A function can read an open file through the <code>Reader</code> protocol (§4). Keep console I/O available directly.</p>
+</div>
+<details><summary>Provisional syntax · closures, mutation and loops</summary>
+<pre><span class="key">let</span> twice = (n: <span class="key">Number</span>) =&gt; n * <span class="num">2</span> <span class="key">in</span>
     <span class="key">let mut</span> x = <span class="fn">twice</span>(<span class="num">3</span>) <span class="key">in</span> {
         <span class="key">while</span> (x &gt; <span class="num">0</span>) x := x - <span class="num">1</span>;
         x;
-    }</pre></details></div>
+    }</pre></details>
 </div>
 <div class="rule">
 <details><summary>Syntax · bindings, branches and functions</summary>
@@ -177,6 +182,7 @@ annotation ::= ":" type</pre></details>
 <pre><span class="key">function</span> <span class="fn">isPalindrome</span>(s: <span class="key">String</span>) =&gt;
     s == s.<span class="fn">reversed</span>();</pre>
 <p><strong>Calls.</strong> Functions may refer to themselves and to functions declared later. A call evaluates one argument per parameter, once each, left to right. The body supplies the result. A result annotation follows the parameter list. Otherwise the result type is inferred. Neither a method name alone nor an external call determines a missing parameter type.</p>
+<p><strong>Effects.</strong> The compiler infers the possible effects of an expression. HULK has no dedicated syntax for effects. For example, <code>debug(e)</code> has the type and value of <code>e</code> and additionally writes to standard error.</p>
 </div>
 <p class="q" id="q2a"><b>2a</b>How do sequential bindings, shadowing, mutable locations, assignment and blocks work? What does an empty block return?</p>
 <p class="q" id="q2b"><b>2b</b>Keep the earlier loop rule? <code>while</code> and <code>for</code> yield the last body value or <code>()</code> after zero iterations, with inferred type <code>T ∪ Unit</code>.</p>
