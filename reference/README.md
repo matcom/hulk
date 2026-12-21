@@ -15,13 +15,16 @@ stderr, each followed by LF. The program's return value stays silent. The
 entire file must pass checking before execution can read or write anything.
 A runtime error stops execution and preserves earlier writes. Errors go to
 stderr with the path, line, column, phase and code. Run exits 0 on success
-and 1 on error. Invalid command usage exits 2.
+and 1 on error. Invalid command usage exits 2. A failed write of an error
+message to stderr preserves the corresponding exit status.
 
 ## Compile JSON
 
 `hulk compile FILE.hulk` reads only the UTF-8 source file. It writes one JSON
 document to stdout, leaves stderr empty and exits 0 for a verified program
-or 1 for a compilation failure. It never evaluates expressions.
+or 1 for a compilation failure. It never evaluates expressions. A write or
+flush failure on stdout also exits 1. In that case the document can be
+incomplete.
 
 For a file named `example.hulk` containing just `2`, the result is
 
@@ -87,6 +90,13 @@ the response contains diagnostics and omits the program entirely.
 The compiler reports the first error. Match the stable phase and code
 instead of parsing message text.
 
+For `operand_type`, the main `span` locates the operator or function.
+`expected.types` lists the allowed types for each operand and
+`expected.same_type` says whether the operands must agree. The `actual`
+array gives each operand's `type` and full `span` in source order. For
+`print(1) / 2`, the expected types are `["Number"]`. The two actual types
+are `Unit` at byte range [0, 8) and `Number` at [11, 12).
+
 | Phase | Codes |
 | --- | --- |
 | `file` | `read_file` for inaccessible or invalid UTF-8 files, located at the start |
@@ -99,16 +109,38 @@ instead of parsing message text.
 The Pratt parser accepts a single entry expression with an optional final
 semicolon. Expression height is limited to 96 nodes. Use parentheses around
 nested comparisons. The slice supports Number, String, Boolean, Unit and
-the concrete line option. Extract the line before printing or debugging it.
-The evaluator uses Rust Option directly. Declarations, general generics,
-patterns, other builtins and code generation are outside chapter 1.
+the concrete `Option<String>` returned by `readLine()`. Two options compare
+equal with `==` if both are EOF or both contain the same string. An empty
+line differs from EOF. `!=` negates equality. Only Number and String
+support ordering. Extract the line with `!` before printing, debugging or
+concatenating it. Extraction uses Rust Option directly and reports
+`empty_option` at EOF.
+
+Entry documentation lines beginning with `>` are deferred. Declarations,
+bindings, general generics, user-defined sums, explicit constructors,
+pattern matching, other builtins and code generation are outside this slice.
+
+Each nested expression adds a JSON object and a children array. With the
+locked `serde_json`, the default recursion guard accepts a chain of height
+62 and rejects valid reports at 63 and 96. Choose a reader with sufficient
+depth. For these bounded test inputs, `tests/cli.rs` enables the
+`unbounded_depth` development feature, calls `disable_recursion_limit()`
+on the deserializer and checks `end()` after the document. Keep a depth
+guard for untrusted JSON. Height 97 produces a `nesting_limit` diagnostic.
+
+The parser emits only expression tokens as syntax nodes. Closing delimiters,
+separators and the end marker never reach the verifier as operators. This
+is the verifier's remaining `unreachable!` invariant. Only the verifier
+builds the executable tree. The evaluator checks child shapes and reports
+`invalid_tree` for inconsistent internal operands.
 
 ```bash
+cargo clippy --locked --manifest-path reference/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path reference/Cargo.toml
 make -C spec book
 ```
 
-The second command needs Scriptorium on PATH and its Python environment
+The book command needs Scriptorium on PATH and its Python environment
 (set PYTHON if necessary). It runs the checker tests and builds the private
 Cargo example adapter. Each case in `spec/examples/01-expressions.json`
 runs in a fresh process against the corresponding Markdown fence. The
