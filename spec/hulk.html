@@ -84,7 +84,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <h1>Language specification</h1>
 <nav aria-label="Contents">
 <a href="#programs">01 · Programs &amp; values</a>
-<a href="#control">02 · Functions &amp; effects</a>
+<a href="#control">02 · Functions &amp; control</a>
 <a href="#data">03 · Data &amp; ownership</a>
 <a href="#objects">04 · Objects &amp; tasks</a>
 <a href="#contracts">05 · Contracts &amp; proofs</a>
@@ -103,7 +103,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <small>Scope · agreed</small>
 <p>HULK includes all six areas below. Foreign-language interoperability is out of scope. The standard library provides higher-level collections and file utilities.</p>
 <div class="direction"><strong>One language · inference by default</strong>
-<p>Simple programs and verified concurrent programs follow the same rules. The compiler infers types, purity and lifetimes where possible. Declared guarantees are binding.</p></div>
+<p>Simple programs and verified concurrent programs follow the same rules. The compiler infers types and lifetimes where possible. Declared guarantees are binding.</p></div>
 <p class="guide">Review the open design questions first. Expand a syntax sketch to see one possible spelling. The Rules view contains only agreed semantics.</p>
 </aside>
 <section id="programs">
@@ -114,7 +114,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 </div>
 <div class="rule">
 <pre><span class="fn">print</span>(<span class="str">"Hello world"</span>)</pre>
-<p><strong>Programming model.</strong> HULK is statically typed. Inference is the default for types, purity and lifetimes. Annotations, including explicit ownership information, are required when inference cannot establish the necessary facts. Compiler modes cannot change the language rules.</p>
+<p><strong>Programming model.</strong> HULK is statically typed. Inference is the default for types and lifetimes. Annotations, including explicit ownership information, are required when inference cannot establish the necessary facts. Compiler modes cannot change the language rules.</p>
 <p><strong>Verification.</strong> Contracts are optional. A declared contract creates proof obligations. When automatic verification cannot discharge an obligation, the program must supply explicit evidence.</p>
 <p><strong>Modules.</strong> Each source file defines one module. Its path identifies it without a module declaration. Resolve each import relative to the directory of the importing file. Declarations are private by default. Only declarations marked <code>export</code> are available to other modules.</p>
 <details><summary>Example · two files in the same directory</summary>
@@ -147,17 +147,10 @@ extraction ::= expr "!"</pre></details>
 <p class="q" id="q1d"><b>1d</b>How are nested and parent paths written? How are cycles and name conflicts handled? Which built-ins are in scope?</p>
 </section>
 <section id="control">
-<h2><a href="#control">02</a>Functions, control and effects</h2>
+<h2><a href="#control">02</a>Functions and control flow</h2>
 <div class="overview">
-<small>Agreed · inferred purity and @pure</small>
-<p>Contract expressions may call only provably pure functions. The optional <code>@pure</code> decorator requires proof at the declaration. The design of capabilities remains open.</p>
-<div class="proposal"><strong>May user macros query the compiler’s analysis?</strong>
-<p>Expose inferred purity to <a href="#macros">function macros</a>. Then the standard library can define <code>@pure</code> using the same API as any user.</p>
-<pre><span class="key">macro</span> <span class="fn">pure</span>(f: <span class="key">FunctionDecl</span>) =&gt;
-    <span class="key">if</span> (<span class="fn">isPure</span>(f)) f
-    <span class="key">else</span> <span class="fn">error</span>(f, <span class="str">"Purity not proven"</span>);</pre>
-<p>In this sketch, <code>isPure(f)</code> succeeds only if the compiler establishes purity, including calls made by <code>f</code>. The macro returns the original tree on success. A later rewrite must not invalidate the check unnoticed.</p>
-</div>
+<small>Bindings, control flow and functions</small>
+<p><code>let</code> binds a value. An <code>if</code> expression evaluates one branch. Function arguments are evaluated once, left to right. The body supplies the result.</p>
 <details><summary>Provisional syntax · closures, mutation and loops</summary>
 <pre><span class="key">let</span> twice = (n: <span class="key">Number</span>) =&gt; n * <span class="num">2</span> <span class="key">in</span>
     <span class="key">let mut</span> x = <span class="fn">twice</span>(<span class="num">3</span>) <span class="key">in</span> {
@@ -171,9 +164,8 @@ extraction ::= expr "!"</pre></details>
              "=" expr "<span class="key">in</span>" expr
 choice   ::= "<span class="key">if</span>" "(" expr ")" expr
              "<span class="key">else</span>" expr
-function ::= decorator* "<span class="key">function</span>" name typeParams?
+function ::= "<span class="key">function</span>" name typeParams?
              formals annotation? "=&gt;" expr ";"
-decorator ::= "<span class="key">@</span>" name
 params   ::= param ("," param)*
 param    ::= name annotation?
 annotation ::= ":" type</pre></details>
@@ -183,21 +175,11 @@ annotation ::= ":" type</pre></details>
 <pre><span class="key">function</span> <span class="fn">isPalindrome</span>(s: <span class="key">String</span>) =&gt;
     s == s.<span class="fn">reversed</span>();</pre>
 <p><strong>Calls.</strong> Functions may refer to themselves and to functions declared later. A call evaluates one argument per parameter, once each, left to right. The body supplies the result. A result annotation follows the parameter list. Otherwise the result type is inferred. Neither a method name alone nor an external call determines a missing parameter type.</p>
-<p><strong>Purity.</strong> HULK has no dedicated syntax for effects. The compiler infers purity. A contract expression may call a function only if its purity is established. An ordinary call requires no such proof. For example, <code>debug(e)</code> is impure because it writes to standard error.</p>
-<p><strong>Checked purity.</strong> The optional standard decorator <code>@pure</code> requires a proof of purity at the function declaration, even if the function is never called. Failure to establish purity is a compile-time error.</p>
-<pre><span class="key">@pure</span>
-<span class="key">function</span> <span class="fn">square</span>(x: <span class="key">Number</span>) =&gt; x ^ <span class="num">2</span>;
-
-<span class="key">@pure</span>
-<span class="key">function</span> <span class="fn">traced</span>(x: <span class="key">Number</span>) =&gt;
-    <span class="fn">debug</span>(<span class="fn">square</span>(x));</pre>
-<p><code>square</code> passes. The compiler rejects <code>traced</code> because <code>debug</code> writes to standard error.</p>
 </div>
 <p class="q" id="q2a"><b>2a</b>How do sequential bindings, shadowing, mutable locations, assignment and blocks work? What does an empty block return?</p>
 <p class="q" id="q2b"><b>2b</b>Keep the earlier loop rule? <code>while</code> and <code>for</code> yield the last body value or <code>()</code> after zero iterations, with inferred type <code>T ∪ Unit</code>.</p>
 <p class="q" id="q2c"><b>2c</b>Which constraints infer parameter types and recursive results? When must a function signature be explicit?</p>
 <p class="q" id="q2d"><b>2d</b>How are function values and lambdas typed? What do closures capture when a binding is mutable?</p>
-<p class="q" id="q2e"><b>2e</b>How is purity established for higher-order functions and virtual calls? How are capabilities granted and restricted?</p>
 </section>
 <section id="data">
 <h2><a href="#data">03</a>Data, patterns and ownership</h2>
@@ -415,8 +397,9 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
     <span class="key">ensures</span> <span class="key">result</span> == xs[<span class="num">0</span>]
     =&gt; xs[<span class="num">0</span>];</pre></details></div>
 </div>
+<p class="rule"><strong>Contract expressions.</strong> A contract may call a function only if the compiler can establish that it is pure.</p>
 <p class="q" id="q5a"><b>5a</b>How are preconditions, postconditions, results and prior state expressed? What must the caller and the implementation prove?</p>
-<p class="q" id="q5b"><b>5b</b>Which expressions are legal in contracts? How are effects, permitted writes, aliases and object invariants tracked?</p>
+<p class="q" id="q5b"><b>5b</b>Which expressions are legal in contracts? How are permitted writes, aliases and object invariants tracked?</p>
 <p class="q" id="q5c"><b>5c</b>What must overrides and protocol methods prove? Which laws must each interface implementation establish?</p>
 <p class="q" id="q5d"><b>5d</b>Which obligations establish loop invariants and termination for loops and recursion?</p>
 <p class="q" id="q5e"><b>5e</b>Which evidence, refinements and proof rules does the verifier accept? When is a runtime check allowed? What happens if a proof is missing?</p>
@@ -426,23 +409,22 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <section id="macros">
 <h2><a href="#macros">06</a>Macros, decorators and aspects</h2>
 <div class="overview">
-<small>Agreed · function decorators</small>
-<p><code>@name</code> runs a macro on the function’s abstract syntax tree (AST) at compile time. It can return the tree unchanged, rewrite it or report a compilation error.</p>
-<div class="proposal"><strong>Can the same macro system express aspects and <code>for</code>?</strong>
-<p>Use hygienic expansion for all three forms. The standard <code>for</code> macro introduces a binding and selects traversal by static type.</p>
-<details><summary>Provisional syntax</summary>
-<pre><span class="key">macro</span> <span class="fn">repeat</span>($i <span class="key">in</span> n) body =&gt;
-    <span class="key">for</span><span class="fn"> </span>($i <span class="key">in</span> <span class="fn">range</span>(<span class="num">0</span>, n)) body</pre></details></div>
+<small>Standard macros</small>
+<p>The standard <code>for</code> macro introduces a binding and selects traversal by static type.</p>
+<div class="proposal"><strong>How can a user define a macro with the syntax of <code>for</code>?</strong>
+<pre><span class="key">for</span> (x <span class="key">in</span> xs) <span class="fn">print</span>(x)</pre>
+<p>The macro needs to recognize the binding, the source expression and the body. Its definition syntax is open.</p></div>
+<p>Decorators and aspects follow the general macro design.</p>
 </div>
 <div class="rule">
-<p><strong>Function decorators.</strong> Before a function declaration, <code>@name</code> invokes the named macro at compile time with the function’s abstract syntax tree (AST). The macro may inspect the tree and return it unchanged, return a rewritten declaration, or reject the declaration with a compile-time error. The compiler checks the resulting declaration.</p>
 <p><strong>Expansion.</strong> <code>for</code> is a standard macro. Its expansion must preserve the <a href="#for">iteration rules</a>. Only the loop variable binds a name in the supplied body. Generated temporaries must not capture names in the source or body.</p>
 <pre>forUse ::= "<span class="key">for</span>" "(" name "<span class="key">in</span>" expr ")" expr</pre>
 </div>
 <p class="q" id="q6a"><b>6a</b>Which macro definition syntax can express the binding form <code>for (x in xs) body</code>? What syntax can a macro inspect and generate?</p>
 <p class="q" id="q6b"><b>6b</b>How do generated names avoid accidental capture? How are intentional bindings and repeated arguments expressed?</p>
 <p class="q" id="q6c"><b>6c</b>How can a macro such as <code>for</code> select behavior by static type? When does expansion occur relative to name resolution, typing and contract verification? How are recursion and diagnostics handled?</p>
-<p class="q" id="q6d"><b>6d</b>In what order do decorators and aspects run? Which analyses can they query, and when must a check such as <code>@pure</code> run again after a rewrite?</p>
+<p class="rule"><strong>Function decorators.</strong> A decorator is a compile-time macro on a function’s abstract syntax tree. It can return the tree unchanged, rewrite it or report a compilation error.</p>
+<p class="q" id="q6d"><b>6d</b>Once macro syntax is defined, how are decorators and aspects expressed and composed?</p>
 </section>
 </main>
 <script>
