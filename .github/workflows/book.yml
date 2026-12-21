@@ -1,0 +1,76 @@
+name: Programming HULK
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Programming HULK
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install Scriptorium
+        run: |
+          python -m pip install 'scriptorium[pdf] @ git+https://github.com/gia-uh/scriptorium.git@d1a79f96a11b3344d771270312e9dce8cb3abcd0'
+      - name: Test the reference compiler
+        run: cargo test --locked --manifest-path reference/Cargo.toml
+      - name: Verify all published examples and render both editions
+        run: make -C spec book
+      - name: Prepare the verified editions
+        run: |
+          mkdir -p programming
+          cp spec/build/expressions.html programming/index.html
+          cp spec/build/expressions.pdf programming/programming-hulk.pdf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programming-hulk
+          path: programming/
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pages: write
+    concurrency: hulk-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: programming-hulk
+          path: programming
+      - name: Publish only this run's verified files alongside the course
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "A newer commit is on main. Skipping publication."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- programming/index.html programming/programming-hulk.pdf
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: publish Programming HULK from $GITHUB_SHA"
+            git push origin HEAD:gh-pages
+          fi
+          # Pushes with GITHUB_TOKEN do not trigger a branch-based Pages build.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
