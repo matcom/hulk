@@ -59,6 +59,29 @@ FAILED = dict(status="failed", type="T", error="eof", stdout="before\n", stderr=
 REJECTED = dict(status="rejected", phase="check", error="invalid", stdout="", stderr="")
 
 
+class BookAdapter(unittest.TestCase):
+    @unittest.skipUnless(Path("/dev/full").exists(), "requires /dev/full")
+    def test_output_failure_returns_error_without_panicking(self):
+        cwd = SPEC.parent / "reference"
+        subprocess.run(
+            ["cargo", "build", "--locked", "--example", "book-example", "--target-dir", "target"],
+            cwd=cwd,
+            check=True,
+        )
+        command = [cwd / "target/debug/examples/book-example"]
+        request = json.dumps({"source": "1", "stdin": ""})
+        result = subprocess.run(
+            command, input=request, text=True, capture_output=True, check=True
+        )
+        self.assertEqual(json.loads(result.stdout)["status"], "ok")
+        with open("/dev/full", "wb") as full:
+            result = subprocess.run(
+                command, input=request, text=True, stdout=full, stderr=subprocess.PIPE
+            )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn("panicked", result.stderr)
+
+
 class BookExamples(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

@@ -2,7 +2,7 @@
 use hulk_reference::{compile, run};
 use serde::Deserialize;
 use serde_json::json;
-use std::io;
+use std::io::{self, Write};
 
 #[derive(Deserialize)]
 struct Request {
@@ -22,6 +22,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     response["stdout"] = String::from_utf8(out)?.into();
     response["stderr"] = String::from_utf8(err)?.into();
-    println!("{response}");
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{response}")?;
+    stdout.flush()?;
     Ok(())
 }
