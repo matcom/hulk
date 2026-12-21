@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang='en'><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Programming HULK · Expressions</title><meta charset='utf-8'><style>:root{--page-margin:20.0mm}/* base — vendored fonts, the var contract, and correct base styling.
+<!DOCTYPE html><html lang='en'><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Programming HULK</title><meta charset='utf-8'><style>:root{--page-margin:20.0mm}/* base — vendored fonts, the var contract, and correct base styling.
    Colors/fonts come from CSS custom properties (see theme.yml vars); themes and
    projects override them. Relative font urls are rewritten to absolute at load. */
 
@@ -432,7 +432,7 @@ a.ref-fig::after, a.ref-aud::after {
 pre.output { white-space:pre-wrap; color:var(--muted); border-left:3px solid var(--brand); }
 .math-display { text-align:center; margin:4mm 0; }
 .math-display svg { max-width:100%; }
-:root{--ink:#1a1a1a;--muted:#6b7280;--rule:#e5e7eb;--audio-label:"Audio";--accent-dark:#17483d;--accent:#226454;--mono-font:'JetBrains Mono';--heading-font:Inter;--figure-label:"Figure";--body-font:'Source Serif 4';}
+:root{--ink:#1a1a1a;--audio-label:"Audio";--accent:#226454;--body-font:'Source Serif 4';--mono-font:'JetBrains Mono';--heading-font:Inter;--muted:#6b7280;--rule:#e5e7eb;--figure-label:"Figure";--accent-dark:#17483d;}
 code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
 @media print {
   body.document { font-size: 10pt; line-height: 1.35; }
@@ -442,7 +442,14 @@ code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
   .unit .hl { padding: 1mm 3mm; line-height: 1.3; }
   .unit:has(h1) { margin-bottom: 9mm; }
   #numbers-and-comparisons, #strings { margin-top: 13mm; }
-  .unit:has(#reading-a-line) { break-before: page; }
+  .unit:has(#reading-a-line-and-evaluation-order), .unit:has(#mutable-variables-and-assignment) { break-before: page; }
+}
+@media print { .unit:has(#conditional-expressions) { break-before: page; } }
+@media screen {
+  html body.document { max-width: 46rem; padding: 1.25rem clamp(1rem, 5vw, 3rem) 3rem; margin: auto; box-sizing: border-box; font-size: 1.125rem; line-height: 1.55; }
+  .unit p { text-align: left; hyphens: none; }
+  .unit .hl pre { font-size: clamp(.78rem, 2.8vw, 1rem); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
 }
 pre { line-height: 125%; }
 td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
@@ -528,12 +535,12 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </pre></div>
 </span></div></div><div class="unit"><p>This program writes <code>85</code> followed by a newline and returns <code>()</code>, the only value of type <code>Unit</code>.</p>
 </div><div class="unit"><h2 id="numbers-and-comparisons">Numbers and comparisons</h2>
-</div><div class="unit"><p>Both integer and decimal literals default to <code>Number</code>, a double-precision floating-point type.</p>
-</div><div class="unit"><p><code>*</code>, <code>/</code> and <code>%</code> bind more tightly than <code>+</code> and <code>-</code>. Operators at either level associate to the left. Exponentiation (<code>^</code>) associates to the right and binds more tightly than unary minus.</p>
+</div><div class="unit"><p>Integer and decimal literals default to <code>Number</code>, a double-precision floating-point type.</p>
+</div><div class="unit"><p>Arithmetic operators, from highest to lowest precedence, are <code>^</code>, unary <code>-</code>, then <code>* / %</code>, then <code>+ -</code>. Exponentiation associates to the right. The other binary operators associate to the left.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>(<span class="o">-</span><span class="m">2</span> <span class="o">^</span> <span class="m">2</span>);
 </pre></div>
 </span></div></div><div class="unit"><p>This prints <code>-4</code>.</p>
-</div><div class="unit"><p>Comparisons return a <code>Boolean</code> (<code>true</code> or <code>false</code>). Use <code>==</code> and <code>!=</code> for equality and inequality. Comparisons cannot be chained.</p>
+</div><div class="unit"><p>Comparisons return a <code>Boolean</code> (<code>true</code> or <code>false</code>). Use <code>==</code> and <code>!=</code> for equality and inequality. Compare two numbers or two strings. Booleans and <code>Unit</code> support only equality and inequality. Comparing <code>1</code> with <code>&quot;1&quot;</code> is a type error. Comparisons cannot be chained.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>((<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span> <span class="o">&gt;=</span> <span class="m">85.5</span>);
 </pre></div>
 </span></div></div><div class="unit"><p>This prints <code>true</code>.</p>
@@ -544,7 +551,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </span></div></div><div class="unit"><p><strong>Output</strong></p>
 </div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>Average: 85.5%
 </pre></div>
-</span></div></div><div class="unit"><h2 id="reading-a-line">Reading a line</h2>
+</span></div></div><div class="unit"><h2 id="reading-a-line-and-evaluation-order">Reading a line and evaluation order</h2>
 </div><div class="unit"><p>To read the label from standard input, replace <code>&quot;Average:&quot;</code> with <code>readLine()!</code>.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>(<span class="n">readLine</span>()<span class="o">!</span> <span class="o">@@</span> (<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span> <span class="o">@</span> <span class="s">"%"</span>);
 </pre></div>
@@ -581,4 +588,107 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>Average:
 85.5
 </pre></div>
-</span></div></div></body></html>
+</span></div></div><div class="pagebreak"></div><div class="unit"><h1 id="variables-and-conditionals">Variables and Conditionals</h1>
+</div><div class="unit"><p>How do you print an average and test it against a target without computing it twice?</p>
+</div><div class="unit"><h2 id="variables">Variables</h2>
+</div><div class="unit"><p>Give the average a name with <code>let</code>.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">avg</span> <span class="o">=</span> <span class="n">debug</span>((<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span>) <span class="k">in</span>
+    <span class="nb">print</span>(<span class="n">avg</span> <span class="o">@@</span> (<span class="n">avg</span> <span class="o">&gt;=</span> <span class="m">85</span>));
+</pre></div>
+</span></div></div><div class="unit"><p><strong>Standard error</strong></p>
+</div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>(80 + 91) / 2 = 85.5
+</pre></div>
+</span></div></div><div class="unit"><p><strong>Standard output</strong></p>
+</div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>85.5 true
+</pre></div>
+</span></div></div><div class="unit"><p>Although <code>avg</code> appears twice after <code>in</code>, you see only one trace. HULK evaluates the <em>initializer</em> once, before the body, even if the body never uses the name.</p>
+</div><div class="unit"><p>HULK infers the type of <code>avg</code> from its initializer. Use a type annotation to require a particular type.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">avg</span>: <span class="kt">Number</span> <span class="o">=</span> (<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span> <span class="k">in</span> <span class="n">avg</span> <span class="o">&gt;=</span> <span class="m">85</span>
+</pre></div>
+</span></div></div><div class="unit"><p>The expression after <code>in</code> gives the whole <code>let</code> its type and value, here <code>Boolean</code> and <code>true</code>.</p>
+</div><div class="unit"><p>HULK checks the initializer against the annotation before execution. Writing <code>&quot;85&quot;</code> instead of <code>(80 + 91) / 2</code> is a type error. The annotation cannot convert a string to a number.</p>
+</div><div class="unit"><h2 id="scope-and-shadowing">Scope and shadowing</h2>
+</div><div class="unit"><p>Separate multiple bindings with commas. HULK evaluates them from left to right.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">x</span> <span class="o">=</span> <span class="m">2</span>, <span class="n">x</span> <span class="o">=</span> <span class="n">x</span> <span class="o">+</span> <span class="m">3</span> <span class="k">in</span> <span class="n">x</span> <span class="o">*</span> <span class="n">x</span>
+</pre></div>
+</span></div></div><div class="unit"><p>Which <code>x</code> does the addition use? A name becomes visible only after its initializer finishes. The addition uses <code>2</code>. The second binding then <em>shadows</em> the first, so the multiplication uses <code>5</code> twice and returns <code>25</code>.</p>
+</div><div class="unit"><p>Remove the first binding and the program fails to compile. The <code>x</code> in <code>x + 3</code> is now out of scope.</p>
+</div><div class="unit"><p>A binding is local to its <code>let</code>. The two bindings can even have different types.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">x</span> <span class="o">=</span> <span class="m">2</span> <span class="k">in</span> {
+    <span class="nb">print</span>(<span class="k">let</span> <span class="n">x</span> <span class="o">=</span> <span class="s">"two"</span> <span class="k">in</span> <span class="n">x</span>);
+    <span class="nb">print</span>(<span class="n">x</span> <span class="o">*</span> <span class="n">x</span>);
+}
+</pre></div>
+</span></div></div><div class="unit"><p>This prints <code>two</code> and then <code>4</code>. The inner <code>let</code> ends before the second call to <code>print</code>.</p>
+</div><div class="unit"><h2 id="mutable-variables-and-assignment">Mutable variables and assignment</h2>
+</div><div class="unit"><p>The two bindings in <code>let x = 2, x = x + 3 in x * x</code> are both read-only. To change the value of a single variable, declare it with <code>mut</code> and assign to it with <code>:=</code>.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="k">mut</span> <span class="n">x</span> <span class="o">=</span> <span class="m">2</span> <span class="k">in</span> {
+    <span class="n">x</span> <span class="o">:=</span> <span class="n">x</span> <span class="o">+</span> <span class="m">3</span>;
+    <span class="n">x</span> <span class="o">*</span> <span class="n">x</span>;
+}
+</pre></div>
+</span></div></div><div class="unit"><p>This also returns <code>25</code>. What value does the assignment itself return?</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="k">mut</span> <span class="n">x</span> <span class="o">=</span> <span class="m">2</span>, <span class="n">step</span> <span class="o">=</span> <span class="m">3</span> <span class="k">in</span> {
+    <span class="nb">print</span>(<span class="n">x</span> <span class="o">:=</span> <span class="n">x</span> <span class="o">+</span> <span class="n">step</span>);
+    <span class="nb">print</span>(<span class="n">x</span> <span class="o">*</span> <span class="n">x</span>);
+}
+</pre></div>
+</span></div></div><div class="unit"><p><strong>Output</strong></p>
+</div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>5
+25
+</pre></div>
+</span></div></div><div class="unit"><p>An assignment returns the value it stores and has the type of the destination. HULK finds the destination first, then evaluates the right side once. If that evaluation fails, the assignment makes no write.</p>
+</div><div class="unit"><p>Each <code>mut</code> applies only to the name that follows it. Here <code>step := 4</code> is an error because <code>step</code> is read-only. The type of <code>x</code> stays fixed, so <code>x := &quot;five&quot;</code> is also an error. HULK rejects both before execution.</p>
+</div><div class="unit"><p>Since an assignment returns a value, you can chain assignments. The operator <code>:=</code> has the lowest precedence and associates to the right.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="k">mut</span> <span class="n">x</span> <span class="o">=</span> <span class="m">0</span>, <span class="k">mut</span> <span class="n">y</span> <span class="o">=</span> <span class="m">0</span> <span class="k">in</span> {
+    <span class="n">x</span> <span class="o">:=</span> <span class="n">y</span> <span class="o">:=</span> <span class="m">5</span>;
+    <span class="n">x</span> <span class="o">+</span> <span class="n">y</span>;
+}
+</pre></div>
+</span></div></div><div class="unit"><p>HULK stores <code>5</code> in <code>y</code>, then in <code>x</code>. The sum is <code>10</code>.</p>
+</div><div class="unit"><h2 id="boolean-operators">Boolean operators</h2>
+</div><div class="unit"><p>Comparisons cannot be chained. Use <code>&amp;</code> (and) to test whether a score lies in a range, or <code>|</code> (or) to test whether it lies outside.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">score</span> <span class="o">=</span> <span class="m">85</span> <span class="k">in</span> <span class="m">0</span> <span class="o">&lt;=</span> <span class="n">score</span> <span class="o">&amp;</span> <span class="n">score</span> <span class="o">&lt;=</span> <span class="m">100</span>
+</pre></div>
+</span></div></div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">score</span> <span class="o">=</span> <span class="m">105</span> <span class="k">in</span> <span class="n">score</span> <span class="o">&lt;</span> <span class="m">0</span> <span class="o">|</span> <span class="n">score</span> <span class="o">&gt;</span> <span class="m">100</span>
+</pre></div>
+</span></div></div><div class="unit"><p>Both return <code>true</code>. Prefix <code>!</code> negates a Boolean. Postfix <code>!</code> in <code>readLine()!</code> extracts the line.</p>
+</div><div class="unit"><p>Prefix <code>!</code> binds as tightly as unary minus. Comparisons bind more tightly than <code>&amp;</code>, and <code>&amp;</code> binds more tightly than <code>|</code>. Both operands of <code>&amp;</code> and <code>|</code> must be Boolean.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">score</span> <span class="o">=</span> <span class="o">-</span><span class="m">1</span> <span class="k">in</span> <span class="m">0</span> <span class="o">&lt;=</span> <span class="n">score</span> <span class="o">&amp;</span> <span class="n">debug</span>(<span class="n">score</span> <span class="o">&lt;=</span> <span class="m">100</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>This returns <code>false</code> without a trace. Both operators <em>short-circuit</em>. HULK skips the right operand of <code>&amp;</code> when the left is false, and the right operand of <code>|</code> when the left is true. It still checks both operands before execution.</p>
+</div><div class="unit"><h2 id="conditional-expressions">Conditional expressions</h2>
+</div><div class="unit"><p>Instead of printing <code>true</code> or <code>false</code>, report where the average falls relative to the target.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">avg</span> <span class="o">=</span> (<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span>,
+    <span class="n">target</span> <span class="o">=</span> <span class="m">85</span>,
+    <span class="n">result</span> <span class="o">=</span> <span class="k">if</span> (<span class="n">avg</span> <span class="o">&gt;</span> <span class="n">target</span>) <span class="s">"above"</span>
+             <span class="k">elif</span> (<span class="n">avg</span> <span class="o">==</span> <span class="n">target</span>) <span class="s">"at"</span>
+             <span class="k">else</span> <span class="s">"below"</span>
+<span class="k">in</span> <span class="nb">print</span>(<span class="n">avg</span> <span class="o">@@</span> <span class="n">result</span> <span class="o">@@</span> <span class="s">"target"</span>);
+</pre></div>
+</span></div></div><div class="unit"><p><strong>Output</strong></p>
+</div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>85.5 above target
+</pre></div>
+</span></div></div><div class="unit"><p>An <code>if</code> is an expression. Each condition must have type <code>Boolean</code>. HULK tests the conditions in order and stops at the first true one. It evaluates only the corresponding branch. If every condition is false, it evaluates the <code>else</code> branch.</p>
+</div><div class="unit"><p>You can write any number of <code>elif</code> branches. The final <code>else</code> is required. In a nested conditional, each <code>else</code> belongs to the nearest unfinished <code>if</code>.</p>
+</div><div class="unit"><p>In <code>if (true) 10 else 4 + 2</code>, the addition belongs to the final branch. The result is <code>10</code>. Write <code>(if (true) 10 else 4) + 2</code> to get <code>12</code>.</p>
+</div><div class="unit"><p>In the average program, change <code>91</code> to <code>90</code> and the program prints <code>85 at target</code>. With <code>89</code> it prints <code>84.5 below target</code>.</p>
+</div><div class="unit"><h2 id="branch-evaluation-and-types">Branch evaluation and types</h2>
+</div><div class="unit"><p>Which calls to <code>debug</code> run here?</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">if</span> (<span class="kc">true</span>) <span class="m">85.5</span>
+<span class="k">elif</span> (<span class="n">debug</span>(<span class="m">2</span>) <span class="o">&gt;</span> <span class="m">0</span>) <span class="m">2</span>
+<span class="k">else</span> <span class="n">debug</span>(<span class="m">0</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>Neither. The first condition is true, so the result is <code>85.5</code>. HULK skips the second condition as well as both remaining branch bodies.</p>
+</div><div class="unit"><p>Before execution, HULK checks every condition and every branch.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">if</span> (<span class="kc">true</span>) <span class="m">85.5</span> <span class="k">else</span> <span class="nb">print</span>(<span class="m">0</span>) <span class="o">/</span> <span class="m">2</span>
+</pre></div>
+</span></div></div><div class="unit"><p>Even though the condition is always true, the division is a type error. The result of <code>print(0)</code> is <code>Unit</code>.</p>
+</div><div class="unit"><p>The branches can have different types.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">if</span> (<span class="kc">true</span>) <span class="m">1</span> <span class="k">else</span> <span class="s">"error"</span>
+</pre></div>
+</span></div></div><div class="unit"><p>The value is the number <code>1</code>. HULK infers the <em>union</em> of all branch types, including <code>else</code>, even when the conditions are constant. Here the inferred type is <code>Number | String</code>.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">x</span> <span class="o">=</span> <span class="k">if</span> (<span class="kc">true</span>) <span class="m">1</span> <span class="k">else</span> <span class="s">"error"</span> <span class="k">in</span> <span class="n">x</span> <span class="o">/</span> <span class="m">2</span>
+</pre></div>
+</span></div></div><div class="unit"><p>Division requires a number. The inferred type of <code>x</code> includes <code>String</code>, so HULK rejects the division before execution. Add <code>: Number</code> to the binding and HULK flags <code>x</code> at its declaration. Every branch of the initializer must now supply a number, and <code>&quot;error&quot;</code> is a string.</p>
+</div></body></html>
