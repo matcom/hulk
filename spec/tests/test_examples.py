@@ -48,10 +48,6 @@ diagnostic
 ```hulk {id=invalid}
 invalid
 ```
-
-```hulk {fragment}
-partial
-```
 """
 
 OK = dict(status="ok", type="T", value="v", stdout="out\n", stderr="diagnostic\n")
@@ -127,6 +123,34 @@ class BookExamples(unittest.TestCase):
         self.assertIn("observed", result.stderr)
         self.assertIn("wrong", result.stderr)
 
+    def test_prose_and_transcripts_share_the_verified_expectations(self):
+        src = SOURCE.replace("\nout\n", "\n{{case.read.1.stdout}}\n")
+        self.chapter.write_text(src + "Returns {{case.read.1.type}} `{{case.read.1.value}}`.\n")
+        chapters = {}
+        cases = list(examples(self.book, chapters=chapters))
+        self.assertEqual(chapters["chapters/01-test.md"], SOURCE + "Returns T `v`.\n")
+        self.assertEqual(cases[0][1], "probe\n")
+        for changed in (
+            src.replace(".1.stdout", ".9.stdout"),
+            src.replace(".1.stdout", ".1.stderr"),
+            src.replace("probe", "{{ case.read.1.value }}"),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                self.chapter.write_text(changed)
+                list(examples(self.book))
+
+    def test_chapter_flag_does_not_skip_other_published_chapters(self):
+        second = self.chapter.with_name("02-next.md")
+        second.write_text(SOURCE)
+        shutil.copy(self.data, self.data.with_name("02-next.json"))
+        (self.book / "scriptorium.yaml").write_text(
+            "files: [chapters/01-test.md, chapters/02-next.md]\n"
+        )
+        self.assertEqual(len(list(examples(self.book, 1))), 6)
+        second.write_text(SOURCE.replace("diagnostic", "untrue"))
+        with self.assertRaisesRegex(ValueError, "displayed stderr"):
+            list(examples(self.book, 1))
+
     def test_wrong_outcome_or_channel_fails(self):
         case = list(examples(self.book))[0]
         for field in OK:
@@ -153,6 +177,7 @@ class BookExamples(unittest.TestCase):
 
     def test_unclassified_duplicate_and_stale_examples(self):
         for changed in (
+            SOURCE + "\n```hulk {fragment}\npartial\n```\n",
             SOURCE.replace("hulk {id=read}", "hulk"),
             SOURCE.replace("id=invalid", "id=read"),
             SOURCE.replace("id=invalid", "id=other"),

@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
 from markdown_it import MarkdownIt
 from scriptorium.execute import ExecEnv
 from scriptorium.project import load, substitute
@@ -29,7 +30,19 @@ def unique_fields(pairs):
     return result
 
 
-def examples(book, chapter=None):
+def result_vars(data):
+    """Expose one chapter's independent expectations as Scriptorium variables."""
+    values = {}
+    for key, runs in data.items():
+        for index, run in enumerate(runs, 1):
+            fields = {"stdin": run["stdin"], **run["expect"]}
+            for field, value in fields.items():
+                # Markdown supplies the final newline of a transcript.
+                values[f"case.{key}.{index}.{field}"] = value.removesuffix("\n")
+    return values
+
+
+def examples(book, chapter=None, *, chapters=None):
     """Use the project's file list and variables. Keep case data out of the book."""
     project = load(book / "scriptorium.yaml")
     parser = MarkdownIt()
@@ -39,6 +52,26 @@ def examples(book, chapter=None):
         number = re.match(r"(\d+)-", path.stem)
         numbered = path.parent == book / "chapters" and number is not None
         src = substitute(path.read_text(encoding="utf-8"), project.vars)
+        expected = book / "examples" / (path.stem + ".json")
+        data = {}
+        if expected.exists():
+            used.add(expected)
+            data = json.loads(expected.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+            if not isinstance(data, dict):
+                raise ValueError(f"{expected}: expected an object")
+            for key, runs in data.items():
+                validate_runs(name, key, runs)
+        values = result_vars(data)
+        for token in parser.parse(src):
+            if token.type == "fence" and token.info.startswith("hulk") and re.search(
+                r"\{\{\s*case\.", token.content
+            ):
+                raise ValueError(f"{name}: keep expected results outside the program")
+        src = substitute(src, values)
+        if re.search(r"\{\{\s*case\.", src):
+            raise ValueError(f"{name}: unknown result reference")
+        if chapters is not None:
+            chapters[name] = src
         cases = {}
         transcripts = {}
         for token in parser.parse(src):
@@ -55,14 +88,12 @@ def examples(book, chapter=None):
                     )
                 transcripts[display.groups()] = token.content
                 continue
-            if info == "hulk {fragment}":
-                continue
             if not re.match(r"^\{?hulk(?:\s|\}|$)", info, re.I):
                 continue
             where = f"{name}:{token.map[0] + 1}"
             match = re.fullmatch(r"hulk \{id=([a-z0-9][a-z0-9-]*)\}", info)
             if not match:
-                raise ValueError(f"{where}: use hulk {{id=...}} or hulk {{fragment}}")
+                raise ValueError(f"{where}: use hulk {{id=...}}")
             key = match[1]
             if key in cases or not token.content.strip():
                 raise ValueError(f"{where}: duplicate or empty example {key}")
@@ -77,28 +108,16 @@ def examples(book, chapter=None):
             )
         ):
             raise ValueError(f"{name}: no executable examples")
-        expected = book / "examples" / (path.stem + ".json")
         if not cases and not transcripts and not expected.exists():
             continue
-        used.add(expected)
-        data = json.loads(
-            expected.read_text(encoding="utf-8"), object_pairs_hook=unique_fields
-        )
-        if not isinstance(data, dict) or data.keys() != cases.keys():
+        if not expected.exists():
+            raise FileNotFoundError(expected)
+        if data.keys() != cases.keys():
             raise ValueError(f"{expected}: expected exactly these IDs: {list(cases)}")
         for key, (where, source) in cases.items():
             runs = data[key]
-            if not isinstance(runs, list) or not runs:
-                raise ValueError(f"{where}: missing cases for {key}")
             for index, run in enumerate(runs, 1):
                 label = f"{where} {key}[{index}]"
-                if (
-                    not isinstance(run, dict)
-                    or set(run) != {"stdin", "expect"}
-                    or not isinstance(run["stdin"], str)
-                ):
-                    raise ValueError(f"{label}: supply stdin and expect")
-                check_expected(label, run["expect"])
                 for channel in ("stdin", "stdout", "stderr"):
                     shown = transcripts.pop((key, str(index), channel), None)
                     expected_text = run["stdin"] if channel == "stdin" else run["expect"][channel]
@@ -116,6 +135,20 @@ def examples(book, chapter=None):
         Path(f).match(f"chapters/{chapter:02}-*.md") for f in project.files
     ):
         raise ValueError(f"Unknown chapter {chapter}")
+
+
+def validate_runs(name, key, runs):
+    if not isinstance(runs, list) or not runs:
+        raise ValueError(f"{name}: missing cases for {key}")
+    for index, run in enumerate(runs, 1):
+        label = f"{name} {key}[{index}]"
+        if (
+            not isinstance(run, dict)
+            or set(run) != {"stdin", "expect"}
+            or not isinstance(run["stdin"], str)
+        ):
+            raise ValueError(f"{label}: supply stdin and expect")
+        check_expected(label, run["expect"])
 
 
 def check_expected(label, expected):
@@ -154,8 +187,10 @@ def main():
     parser.add_argument(
         "--chapter", type=int, help="require a runnable example in this chapter"
     )
+    parser.add_argument("--stage", action="store_true", help="stage verified chapters for rendering")
     args = parser.parse_args()
-    cases = list(examples(BOOK, args.chapter))
+    chapters = {}
+    cases = list(examples(BOOK, args.chapter, chapters=chapters))
     if not cases:
         print("Outline only. 0 executable HULK cases. No chapter verified.")
         return
@@ -165,6 +200,14 @@ def main():
         check=True,
     )
     verify(cases, [str(REFERENCE / "target/debug/examples/book-example")])
+    if args.stage:
+        for name, source in chapters.items():
+            target = BOOK / "build" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source, encoding="utf-8")
+        project = yaml.safe_load((BOOK / "scriptorium.yaml").read_text(encoding="utf-8"))
+        project["css"] = "../" + project["css"]
+        (BOOK / "build/verified.yaml").write_text(yaml.safe_dump(project), encoding="utf-8")
     print(f"{len(cases)} HULK cases verified")
 
 

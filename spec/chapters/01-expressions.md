@@ -8,13 +8,13 @@ An executable program consists of zero or more declarations followed by an *entr
 (80 + 90) / 2
 ```
 
-Its value is `85`. To print it, write
+Its value is `{{case.average.1.value}}`. To print it, write
 
 ```hulk {id=show-average}
 print((80 + 90) / 2);
 ```
 
-This program writes `85` followed by a newline and returns `()`, the only value of type `Unit`.
+This program writes `{{case.show-average.1.stdout}}` followed by a newline and returns `{{case.show-average.1.value}}`, the only value of type `{{case.show-average.1.type}}`.
 
 ## Numbers and comparisons
 
@@ -23,14 +23,18 @@ Both integer and decimal literals default to `Number`, a double-precision floati
 `*`, `/` and `%` bind more tightly than `+` and `-`. Operators at either level associate to the left. Exponentiation (`^`) associates to the right and binds more tightly than unary minus.
 
 ```hulk {id=power}
-print(-2 ^ 2);  // -4
+print(-2 ^ 2);
 ```
+
+This prints `{{case.power.1.stdout}}`.
 
 Comparisons return a `Boolean` (`true` or `false`). Use `==` and `!=` for equality and inequality. Comparisons cannot be chained.
 
 ```hulk {id=target}
-print((80 + 91) / 2 >= 85.5);  // true
+print((80 + 91) / 2 >= 85.5);
 ```
+
+This prints `{{case.target.1.stdout}}`.
 
 ## Strings
 
@@ -43,7 +47,7 @@ print("Average:" @@ (80 + 91) / 2 @ "%");
 **Output**
 
 ```text {id=percentage-1-stdout}
-Average: 85.5%
+{{case.percentage.1.stdout}}
 ```
 
 ## Reading a line
@@ -57,13 +61,13 @@ print(readLine()! @@ (80 + 91) / 2 @ "%");
 **Input**
 
 ```text {id=read-label-1-stdin}
-Midterm:
+{{case.read-label.1.stdin}}
 ```
 
 **Output**
 
 ```text {id=read-label-1-stdout}
-Midterm: 85.5%
+{{case.read-label.1.stdout}}
 ```
 
 `readLine()!` returns the line as a `String`, stripping only the line ending. A blank line gives `""`. If there’s no line left to read, the postfix `!` causes a runtime error.
@@ -78,7 +82,7 @@ Suppose you want to see the sum before dividing it by two.
 print(80 + 91) / 2;
 ```
 
-The division requires a number, but `print` returns `Unit`. HULK checks types before execution, so this program never prints `171`.
+The division requires a number, but `print` returns `{{case.show-average.1.type}}`. HULK checks types before execution, so this program never prints the sum.
 
 Use `debug` instead. It evaluates its argument once, writes the expression and its value to standard error, and returns the value.
 
@@ -89,13 +93,13 @@ print("Average:" @@ debug(80 + 91) / 2);
 **Standard error**
 
 ```text {id=inspect-total-1-stderr}
-80 + 91 = 171
+{{case.inspect-total.1.stderr}}
 ```
 
 **Standard output**
 
 ```text {id=inspect-total-1-stdout}
-Average: 85.5
+{{case.inspect-total.1.stdout}}
 ```
 
 ## Expression blocks
@@ -112,6 +116,5 @@ print({
 **Output**
 
 ```text {id=block-1-stdout}
-Average:
-85.5
+{{case.block.1.stdout}}
 ```
