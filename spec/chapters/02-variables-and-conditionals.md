@@ -180,4 +180,4 @@ The value is the number `{{case.union-result.1.value}}`. HULK infers the *union*
 let x = if (true) 1 else "error" in x / 2
 ```
 
-Division requires a number. The inferred type of `x` includes `String`, so HULK rejects the division before execution. Adding `: Number` to the binding moves the error to the initializer. Every branch must then supply a number, and `"error"` is a string.
+Division requires a number. The inferred type of `x` includes `String`, so HULK rejects the division before execution. Add `: Number` to the binding and HULK flags `x` at its declaration. Every branch of the initializer must now supply a number, and `"error"` is a string.

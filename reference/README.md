@@ -102,7 +102,10 @@ the response contains diagnostics and omits the program entirely.
 The compiler reports the first error. Match the stable phase and code
 instead of parsing message text.
 
-For `operand_type`, the main `span` locates the operator or function.
+For `operand_type`, the main `span` locates the operator or function in a
+call or operator expression. For an incompatible initializer it locates
+the binding name, and `actual[0].span` covers the initializer. For a
+non-Boolean condition both spans cover the condition expression.
 `expected.types` lists the allowed types for each operand and
 `expected.same_type` says whether the operands must agree. The `actual`
 array gives each operand's `type` and full `span` in source order. For
@@ -129,7 +132,10 @@ concatenating it. Extraction uses Rust Option directly and reports
 `empty_option` at EOF.
 
 Local annotations support Number, String, Boolean and Unit. The compiler
-infers option and union types. Entry documentation lines beginning with `>`
+infers option and union types. The Rust library shares immutable text in `Value::Text` and `Value::Line`
+using `Arc<str>`. Reassignment replaces only the destination slot.
+
+Entry documentation lines beginning with `>`
 are deferred. Top-level declarations, general generics, user-defined sums, explicit constructors,
 pattern matching, other builtins and code generation are outside this slice.
 

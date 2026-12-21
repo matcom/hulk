@@ -212,3 +212,25 @@ fn assignments_do_not_modify_shared_text() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn diagnostic_sites_distinguish_bindings_from_initializers() -> TestResult {
+    for (source, primary, operand) in [
+        (
+            r#"let x: Number = if (true) 1 else "error" in x / 2"#,
+            4..5,
+            16..40,
+        ),
+        ("if (true) 1 elif (0 + 1) 2 else 3", 18..23, 18..23),
+    ] {
+        let d = compile(source).err().ok_or("expected a type error")?;
+        assert_eq!((d.phase, d.code), ("check", "operand_type"));
+        assert_eq!(d.span.start.offset..d.span.end.offset, primary);
+        let details = d.operands.ok_or("missing operand details")?;
+        let [actual] = details.actual.as_slice() else {
+            return Err("expected one operand".into());
+        };
+        assert_eq!(actual.span.start.offset..actual.span.end.offset, operand);
+    }
+    Ok(())
+}
