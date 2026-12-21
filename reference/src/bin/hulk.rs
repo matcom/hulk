@@ -1,6 +1,11 @@
 use hulk_reference::{Diagnostic, Position, Program, Span, compile, run};
 use serde::Serialize;
-use std::{env, fs, io, path::Path, process::ExitCode};
+use std::{
+    env, fs,
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+};
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -33,7 +38,7 @@ fn read(path: &Path) -> Result<Program, Diagnostic> {
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() != 2 || (args[0] != "run" && args[0] != "compile") {
-        eprintln!("Usage: hulk (run|compile) FILE.hulk");
+        let _ = writeln!(io::stderr().lock(), "Usage: hulk (run|compile) FILE.hulk");
         return ExitCode::from(2);
     }
     let path = Path::new(&args[1]);
@@ -53,7 +58,8 @@ fn main() -> ExitCode {
                 diagnostics: vec![error],
             },
         };
-        if serde_json::to_writer(io::stdout().lock(), &report).is_err() {
+        let mut stdout = io::stdout().lock();
+        if serde_json::to_writer(&mut stdout, &report).is_err() || stdout.flush().is_err() {
             return ExitCode::FAILURE;
         }
         return if success {
@@ -72,9 +78,14 @@ fn main() -> ExitCode {
     }) {
         Ok(_) => ExitCode::SUCCESS,
         Err(d) => {
-            eprintln!(
+            let _ = writeln!(
+                io::stderr().lock(),
                 "{file}:{}:{}: {}[{}]: {}",
-                d.span.start.line, d.span.start.column, d.phase, d.code, d.message
+                d.span.start.line,
+                d.span.start.column,
+                d.phase,
+                d.code,
+                d.message
             );
             ExitCode::FAILURE
         }
