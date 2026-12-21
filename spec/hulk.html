@@ -129,7 +129,8 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p><strong>Coverage.</strong> Unguarded arms must cover all possible values. Reject any arm whose entire pattern is already covered by preceding unguarded arms. Both checks are static.</p>
 </div>
 <p class="rule"><strong>Products.</strong> A tuple identifies its components by position. A record identifies its fields by name.</p>
-<p class="q" id="q3b"><b>3b</b>Are product types structural and sum types nominal? How are products constructed, accessed and matched? What rules govern mutation and value equality?</p>
+<p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>type</code> declaration introduces a distinct nominal type, even when two declarations have identical representations. HULK has no type aliases.</p>
+<p class="q" id="q3b"><b>3b</b>Must literals name the nominal records they construct, or can the expected type supply the name? How are products written, accessed and matched? What rules govern mutation and value equality?</p>
 <p class="q" id="q3c"><b>3c</b>How are generic functions, bounds, variance and explicit type arguments expressed? Which recursive type definitions are valid?</p>
 <p class="q" id="q3d"><b>3d</b>How do failures propagate through <code>Result</code>? Which operations require explicit handling?</p>
 </section>
