@@ -234,3 +234,34 @@ fn diagnostic_sites_distinguish_bindings_from_initializers() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn capability_diagnostics_match_supported_concrete_types() -> TestResult {
+    use hulk_reference::Type::*;
+    let all = [
+        ("1", Number),
+        ("\"abc\"", String),
+        ("true", Boolean),
+        ("()", Unit),
+        ("readLine()", Line),
+    ];
+    for (invalid, template) in [
+        ("1 == true", "$ == $"),
+        ("true < false", "$ < $"),
+        ("print(readLine())", "print($)"),
+    ] {
+        let diagnostic = compile(invalid)
+            .err()
+            .ok_or("accepted invalid expression")?;
+        let expected = diagnostic.operands.ok_or("missing operands")?.expected;
+        for (expr, ty) in &all {
+            let source = template.replace('$', expr);
+            assert_eq!(
+                compile(&source).is_ok(),
+                expected.types.contains(ty),
+                "{source}"
+            );
+        }
+    }
+    Ok(())
+}

@@ -448,11 +448,16 @@ fn resolve<'a>(
                 let Some((fallback, branches)) = args.split_last() else {
                     return Err(arity(3));
                 };
+                let (pairs, remainder) = branches.as_chunks::<2>();
+                if pairs.is_empty() || !remainder.is_empty() {
+                    return Err(site.error(
+                        "check",
+                        "arity",
+                        "expected condition and branch pairs before else",
+                    ));
+                }
                 let mut ty = fallback.ty.clone();
-                for pair in branches.chunks_exact(2) {
-                    let [condition, body] = pair else {
-                        return Err(arity(3));
-                    };
+                for [condition, body] in pairs {
                     if condition.ty != Boolean {
                         let mut d = condition.span.error(
                             "check",

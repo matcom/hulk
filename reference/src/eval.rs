@@ -94,22 +94,34 @@ struct Evaluator<'a> {
     err: &'a mut dyn Write,
 }
 
+impl Expr {
+    fn invalid_tree(&self) -> Diagnostic {
+        self.site.error(
+            "runtime",
+            "invalid_tree",
+            "inconsistent verified expression",
+        )
+    }
+
+    fn operands<const N: usize>(&self) -> Result<&[Expr; N], Diagnostic> {
+        self.children
+            .as_slice()
+            .try_into()
+            .map_err(|_| self.invalid_tree())
+    }
+}
+
 impl Evaluator<'_> {
     fn eval(&mut self, e: &Expr) -> Result<Value, Diagnostic> {
         use Op::*;
         let io_error = |err: std::io::Error| e.site.error("runtime", "io", err.to_string());
-        // Only the verifier can construct Expr. Check its arity and value
-        // invariants here so a broken verifier cannot cause an indexing panic.
-        let invalid = || {
-            e.site.error(
-                "runtime",
-                "invalid_tree",
-                "inconsistent verified expression",
-            )
-        };
-        let children = e.children.as_slice();
-        match (&e.op, children) {
-            (Let, [bindings @ .., body]) => {
+        let invalid = || e.invalid_tree();
+        match &e.op {
+            Bind { .. } => Err(invalid()), // Only Let evaluates initializers.
+            Let => {
+                let [bindings @ .., body] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let base = self.locals.len();
                 for binding in bindings {
                     let (Bind { slot, .. }, [init]) = (&binding.op, binding.children.as_slice())
@@ -126,8 +138,12 @@ impl Evaluator<'_> {
                 self.locals.truncate(base);
                 result
             }
-            (Variable { slot, .. }, []) => self.locals.get(*slot).cloned().ok_or_else(invalid),
-            (Assign, [target, rhs]) => {
+            Variable { slot, .. } => {
+                let [] = e.operands()?;
+                self.locals.get(*slot).cloned().ok_or_else(invalid)
+            }
+            Assign => {
+                let [target, rhs] = e.operands()?;
                 let Variable {
                     slot,
                     mutable: true,
@@ -140,13 +156,15 @@ impl Evaluator<'_> {
                 *self.locals.get_mut(slot).ok_or_else(invalid)? = value.clone();
                 Ok(value)
             }
-            (Not, [child]) => {
+            Not => {
+                let [child] = e.operands()?;
                 let Value::Boolean(value) = self.eval(child)? else {
                     return Err(invalid());
                 };
                 Ok(Value::Boolean(!value))
             }
-            (And | Or, [left, right]) => {
+            And | Or => {
+                let [left, right] = e.operands()?;
                 let Value::Boolean(value) = self.eval(left)? else {
                     return Err(invalid());
                 };
@@ -156,45 +174,59 @@ impl Evaluator<'_> {
                     self.eval(right)
                 }
             }
-            (Conditional, [branches @ .., fallback]) => {
-                let mut rest = branches;
-                while let [condition, body, tail @ ..] = rest {
+            Conditional => {
+                let [branches @ .., fallback] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
+                let (pairs, remainder) = branches.as_chunks::<2>();
+                if pairs.is_empty() || !remainder.is_empty() {
+                    return Err(invalid());
+                }
+                for [condition, body] in pairs {
                     let Value::Boolean(selected) = self.eval(condition)? else {
                         return Err(invalid());
                     };
                     if selected {
                         return self.eval(body);
                     }
-                    rest = tail;
-                }
-                if !rest.is_empty() {
-                    return Err(invalid());
                 }
                 self.eval(fallback)
             }
-            (Number { value }, []) => Ok(Value::Number(*value)),
-            (Text { value }, []) => Ok(Value::Text(Arc::from(value.as_str()))),
-            (Unit, []) => Ok(Value::Unit),
-            (Group, [child]) => self.eval(child),
-            (
-                Call {
-                    builtin: Builtin::Print,
-                },
-                [child],
-            ) => {
+            Number { value } => {
+                let [] = e.operands()?;
+                Ok(Value::Number(*value))
+            }
+            Text { value } => {
+                let [] = e.operands()?;
+                Ok(Value::Text(Arc::from(value.as_str())))
+            }
+            Unit => {
+                let [] = e.operands()?;
+                Ok(Value::Unit)
+            }
+            Group => {
+                let [child] = e.operands()?;
+                self.eval(child)
+            }
+            Call {
+                builtin: Builtin::Print,
+            } => {
+                let [child] = e.operands()?;
                 let value = self.eval(child)?;
                 writeln!(self.out, "{value}")
                     .and_then(|_| self.out.flush())
                     .map_err(io_error)?;
                 Ok(Value::Unit)
             }
-            (Negate, [child]) => {
+            Negate => {
+                let [child] = e.operands()?;
                 let Value::Number(n) = self.eval(child)? else {
                     return Err(invalid());
                 };
                 Ok(Value::Number(-n))
             }
-            (Add | Subtract | Multiply | Divide | Remainder | Power, [left, right]) => {
+            Add | Subtract | Multiply | Divide | Remainder | Power => {
+                let [left, right] = e.operands()?;
                 let Value::Number(a) = self.eval(left)? else {
                     return Err(invalid());
                 };
@@ -211,21 +243,26 @@ impl Evaluator<'_> {
                     _ => return Err(invalid()),
                 }))
             }
-            (Boolean { value }, []) => Ok(Value::Boolean(*value)),
-            (Block, _) => {
+            Boolean { value } => {
+                let [] = e.operands()?;
+                Ok(Value::Boolean(*value))
+            }
+            Block => {
                 let mut last = Value::Unit;
-                for child in children {
+                for child in &e.children {
                     last = self.eval(child)?;
                 }
                 Ok(last)
             }
-            (Concat | ConcatSpace, [left, right]) => {
+            Concat | ConcatSpace => {
+                let [left, right] = e.operands()?;
                 let left = self.eval(left)?;
                 let right = self.eval(right)?;
                 let separator = if matches!(e.op, ConcatSpace) { " " } else { "" };
                 Ok(Value::Text(format!("{left}{separator}{right}").into()))
             }
-            (Equal | NotEqual, [left, right]) => {
+            Equal | NotEqual => {
+                let [left, right] = e.operands()?;
                 let equal = self.eval(left)? == self.eval(right)?;
                 Ok(Value::Boolean(if matches!(e.op, Equal) {
                     equal
@@ -233,7 +270,8 @@ impl Evaluator<'_> {
                     !equal
                 }))
             }
-            (Less | LessEqual | Greater | GreaterEqual, [left, right]) => {
+            Less | LessEqual | Greater | GreaterEqual => {
+                let [left, right] = e.operands()?;
                 let order = match (self.eval(left)?, self.eval(right)?) {
                     (Value::Number(a), Value::Number(b)) => a.partial_cmp(&b),
                     (Value::Text(a), Value::Text(b)) => Some(a.cmp(&b)),
@@ -251,12 +289,10 @@ impl Evaluator<'_> {
                     _ => return Err(invalid()),
                 }))
             }
-            (
-                Call {
-                    builtin: Builtin::Debug { expression },
-                },
-                [child],
-            ) => {
+            Call {
+                builtin: Builtin::Debug { expression },
+            } => {
+                let [child] = e.operands()?;
                 let value = self.eval(child)?;
                 let shown = match &value {
                     Value::Text(s) => format!(
@@ -273,12 +309,10 @@ impl Evaluator<'_> {
                     .map_err(io_error)?;
                 Ok(value)
             }
-            (
-                Call {
-                    builtin: Builtin::ReadLine,
-                },
-                [],
-            ) => {
+            Call {
+                builtin: Builtin::ReadLine,
+            } => {
+                let [] = e.operands()?;
                 let mut line = String::new();
                 if self.input.read_line(&mut line).map_err(io_error)? == 0 {
                     return Ok(Value::Line(None));
@@ -291,7 +325,8 @@ impl Evaluator<'_> {
                 }
                 Ok(Value::Line(Some(line.into())))
             }
-            (Extract { expression }, [child]) => {
+            Extract { expression } => {
+                let [child] = e.operands()?;
                 let Value::Line(line) = self.eval(child)? else {
                     return Err(invalid());
                 };
@@ -303,7 +338,6 @@ impl Evaluator<'_> {
                     )
                 })
             }
-            _ => Err(invalid()),
         }
     }
 }
