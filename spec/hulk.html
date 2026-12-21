@@ -102,9 +102,8 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <aside id="scope" class="overview">
 <small>Scope · agreed</small>
 <p>HULK includes all six areas below. Foreign-language interoperability is out of scope. The standard library provides higher-level collections and file utilities.</p>
-<div class="direction"><strong>First decision · programming model</strong>
-<p>Can a program start with <code>print("Hello world")</code> and grow into verified, concurrent code without switching language modes?</p>
-<p><strong>Proposed.</strong> Use one language. Infer routine effects and lifetimes. Require annotations where inference cannot establish safety. Generate proof obligations for declared guarantees.</p></div>
+<div class="direction"><strong>One language · inference by default</strong>
+<p>Simple programs and verified concurrent programs follow the same rules. The compiler infers types, effects and lifetimes where possible. Declared guarantees are binding.</p></div>
 <p class="guide">Read the six design questions first. Expand a syntax sketch to see one possible spelling. The Rules view contains only agreed semantics.</p>
 </aside>
 <section id="programs">
@@ -120,6 +119,8 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 </div>
 <div class="rule">
 <pre><span class="fn">print</span>(<span class="str">"Hello world"</span>)</pre>
+<p><strong>Programming model.</strong> HULK is statically typed. Inference is the default for types, effects and lifetimes. Annotations, including explicit ownership information, are required when inference cannot establish the necessary facts. Compiler modes cannot change the language rules.</p>
+<p><strong>Verification.</strong> Contracts are optional. A declared contract creates proof obligations. When automatic verification cannot discharge an obligation, the program must supply explicit evidence.</p>
 <p>A program consists of declarations followed by one entry expression. The declarations and final semicolon are optional. Every computation is an expression. The value of the entry expression is the program’s result. HULK does not print it automatically.</p>
 <details><summary>Syntax · program and expressions</summary>
 <p>Quoted text denotes tokens. Postfix <code>?</code>, <code>*</code> and <code>+</code> mean optional, zero or more, and one or more. Each fragment describes the forms in its section.</p>
