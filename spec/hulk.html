@@ -40,6 +40,16 @@ pre{margin:.72rem 0;padding:.74rem .9rem;border-left:3px solid #388678;backgroun
 .fn{color:#085786}.str,.num{color:#9e3b10}.key{color:#693996;font-weight:600}.bind{color:#066451}
 .q{font-size:.94rem;color:var(--amber);padding:.32rem .3rem .32rem .72rem;border-left:2px solid #d6a165;margin:.35rem 0}
 .q b{font-size:.8rem}
+summary{cursor:pointer;color:var(--accent);font:500 .86rem Inter,sans-serif;padding:.5rem 0}
+details pre{margin-top:0}
+.draft{margin:.5rem 0;border-left:2px solid #d6a165;padding-left:.72rem}
+.draft small{font-size:.74rem;letter-spacing:.06em;color:var(--amber)}
+.draft pre{margin:.25rem 0;border:none}
+.draft dl{display:grid;grid-template-columns:auto 1fr;gap:.22rem .7rem;margin:.25rem 0 .65rem}
+.draft dt{color:var(--muted);font-size:.84rem;line-height:1.75}
+.draft dd{margin:0;min-width:0}
+.draft code{color:var(--ink)}
+body[data-view=rules] .draft{display:none}
 .q code{color:inherit}
 .q:target{background:#fff1d9;outline:1px solid #d6a165}
 body[data-view=rules] .q,body[data-view=rules] .bar a,body[data-view=rules] section:not(:has(.rule)),body[data-view=rules] nav a.empty,body[data-view=open] .rule{display:none}
@@ -82,6 +92,13 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <div class="rule">
 <pre><span class="fn">print</span>(<span class="str">"Hello world"</span>)</pre>
 <p>A program consists of declarations followed by one entry expression. The declarations and final semicolon are optional. Every computation is an expression. The value of the entry expression is the program’s result. HULK does not print it automatically.</p>
+<details><summary>Syntax · program and expressions</summary>
+<p>Quoted text denotes tokens. Postfix <code>?</code>, <code>*</code> and <code>+</code> mean optional, zero or more, and one or more. Each fragment describes the forms in its section.</p>
+<pre>program    ::= declaration* expr ";"?
+call       ::= name "(" args? ")"
+method     ::= expr "." call
+args       ::= expr ("," expr)*
+extraction ::= expr "!"</pre></details>
 <p><strong>Values.</strong> Integer and decimal literals have type <code>Number</code>. Division may yield a fractional value. <code>* /</code> bind more tightly than <code>+ -</code>. Each pair groups to the left. Comparisons yield a <code>Boolean</code>, either <code>true</code> or <code>false</code>. Type checking precedes execution.</p>
 <p><strong>Strings.</strong> <code>@</code> joins the printed forms of its operands. <code>@@</code> inserts one space. String equality compares Unicode scalar sequences exactly. <code>lower()</code> uses full, locale-independent Unicode lowercasing. <code>reversed()</code> reverses scalars. Neither normalizes text.</p>
 <p><strong>Output.</strong> <code>print(e)</code> writes the value and a newline to standard output and returns <code>()</code>, the only value of <code>Unit</code>. <code>debug(e)</code> writes the expression and its value to standard error and returns that value. Both evaluate <code>e</code> once.</p>
@@ -96,6 +113,16 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <section id="control">
 <h2><a href="#control">02</a>Control and functions</h2>
 <div class="rule">
+<details><summary>Syntax · bindings, branches and functions</summary>
+<pre>binding  ::= "<span class="key">let</span>" name annotation?
+             "=" expr "<span class="key">in</span>" expr
+choice   ::= "<span class="key">if</span>" "(" expr ")" expr
+             "<span class="key">else</span>" expr
+function ::= "<span class="key">function</span>" name "(" params?
+             ")" annotation? "=&gt;" expr ";"
+params   ::= param ("," param)*
+param    ::= name annotation?
+annotation ::= ":" type</pre></details>
 <p><strong>Bindings.</strong> <code>let x = e in body</code> evaluates <code>e</code> once and binds its value to <code>x</code> in <code>body</code>. The whole expression has the type and value of <code>body</code>. An annotation in <code>let x: T = e in body</code> checks <code>e</code> against <code>T</code>.</p>
 <p><strong>Choice.</strong> <code>if (c) a else b</code> requires a <code>Boolean</code> condition and two branches. Both branches are checked. Only the selected branch runs.</p>
 <p><strong>Branch types.</strong> For <code>if</code> and <code>match</code>, check every branch against the expected type, if any. Otherwise infer the union of the branch types. No implicit conversion occurs. <code>∪</code> is specification notation only.</p>
@@ -114,6 +141,18 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <pre><span class="key">type</span> <span class="key">Option</span>&lt;T&gt; = <span class="fn">Some</span>(T) | <span class="key">None</span>;
 <span class="key">type</span> <span class="key">Result</span>&lt;T, <span class="key">E</span>&gt; = <span class="fn">Ok</span>(T) | <span class="fn">Err</span>(<span class="key">E</span>);
 <span class="key">type</span> <span class="key">List</span>&lt;T&gt; = <span class="key">Nil</span> | <span class="fn">Cons</span>(T, <span class="key">List</span>&lt;T&gt;);</pre>
+<details><summary>Syntax · sum types and pattern matching</summary>
+<pre>sum     ::= "<span class="key">type</span>" name typeParams? "="
+            variant ("|" variant)* ";"
+typeParams ::= "&lt;" name ("," name)* "&gt;"
+variant ::= name ("(" types ")")?
+types   ::= type ("," type)*
+match   ::= "<span class="key">match</span>" "(" expr ")" "{" arm+ "}"
+arm     ::= pattern ("<span class="key">if</span>" expr)? "=&gt;" expr ";"
+pattern ::= literal | "_" | "?" name
+          | ctor ("(" patterns ")")?
+ctor    ::= (name ".")? name
+patterns ::= pattern ("," pattern)*</pre></details>
 <p><strong>Sums.</strong> Each alternative declares a constructor. <code>Option</code> and <code>Result</code> are predefined generic sums with the same rules as user-defined sums.</p>
 <p><strong>Recursion.</strong> Type declarations may refer to themselves and to one another in any order. The compiler chooses the representation of recursive fields.</p>
 <p><strong>Constructors.</strong> Different types may share a constructor name. If several visible constructors have the same name, qualify it, as in <code>Color.Red</code>. The expected type does not resolve a name collision.</p>
@@ -131,7 +170,27 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p class="rule"><strong>Products.</strong> A tuple identifies its components by position. A record identifies its fields by name.</p>
 <p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>type</code> declaration introduces a distinct nominal type, even when two declarations have identical representations. HULK has no type aliases.</p>
 <p class="rule"><strong>Record literals.</strong> A literal may name a nominal record type explicitly. If the name is omitted, the expected type can supply it. Otherwise the literal produces an anonymous record. An expected type does not implicitly convert an existing anonymous record to a nominal type.</p>
-<p class="q" id="q3b"><b>3b</b>Does field order affect record types or evaluation? How are products written, accessed and matched? What rules govern mutation and value equality?</p>
+<p class="rule"><strong>Field order.</strong> Field order does not affect record type identity. Initializers run from left to right in source order, regardless of declaration order or memory layout. The compiler chooses the layout.</p>
+<div class="q" id="q3b"><b>3b</b>Should we adopt the tuple and record syntax below? What rules govern mutation and value equality?</div>
+<div class="draft">
+<small>Proposed syntax · tuples</small>
+<dl>
+<dt>Type</dt><dd><code>(<span class="key">Number</span>, <span class="key">String</span>)</code></dd>
+<dt>Literal</dt><dd><code>(<span class="num">1</span>, <span class="str">"one"</span>)</code></dd>
+<dt>Access</dt><dd><code>pair.<span class="num">0</span></code></dd>
+<dt>Pattern</dt><dd><code>(<span class="bind">?n</span>, <span class="bind">?label</span>)</code></dd>
+</dl>
+<small>Proposed syntax · records</small>
+<dl>
+<dt>Type</dt><dd><code>{ x: <span class="key">Number</span>, y: <span class="key">Number</span> }</code></dd>
+<dt>Declaration</dt><dd><code><span class="key">type</span> <span class="key">Point</span> = { x: <span class="key">Number</span>, y: <span class="key">Number</span> };</code></dd>
+<dt>Anonymous</dt><dd><code>{ x: <span class="num">1</span>, y: <span class="num">2</span> }</code></dd>
+<dt>Explicit</dt><dd><code><span class="key">Point</span> { x: <span class="num">1</span>, y: <span class="num">2</span> }</code></dd>
+<dt>Contextual</dt><dd><code><span class="key">let</span> p: <span class="key">Point</span> = { y: <span class="num">2</span>, x: <span class="num">1</span> } <span class="key">in</span> p.x</code></dd>
+<dt>Access</dt><dd><code>p.x</code></dd>
+<dt>Pattern</dt><dd><code>{ x: <span class="bind">?a</span>, y: <span class="bind">?b</span> }</code></dd>
+</dl>
+</div>
 <p class="q" id="q3c"><b>3c</b>How are generic functions, bounds, variance and explicit type arguments expressed? Which recursive type definitions are valid?</p>
 <p class="q" id="q3d"><b>3d</b>How do failures propagate through <code>Result</code>? Which operations require explicit handling?</p>
 </section>
