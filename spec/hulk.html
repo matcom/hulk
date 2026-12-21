@@ -71,7 +71,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <a href="#programs">01 · Programs &amp; values</a>
 <a href="#control">02 · Control &amp; functions</a>
 <a href="#data">03 · Data &amp; patterns</a>
-<a href="#objects">04 · Objects &amp; collections</a>
+<a href="#objects">04 · Objects &amp; abstraction</a>
 <a href="#contracts">05 · Contracts &amp; proofs</a>
 <a href="#macros">06 · Macros</a>
 </nav>
@@ -114,8 +114,8 @@ extraction ::= expr "!"</pre></details>
              "=" expr "<span class="key">in</span>" expr
 choice   ::= "<span class="key">if</span>" "(" expr ")" expr
              "<span class="key">else</span>" expr
-function ::= "<span class="key">function</span>" name "(" params?
-             ")" annotation? "=&gt;" expr ";"
+function ::= "<span class="key">function</span>" name typeParams?
+             formals annotation? "=&gt;" expr ";"
 params   ::= param ("," param)*
 param    ::= name annotation?
 annotation ::= ":" type</pre></details>
@@ -133,7 +133,7 @@ annotation ::= ":" type</pre></details>
 </section>
 <section id="data">
 <h2><a href="#data">03</a>Data and patterns</h2>
-<p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>data</code> or <code>type</code> declaration introduces a distinct nominal type. Both forms support type parameters, protocol conformance and contracts. HULK has no type aliases.</p>
+<p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>data</code> or <code>type</code> declaration introduces a distinct nominal type. Both forms support type parameters, explicit interface implementations and contracts. HULK has no type aliases.</p>
 <p class="rule"><strong>Data values.</strong> <code>data</code> declares an immutable product or a closed sum. Values have no instance identity. Data types support pattern matching and do not participate in class inheritance. Define their operations as external functions.</p>
 <p class="rule"><strong>Shallow immutability.</strong> A component cannot be reassigned. It may hold a reference to a mutable object. In a value of type <code>Option&lt;Person&gt;</code>, <code>Some(p)</code> always refers to the same person, even if a method changes that person’s name. A contract cannot infer that the object’s state is unchanged from the enclosing value’s immutability alone.</p>
 <div class="rule">
@@ -148,7 +148,8 @@ shape   ::= tupleType | recordType
 tupleType ::= "(" type "," types ")"
 recordType ::= "{" member ("," member)* "}"
 member  ::= name ":" type
-typeParams ::= "&lt;" name ("," name)* "&gt;"
+typeParams ::= "&lt;" paramT ("," paramT)* "&gt;"
+paramT ::= name (":" constraint)?
 variant ::= name ("(" types ")")?
 types   ::= type ("," type)*
 match   ::= "<span class="key">match</span>" "(" expr ")" "{" arm+ "}"
@@ -201,11 +202,11 @@ field ::= name ":" pattern</pre></details>
 <p class="rule"><strong>Bounds.</strong> For a tuple or vector of length <code>n</code>, an index <code>i</code> must satisfy <code>0 ≤ i &lt; n</code>. A statically known violation is a compile-time error. Otherwise, check the index at runtime and raise a runtime failure if it is out of range. The compiler may omit the check for an index proven to be in range.</p>
 <p class="rule"><strong>Record literals.</strong> A literal may name a nominal record type explicitly. If the name is omitted, the expected type can supply it. Otherwise the literal produces an anonymous record. An expected type does not implicitly convert an existing anonymous record to a nominal type.</p>
 <p class="rule"><strong>Field order.</strong> Field order does not affect record type identity. Initializers run from left to right in source order, regardless of declaration order or memory layout. The compiler chooses the layout.</p>
-<p class="q" id="q3c"><b>3c</b>How are generic functions, bounds, variance and explicit type arguments expressed? Which recursive type definitions are valid?</p>
+<p class="q" id="q3c"><b>3c</b>How do multiple bounds, variance and explicit type arguments work? Which recursive type definitions are valid?</p>
 <p class="q" id="q3d"><b>3d</b>How do failures propagate through <code>Result</code>? Which operations require explicit handling?</p>
 </section>
 <section id="objects">
-<h2><a href="#objects">04</a>Objects and collections</h2>
+<h2><a href="#objects">04</a>Objects, protocols and interfaces</h2>
 <div class="rule">
 <pre><span class="key">type</span> <span class="key">Person</span>(name: <span class="key">String</span>) {
     name = name;
@@ -215,7 +216,7 @@ field ::= name ":" pattern</pre></details>
 
 <span class="key">new</span> <span class="fn">Person</span>(<span class="str">"Ada"</span>)</pre>
 <p><strong>Objects.</strong> <code>type</code> declares an object type. Each <code>new</code> creates a fresh instance. Assigning an object copies its reference. By default, two references compare equal exactly when they denote the same instance.</p>
-<p><strong>Methods.</strong> Only <code>type</code> declarations introduce methods. A call <code>obj.m(args)</code> invokes a method of the receiver. Calling an operation on a data value uses ordinary function syntax, as in <code>expect(option, message)</code>.</p>
+<p><strong>Methods.</strong> Only <code>type</code> declarations introduce methods. A call <code>obj.m(args)</code> invokes a method of the receiver. Free functions on data values use ordinary call syntax, as in <code>expect(option, message)</code>.</p>
 <p><strong>State.</strong> Attributes are private and may change through methods. In a method, <code>self</code> denotes the receiver. Updating <code>self.name</code> with <code>:=</code> changes the state visible through all references to that object.</p>
 <p><strong>Inheritance.</strong> A type may extend one parent with <code>inherits</code>. Method calls use dynamic dispatch. The receiver’s runtime type determines the most specific applicable override.</p>
 <details><summary>Syntax · objects and methods</summary>
@@ -229,10 +230,38 @@ methodDecl ::= name formals annotation?
                "=&gt;" expr ";"
 create  ::= "<span class="key">new</span>" name arguments
 arguments ::= "(" args? ")"</pre></details>
+<p><strong>Protocols.</strong> A protocol is a structural type. An object conforms implicitly when its public methods satisfy the required signatures. A protocol name can be used as a parameter, variable or result type. Data values have no methods and do not conform directly.</p>
+<pre><span class="key">protocol</span> <span class="key">Reader</span> {
+    <span class="fn">read</span>(): <span class="key">Option</span>&lt;<span class="key">String</span>&gt;;
+}
+
+<span class="key">function</span> <span class="fn">readOne</span>(r: <span class="key">Reader</span>) =&gt; r.<span class="fn">read</span>();</pre>
+<p><strong>Interfaces.</strong> An interface is a nominal constraint on a type parameter. An explicit <code>impl</code> supplies its operations for a particular type. Matching signatures alone do not imply conformance. <code>Self</code> denotes the implementing type. Operations may take zero or more arguments and introduce no instance methods.</p>
+<pre><span class="key">interface</span> <span class="key">Additive</span> {
+    <span class="fn">zero</span>(): <span class="key">Self</span>;
+    <span class="fn">add</span>(<span class="key">Self</span>, <span class="key">Self</span>): <span class="key">Self</span>;
+}
+
+<span class="key">impl</span> <span class="key">Additive</span> <span class="key">for</span> <span class="key">Number</span> {
+    <span class="fn">zero</span>() =&gt; <span class="num">0</span>;
+    <span class="fn">add</span>(a, b) =&gt; a + b;
+}</pre>
+<p><strong>Bounds.</strong> In <code>&lt;T: Additive&gt;</code>, values have type <code>T</code>. The bound makes the interface operations available for <code>T</code>. Using <code>Additive</code> itself as a value type, as in <code>let x: Additive = 42 in x</code>, is a static error.</p>
+<details><summary>Syntax · protocols and interfaces</summary>
+<pre>protocolDecl ::= "<span class="key">protocol</span>" name typeParams?
+                 "{" methodSig* "}"
+methodSig ::= name formals ":" type ";"
+interfaceDecl ::= "<span class="key">interface</span>" name typeParams?
+                  "{" operation* "}"
+operation ::= name "(" types? ")" ":" type ";"
+constraint ::= name ("&lt;" types "&gt;")?
+implDecl ::= "<span class="key">impl</span>" constraint "<span class="key">for</span>" type
+             "{" definition* "}"
+definition ::= name formals "=&gt;" expr ";"</pre></details>
 </div>
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
-<p class="q" id="q4c"><b>4c</b>How do external functions satisfy protocol requirements for data values? How are implementations selected for values and objects?</p>
+<p class="q" id="q4c"><b>4c</b>Must each interface and implementing type have a unique implementation? Which modules may declare one? How are operations selected and called?</p>
 <p class="q" id="q4d"><b>4d</b>What operations define an iterator? How do exhaustion, ranges, generators and the expansion of <code>for</code> work?</p>
 <p class="q" id="q4e"><b>4e</b>Which collections are built in? How are literals, indexing, updates, iteration order and comprehensions defined?</p>
 </section>
@@ -240,7 +269,7 @@ arguments ::= "(" args? ")"</pre></details>
 <h2><a href="#contracts">05</a>Contracts and verification</h2>
 <p class="q" id="q5a"><b>5a</b>How are preconditions, postconditions, results and prior state expressed? What must the caller and the implementation prove?</p>
 <p class="q" id="q5b"><b>5b</b>Which expressions are legal in contracts? How are effects, permitted writes, aliases and object invariants tracked?</p>
-<p class="q" id="q5c"><b>5c</b>What must an override or protocol implementation prove about inherited contracts?</p>
+<p class="q" id="q5c"><b>5c</b>What must overrides and protocol methods prove? Which laws must each interface implementation establish?</p>
 <p class="q" id="q5d"><b>5d</b>Which obligations establish loop invariants and termination for loops and recursion?</p>
 <p class="q" id="q5e"><b>5e</b>Which evidence, refinements and proof rules does the verifier accept? When is a runtime check allowed? What happens if a proof is missing?</p>
 </section>
