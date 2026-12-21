@@ -3,7 +3,18 @@ use crate::{
     lexer::{Kind, Token},
 };
 
+pub enum Form<'a> {
+    Plain,
+    Variable,
+    Not,
+    Binding {
+        mutable: bool,
+        annotation: Option<&'a Token<'a>>,
+    },
+}
+
 pub struct Syntax<'a> {
+    pub form: Form<'a>,
     pub token: &'a Token<'a>,
     pub span: Span,
     pub children: Vec<Syntax<'a>>,
@@ -20,14 +31,29 @@ const LIMIT: usize = 96;
 
 fn infix(text: &str) -> Option<(u8, u8)> {
     Some(match text {
-        "==" | "!=" => (1, 2),
-        "<" | "<=" | ">" | ">=" => (3, 4),
-        "@" | "@@" => (5, 6),
-        "+" | "-" => (7, 8),
-        "*" | "/" | "%" => (9, 10),
-        "^" => (13, 13),
+        ":=" => (1, 1),
+        "|" => (2, 3),
+        "&" => (4, 5),
+        "==" | "!=" => (6, 7),
+        "<" | "<=" | ">" | ">=" => (8, 9),
+        "@" | "@@" => (10, 11),
+        "+" | "-" => (12, 13),
+        "*" | "/" | "%" => (14, 15),
+        "^" => (18, 18),
         _ => return None,
     })
+}
+
+fn comparison(text: &str) -> bool {
+    matches!(text, "==" | "!=" | "<" | "<=" | ">" | ">=")
+}
+
+fn identifier(token: &Token) -> bool {
+    matches!(token.kind, Kind::Name(_))
+        && !matches!(
+            token.text,
+            "let" | "mut" | "in" | "if" | "elif" | "else" | "true" | "false"
+        )
 }
 
 pub fn parse<'a>(tokens: &'a [Token<'a>]) -> Result<Syntax<'a>, Diagnostic> {
@@ -64,6 +90,36 @@ impl<'a> Parser<'a> {
             .error("parse", "expected_token", format!("expected {expected}")))
     }
 
+    fn name(&mut self) -> Result<&'a Token<'a>, Diagnostic> {
+        let token = self.peek();
+        if !identifier(token) {
+            return Err(token
+                .span
+                .error("parse", "expected_name", "expected a name"));
+        }
+        self.index += 1;
+        Ok(token)
+    }
+
+    fn binding(&mut self, depth: usize) -> Result<Syntax<'a>, Diagnostic> {
+        let start = self.peek().span;
+        let mutable = self.accept("mut");
+        let name = self.name()?;
+        let annotation = if self.accept(":") {
+            Some(self.name()?)
+        } else {
+            None
+        };
+        self.require("=")?;
+        let value = self.expr(0, depth + 1)?;
+        let mut node = self.node(name, start, vec![value])?;
+        node.form = Form::Binding {
+            mutable,
+            annotation,
+        };
+        Ok(node)
+    }
+
     fn expr(&mut self, min: u8, depth: usize) -> Result<Syntax<'a>, Diagnostic> {
         let token = self.peek();
         if depth >= LIMIT {
@@ -73,7 +129,35 @@ impl<'a> Parser<'a> {
         }
         self.index += 1;
         let mut children = Vec::new();
+        let mut form = Form::Plain;
         match token.text {
+            "let" => {
+                loop {
+                    children.push(self.binding(depth + 1)?);
+                    if !self.accept(",") {
+                        break;
+                    }
+                }
+                self.require("in")?;
+                children.push(self.expr(0, depth + 1)?);
+            }
+            "if" => {
+                loop {
+                    self.require("(")?;
+                    children.push(self.expr(0, depth + 1)?);
+                    self.require(")")?;
+                    children.push(self.expr(0, depth + 1)?);
+                    if !self.accept("elif") {
+                        break;
+                    }
+                }
+                self.require("else")?;
+                children.push(self.expr(0, depth + 1)?);
+            }
+            "!" => {
+                form = Form::Not;
+                children.push(self.expr(16, depth + 1)?);
+            }
             "(" => {
                 if !self.accept(")") {
                     children.push(self.expr(0, depth + 1)?);
@@ -89,13 +173,14 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            "-" => children.push(self.expr(11, depth + 1)?),
+            "-" => children.push(self.expr(16, depth + 1)?),
             "true" | "false" => {}
             _ => match token.kind {
                 Kind::Number(_) | Kind::Text(_) => {}
-                Kind::Name(_) => {
-                    self.require("(")?;
-                    if !self.accept(")") {
+                Kind::Name(_) if identifier(token) => {
+                    if !self.accept("(") {
+                        form = Form::Variable;
+                    } else if !self.accept(")") {
                         loop {
                             children.push(self.expr(0, depth + 1)?);
                             if !self.accept(",") {
@@ -115,6 +200,7 @@ impl<'a> Parser<'a> {
             },
         }
         let mut left = self.node(token, token.span, children)?;
+        left.form = form;
         loop {
             let op = self.peek();
             let span = left.span;
@@ -130,11 +216,7 @@ impl<'a> Parser<'a> {
             }
             self.index += 1;
             let right = self.expr(rbp, depth + 1)?;
-            if lbp <= 3
-                && [&left, &right]
-                    .iter()
-                    .any(|e| infix(e.token.text).is_some_and(|(p, _)| p <= 3))
-            {
+            if comparison(op.text) && [&left, &right].iter().any(|e| comparison(e.token.text)) {
                 return Err(op.span.error(
                     "parse",
                     "chained_comparison",
@@ -158,6 +240,7 @@ impl<'a> Parser<'a> {
             return Err(span.error("parse", "nesting_limit", "expression too deeply nested"));
         }
         Ok(Syntax {
+            form: Form::Plain,
             token,
             span,
             children,

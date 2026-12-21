@@ -7,7 +7,7 @@ use std::{
     io::{BufRead, Write},
 };
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Number(f64),
     Text(String),
@@ -77,16 +77,23 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Value, Diagnostic> {
-    Streams { input, out, err }.eval(&program.root)
+    Evaluator {
+        input,
+        out,
+        err,
+        locals: Vec::new(),
+    }
+    .eval(&program.root)
 }
 
-struct Streams<'a> {
+struct Evaluator<'a> {
+    locals: Vec<Value>,
     input: &'a mut dyn BufRead,
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
 }
 
-impl Streams<'_> {
+impl Evaluator<'_> {
     fn eval(&mut self, e: &Expr) -> Result<Value, Diagnostic> {
         use Op::*;
         let io_error = |err: std::io::Error| e.site.error("runtime", "io", err.to_string());
@@ -101,6 +108,69 @@ impl Streams<'_> {
         };
         let children = e.children.as_slice();
         match (&e.op, children) {
+            (Let, [bindings @ .., body]) => {
+                let base = self.locals.len();
+                for binding in bindings {
+                    let (Bind { slot, .. }, [init]) = (&binding.op, binding.children.as_slice())
+                    else {
+                        return Err(invalid());
+                    };
+                    if *slot != self.locals.len() {
+                        return Err(invalid());
+                    }
+                    let value = self.eval(init)?;
+                    self.locals.push(value);
+                }
+                let result = self.eval(body);
+                self.locals.truncate(base);
+                result
+            }
+            (Variable { slot, .. }, []) => self.locals.get(*slot).cloned().ok_or_else(invalid),
+            (Assign, [target, rhs]) => {
+                let Variable {
+                    slot,
+                    mutable: true,
+                    ..
+                } = target.op
+                else {
+                    return Err(invalid());
+                };
+                let value = self.eval(rhs)?;
+                *self.locals.get_mut(slot).ok_or_else(invalid)? = value.clone();
+                Ok(value)
+            }
+            (Not, [child]) => {
+                let Value::Boolean(value) = self.eval(child)? else {
+                    return Err(invalid());
+                };
+                Ok(Value::Boolean(!value))
+            }
+            (And | Or, [left, right]) => {
+                let Value::Boolean(value) = self.eval(left)? else {
+                    return Err(invalid());
+                };
+                if value == matches!(e.op, Or) {
+                    Ok(Value::Boolean(value))
+                } else {
+                    self.eval(right)
+                }
+            }
+            (Conditional, [branches @ .., fallback]) => {
+                let mut rest = branches;
+                while let [condition, body, tail @ ..] = rest {
+                    let Value::Boolean(selected) = self.eval(condition)? else {
+                        return Err(invalid());
+                    };
+                    if selected {
+                        return self.eval(body);
+                    }
+                    rest = tail;
+                }
+                if !rest.is_empty() {
+                    return Err(invalid());
+                }
+                self.eval(fallback)
+            }
             (Number { value }, []) => Ok(Value::Number(*value)),
             (Text { value }, []) => Ok(Value::Text(value.clone())),
             (Unit, []) => Ok(Value::Unit),

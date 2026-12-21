@@ -144,7 +144,9 @@ An `if` is an expression. Each condition must have type `Boolean`. HULK tests th
 
 You can write any number of `elif` branches. The final `else` is required. In a nested conditional, each `else` belongs to the nearest unfinished `if`.
 
-Change `91` to `90` and the program prints `85 at target`. With `89` it prints `84.5 below target`.
+In `if (true) 10 else 4 + 2`, the addition belongs to the final branch. The result is `10`. Write `(if (true) 10 else 4) + 2` to get `12`.
+
+In the average program, change `91` to `90` and the program prints `85 at target`. With `89` it prints `84.5 below target`.
 
 ## Branch evaluation and types
 

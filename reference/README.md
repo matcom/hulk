@@ -1,4 +1,4 @@
-# Programming HULK · Expressions
+# Programming HULK · Reference compiler
 
 Run these commands from the repository root with Rust 2024 edition support.
 This crate is independent of the legacy compiler course and BANNER.
@@ -54,7 +54,7 @@ For a file named `example.hulk` containing just `2`, the result is
 
 The runtime walks this same tree. Every node has a full expression `span`,
 the principal token's `site` (for example the postfix `!`), a static `type`,
-a resolved `kind` and an array of `children` in evaluation order. Ranges
+a resolved `kind` and an array of `children` in source order. Some children are skipped at runtime. Ranges
 include the start and exclude the end. UTF-8 byte offsets start at zero.
 Lines and Unicode scalar columns start at one. LF starts a new line.
 
@@ -67,6 +67,18 @@ Lines and Unicode scalar columns start at one. LF starts a new line.
 | `equal`, `not_equal`, `less`, `less_equal`, `greater`, `greater_equal` | Two operands of the same comparable type, returning Boolean. |
 | `call` | `builtin.name` is `print`, `debug` or `readLine`. The first two take one child. For debug, `builtin.expression` preserves the argument's spelling with comments and whitespace collapsed. |
 | `extract` | One `Option<String>` child yields a String or fails at the operator. `expression` is the normalized source of the extraction. |
+| `let` | Sequential `bind` children followed by the body. The body determines the result. |
+| `bind` | One initializer. The new `name`, `slot`, `mutable` flag and optional `annotation` apply after the initializer. |
+| `variable` | The resolved `name`, lexical `slot` and `mutable` flag. Slots count from zero and can be reused after a scope ends. |
+| `assign` | A writable variable and a value. Returns the stored value with the destination type. |
+| `not`, `and`, `or` | Boolean negation, short-circuit conjunction and disjunction. |
+| `conditional` | Alternating conditions and branch bodies followed by the fallback. Stop at the first true condition. |
+
+The checker visits every branch. Inferred unions are flat, with duplicates
+removed. The JSON type string lists their members in the order Number,
+String, Boolean, Unit, Option<String>, separated by ` | `. A variable can
+receive a value only if its type admits every possible source type.
+A comparison requires a valid comparison for every possible operand pair.
 
 The original source includes comments and whitespace. For `1+` at EOF
 the response contains diagnostics and omits the program entirely.
@@ -101,8 +113,8 @@ are `Unit` at byte range [0, 8) and `Number` at [11, 12).
 | --- | --- |
 | `file` | `read_file` for inaccessible or invalid UTF-8 files, located at the start |
 | `lex` | `invalid_number`, `invalid_escape`, `unterminated_string`, `unexpected_character` |
-| `parse` | `expected_token`, `expected_expression`, `chained_comparison`, `nesting_limit` |
-| `check` | `unknown_function`, `arity`, `operand_type` |
+| `parse` | `expected_token`, `expected_name`, `expected_expression`, `chained_comparison`, `nesting_limit` |
+| `check` | `unknown_function`, `unknown_variable`, `unknown_type`, `arity`, `operand_type`, `read_only`, `invalid_target` |
 
 ## Scope and verification
 
@@ -116,8 +128,9 @@ support ordering. Extract the line with `!` before printing, debugging or
 concatenating it. Extraction uses Rust Option directly and reports
 `empty_option` at EOF.
 
-Entry documentation lines beginning with `>` are deferred. Declarations,
-bindings, general generics, user-defined sums, explicit constructors,
+Local annotations support Number, String, Boolean and Unit. The compiler
+infers option and union types. Entry documentation lines beginning with `>`
+are deferred. Top-level declarations, general generics, user-defined sums, explicit constructors,
 pattern matching, other builtins and code generation are outside this slice.
 
 Each nested expression adds a JSON object and a children array. With the
@@ -142,7 +155,7 @@ make -C spec book
 
 The book command needs Scriptorium on PATH and its Python environment
 (set PYTHON if necessary). It runs the checker tests and builds the private
-Cargo example adapter. Each case in `spec/examples/01-expressions.json`
+Cargo example adapter. Each case in `spec/examples/*.json`
 runs in a fresh process against the corresponding Markdown fence. The
 adapter records the return value, type, both program streams and any
 failure separately. The build writes `spec/build/expressions.html` and

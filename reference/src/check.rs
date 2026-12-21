@@ -1,36 +1,51 @@
 use crate::{
     Diagnostic, Span,
     lexer::{Kind, Token},
-    parser::Syntax,
+    parser::{Form, Syntax},
 };
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
 pub struct Program {
     source: String,
-    pub(crate) root: Expr,
+    pub(crate) root: Box<Expr>,
 }
 
 impl Program {
     pub fn result_type(&self) -> Type {
-        self.root.ty
+        self.root.ty.clone()
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Type {
     Number,
     String,
     Boolean,
     Unit,
-    #[serde(rename = "Option<String>")]
     Line,
+    Union(Vec<Type>),
+}
+
+impl Serialize for Type {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
 }
 
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Line => f.write_str("Option<String>"),
+            Self::Union(types) => {
+                for (i, ty) in types.iter().enumerate() {
+                    if i != 0 {
+                        f.write_str(" | ")?;
+                    }
+                    ty.fmt(f)?;
+                }
+                Ok(())
+            }
             _ => write!(f, "{self:?}"),
         }
     }
@@ -44,12 +59,43 @@ enum Capability {
 }
 
 impl Type {
-    fn supports(self, capability: Capability) -> bool {
+    fn accepts(&self, source: &Type) -> bool {
+        match (self, source) {
+            (_, Self::Union(types)) => types.iter().all(|t| self.accepts(t)),
+            (Self::Union(types), _) => types.contains(source),
+            _ => self == source,
+        }
+    }
+
+    fn join(&self, other: &Type) -> Type {
+        if self.accepts(other) {
+            return self.clone();
+        }
+        if other.accepts(self) {
+            return other.clone();
+        }
+        let mut members = Vec::new();
+        for ty in [self, other] {
+            match ty {
+                Self::Union(types) => members.extend_from_slice(types),
+                _ => members.push(ty.clone()),
+            }
+        }
+        members.sort();
+        members.dedup();
+        Self::Union(members)
+    }
+
+    fn supports(&self, capability: Capability) -> bool {
         use Capability::*;
         match self {
             Self::Number | Self::String => matches!(capability, Equality | Ordering | Printing),
             Self::Boolean | Self::Unit => matches!(capability, Equality | Printing),
             Self::Line => capability == Equality,
+            // A mixed pair cannot satisfy the same-type comparison rule.
+            Self::Union(types) => {
+                capability == Printing && types.iter().all(|t| t.supports(Printing))
+            }
         }
     }
 }
@@ -120,6 +166,23 @@ pub(crate) enum Op {
     Unit,
     Group,
     Block,
+    Let,
+    Bind {
+        name: String,
+        slot: usize,
+        mutable: bool,
+        annotation: Option<Type>,
+    },
+    Variable {
+        name: String,
+        slot: usize,
+        mutable: bool,
+    },
+    Assign,
+    Conditional,
+    Not,
+    And,
+    Or,
     Negate,
     Add,
     Subtract,
@@ -162,7 +225,7 @@ pub(crate) enum Builtin {
 pub fn verify(source: &str, tokens: &[Token], syntax: Syntax) -> Result<Program, Diagnostic> {
     Ok(Program {
         source: source.into(),
-        root: check(tokens, syntax)?,
+        root: Box::new(check(tokens, syntax, &mut Vec::new())?),
     })
 }
 
@@ -184,15 +247,48 @@ fn spelling(tokens: &[Token], span: Span) -> String {
     result
 }
 
-fn check(tokens: &[Token], node: Syntax) -> Result<Expr, Diagnostic> {
-    use Type::*;
-    let site = node.token.span;
-    let text = node.token.text;
+struct Local<'a> {
+    name: &'a str,
+    ty: Type,
+    mutable: bool,
+}
+
+fn check<'a>(
+    tokens: &[Token],
+    node: Syntax<'a>,
+    locals: &mut Vec<Local<'a>>,
+) -> Result<Expr, Diagnostic> {
+    // Visit initializers in order. A binding enters scope after its child.
+    let base = locals.len();
     let children = node
         .children
         .into_iter()
-        .map(|child| check(tokens, child))
+        .map(|child| check(tokens, child, locals))
         .collect::<Result<Vec<_>, _>>()?;
+    if node.token.text == "let" {
+        locals.truncate(base);
+    }
+    let (ty, op) = resolve(tokens, node.token, node.form, node.span, &children, locals)?;
+    Ok(Expr {
+        span: node.span,
+        site: node.token.span,
+        ty,
+        op,
+        children,
+    })
+}
+
+fn resolve<'a>(
+    tokens: &[Token],
+    token: &'a Token<'a>,
+    form: Form<'a>,
+    span: Span,
+    children: &[Expr],
+    locals: &mut Vec<Local<'a>>,
+) -> Result<(Type, Op), Diagnostic> {
+    use Type::*;
+    let text = token.text;
+    let site = token.span;
     let invalid = |description: &str, expected: Expected| {
         let found = children
             .iter()
@@ -209,14 +305,14 @@ fn check(tokens: &[Token], node: Syntax) -> Result<Expr, Diagnostic> {
             actual: children
                 .iter()
                 .map(|e| Operand {
-                    ty: e.ty,
+                    ty: e.ty.clone(),
                     span: e.span,
                 })
                 .collect(),
         }));
         diagnostic
     };
-    let args = children.as_slice();
+    let args = children;
     let arity = |count: usize| {
         site.error(
             "check",
@@ -238,130 +334,262 @@ fn check(tokens: &[Token], node: Syntax) -> Result<Expr, Diagnostic> {
         }
         Ok(child)
     };
-    let (ty, op) = match text {
-        "(" if children.is_empty() => (Unit, Op::Unit),
-        "(" => (unary()?.ty, Op::Group),
-        "{" => (children.last().map_or(Unit, |e| e.ty), Op::Block),
-        "true" | "false" => (
-            Boolean,
-            Op::Boolean {
-                value: text == "true",
-            },
-        ),
-        "!" => {
-            if unary()?.ty != Line {
-                return Err(invalid("Option<String>", Expected::exact(Line, 1)));
-            }
-            (
-                String,
-                Op::Extract {
-                    expression: spelling(tokens, node.span),
-                },
-            )
-        }
-        "+" | "-" | "*" | "/" | "%" | "^" => {
-            if children.iter().any(|e| e.ty != Number) {
-                return Err(invalid(
-                    "Number operands",
-                    Expected::exact(Number, args.len()),
-                ));
-            }
-            let op = match text {
-                "+" => Op::Add,
-                "-" if children.len() == 1 => Op::Negate,
-                "-" => Op::Subtract,
-                "*" => Op::Multiply,
-                "/" => Op::Divide,
-                "%" => Op::Remainder,
-                _ => Op::Power,
-            };
-            (Number, op)
-        }
-        "@" | "@@" => {
-            if children
-                .iter()
-                .any(|e| !e.ty.supports(Capability::Printing))
-            {
-                return Err(invalid(
-                    "printable operands",
-                    Expected::for_capability(Capability::Printing),
-                ));
-            }
-            (
-                String,
-                if text == "@" {
-                    Op::Concat
-                } else {
-                    Op::ConcatSpace
-                },
-            )
-        }
-        "==" | "!=" | "<" | "<=" | ">" | ">=" => {
-            let [left, right] = args else {
-                return Err(arity(2));
-            };
-            let (capability, description) = if matches!(text, "==" | "!=") {
-                (Capability::Equality, "equatable operands of the same type")
-            } else {
-                (Capability::Ordering, "two Numbers or two Strings")
-            };
-            if left.ty != right.ty || !left.ty.supports(capability) {
-                return Err(invalid(description, Expected::for_capability(capability)));
-            }
-            (
-                Boolean,
-                match text {
-                    "==" => Op::Equal,
-                    "!=" => Op::NotEqual,
-                    "<" => Op::Less,
-                    "<=" => Op::LessEqual,
-                    ">" => Op::Greater,
-                    _ => Op::GreaterEqual,
-                },
-            )
-        }
-        _ => match &node.token.kind {
-            Kind::Number(n) => (Number, Op::Number { value: *n }),
-            Kind::Text(s) => (String, Op::Text { value: s.clone() }),
-            Kind::Name(name) => {
-                let (ty, builtin) = match *name {
-                    "readLine" => {
-                        if !args.is_empty() {
-                            return Err(arity(0));
-                        }
-                        (Line, Builtin::ReadLine)
-                    }
-                    "print" => {
-                        printable()?;
-                        (Unit, Builtin::Print)
-                    }
-                    "debug" => {
-                        let child = printable()?;
-                        (
-                            child.ty,
-                            Builtin::Debug {
-                                expression: spelling(tokens, child.span),
-                            },
-                        )
-                    }
+    let (ty, op) = match form {
+        Form::Binding {
+            mutable,
+            annotation,
+        } => {
+            let init = unary()?;
+            let annotation = match annotation {
+                Some(t) => Some(match t.text {
+                    "Number" => Number,
+                    "String" => String,
+                    "Boolean" => Boolean,
+                    "Unit" => Unit,
                     _ => {
-                        return Err(site.error(
+                        return Err(t.span.error(
                             "check",
-                            "unknown_function",
-                            format!("unknown function {name}"),
+                            "unknown_type",
+                            format!("unknown type {}", t.text),
                         ));
                     }
-                };
-                (ty, Op::Call { builtin })
+                }),
+                None => None,
+            };
+            let ty = annotation.as_ref().unwrap_or(&init.ty);
+            if !ty.accepts(&init.ty) {
+                return Err(invalid(
+                    "a compatible initializer",
+                    Expected::exact(ty.clone(), 1),
+                ));
             }
-            _ => unreachable!("parser only constructs expressions"),
+            let slot = locals.len();
+            locals.push(Local {
+                name: text,
+                mutable,
+                ty: ty.clone(),
+            });
+            (
+                ty.clone(),
+                Op::Bind {
+                    name: text.into(),
+                    slot,
+                    mutable,
+                    annotation,
+                },
+            )
+        }
+        Form::Variable => {
+            let Some((slot, local)) = locals
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, l)| l.name == text)
+            else {
+                return Err(site.error(
+                    "check",
+                    "unknown_variable",
+                    format!("unknown variable {text}"),
+                ));
+            };
+            (
+                local.ty.clone(),
+                Op::Variable {
+                    name: text.into(),
+                    slot,
+                    mutable: local.mutable,
+                },
+            )
+        }
+        Form::Not => {
+            if unary()?.ty != Boolean {
+                return Err(invalid("a Boolean", Expected::exact(Boolean, 1)));
+            }
+            (Boolean, Op::Not)
+        }
+        Form::Plain => match text {
+            "let" => (children.last().map_or(Unit, |e| e.ty.clone()), Op::Let),
+            ":=" => {
+                let [target, value] = args else {
+                    return Err(arity(2));
+                };
+                match target.op {
+                    Op::Variable { mutable: true, .. } => {}
+                    Op::Variable { .. } => {
+                        return Err(target.span.error(
+                            "check",
+                            "read_only",
+                            "cannot assign to a read-only variable",
+                        ));
+                    }
+                    _ => {
+                        return Err(target.span.error(
+                            "check",
+                            "invalid_target",
+                            "expected a variable",
+                        ));
+                    }
+                }
+                if !target.ty.accepts(&value.ty) {
+                    return Err(invalid(
+                        "a value compatible with the variable",
+                        Expected::exact(target.ty.clone(), 1),
+                    ));
+                }
+                (target.ty.clone(), Op::Assign)
+            }
+            "&" | "|" => {
+                if children.iter().any(|e| e.ty != Boolean) {
+                    return Err(invalid("Boolean operands", Expected::exact(Boolean, 2)));
+                }
+                (Boolean, if text == "&" { Op::And } else { Op::Or })
+            }
+            "if" => {
+                let Some((fallback, branches)) = args.split_last() else {
+                    return Err(arity(3));
+                };
+                let mut ty = fallback.ty.clone();
+                for pair in branches.chunks_exact(2) {
+                    let [condition, body] = pair else {
+                        return Err(arity(3));
+                    };
+                    if condition.ty != Boolean {
+                        let mut d = condition.span.error(
+                            "check",
+                            "operand_type",
+                            "expected a Boolean condition",
+                        );
+                        d.operands = Some(Box::new(OperandError {
+                            expected: Expected::exact(Boolean, 1),
+                            actual: vec![Operand {
+                                ty: condition.ty.clone(),
+                                span: condition.span,
+                            }],
+                        }));
+                        return Err(d);
+                    }
+                    ty = ty.join(&body.ty);
+                }
+                (ty, Op::Conditional)
+            }
+            "(" if children.is_empty() => (Unit, Op::Unit),
+            "(" => (unary()?.ty.clone(), Op::Group),
+            "{" => (children.last().map_or(Unit, |e| e.ty.clone()), Op::Block),
+            "true" | "false" => (
+                Boolean,
+                Op::Boolean {
+                    value: text == "true",
+                },
+            ),
+            "!" => {
+                if unary()?.ty != Line {
+                    return Err(invalid("Option<String>", Expected::exact(Line, 1)));
+                }
+                (
+                    String,
+                    Op::Extract {
+                        expression: spelling(tokens, span),
+                    },
+                )
+            }
+            "+" | "-" | "*" | "/" | "%" | "^" => {
+                if children.iter().any(|e| e.ty != Number) {
+                    return Err(invalid(
+                        "Number operands",
+                        Expected::exact(Number, args.len()),
+                    ));
+                }
+                let op = match text {
+                    "+" => Op::Add,
+                    "-" if children.len() == 1 => Op::Negate,
+                    "-" => Op::Subtract,
+                    "*" => Op::Multiply,
+                    "/" => Op::Divide,
+                    "%" => Op::Remainder,
+                    _ => Op::Power,
+                };
+                (Number, op)
+            }
+            "@" | "@@" => {
+                if children
+                    .iter()
+                    .any(|e| !e.ty.supports(Capability::Printing))
+                {
+                    return Err(invalid(
+                        "printable operands",
+                        Expected::for_capability(Capability::Printing),
+                    ));
+                }
+                (
+                    String,
+                    if text == "@" {
+                        Op::Concat
+                    } else {
+                        Op::ConcatSpace
+                    },
+                )
+            }
+            "==" | "!=" | "<" | "<=" | ">" | ">=" => {
+                let [left, right] = args else {
+                    return Err(arity(2));
+                };
+                let (capability, description) = if matches!(text, "==" | "!=") {
+                    (Capability::Equality, "equatable operands of the same type")
+                } else {
+                    (Capability::Ordering, "two Numbers or two Strings")
+                };
+                if left.ty != right.ty || !left.ty.supports(capability) {
+                    return Err(invalid(description, Expected::for_capability(capability)));
+                }
+                (
+                    Boolean,
+                    match text {
+                        "==" => Op::Equal,
+                        "!=" => Op::NotEqual,
+                        "<" => Op::Less,
+                        "<=" => Op::LessEqual,
+                        ">" => Op::Greater,
+                        _ => Op::GreaterEqual,
+                    },
+                )
+            }
+            _ => match &token.kind {
+                Kind::Number(n) => (Number, Op::Number { value: *n }),
+                Kind::Text(s) => (String, Op::Text { value: s.clone() }),
+                Kind::Name(name) => {
+                    let (ty, builtin) = match *name {
+                        "readLine" => {
+                            if !args.is_empty() {
+                                return Err(arity(0));
+                            }
+                            (Line, Builtin::ReadLine)
+                        }
+                        "print" => {
+                            printable()?;
+                            (Unit, Builtin::Print)
+                        }
+                        "debug" => {
+                            let child = printable()?;
+                            (
+                                child.ty.clone(),
+                                Builtin::Debug {
+                                    expression: spelling(tokens, child.span),
+                                },
+                            )
+                        }
+                        _ => {
+                            return Err(site.error(
+                                "check",
+                                "unknown_function",
+                                format!("unknown function {name}"),
+                            ));
+                        }
+                    };
+                    (ty, Op::Call { builtin })
+                }
+                _ => unreachable!("parser only constructs expressions"),
+            },
         },
     };
-    Ok(Expr {
-        span: node.span,
-        site,
-        ty,
-        op,
-        children,
-    })
+    Ok((ty, op))
 }

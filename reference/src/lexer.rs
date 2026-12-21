@@ -147,7 +147,7 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                 l.take_while(|c| c.is_alphanumeric() || c == '_');
                 Kind::Name(&source[start.offset..l.pos.offset])
             }
-            '=' | '!' | '<' | '>' if l.peek() == Some('=') => {
+            ':' | '=' | '!' | '<' | '>' if l.peek() == Some('=') => {
                 l.bump();
                 Kind::Symbol
             }
@@ -156,7 +156,7 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                 Kind::Symbol
             }
             '(' | ')' | '{' | '}' | ',' | ';' | '+' | '-' | '*' | '/' | '%' | '^' | '@' | '!'
-            | '<' | '>' => Kind::Symbol,
+            | '<' | '>' | '=' | ':' | '&' | '|' => Kind::Symbol,
             _ => {
                 return Err(l.span(start).error(
                     "lex",
