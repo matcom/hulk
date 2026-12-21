@@ -1,0 +1,15 @@
+{
+  "sum-loop": {"type":"Number | Unit","value":"4","stderr":"i <= n = true\ni <= n = true\ni <= n = true\ni <= n = false\n"},
+  "sum-total": {"type":"Number","value":"6"},
+  "divide-loop": {"reject":"division with a possible Unit operand"},
+  "invalid-loop-body": {"reject":"division of Unit in an unreachable body"},
+  "exact-counter": {"type":"Int","value":"9007199254740993"},
+  "counter-step": {"reject":"addition of an Int variable and a Number variable"},
+  "convert-count": {"variant":"Err","reason":"fractional Number"},
+  "bound-type": {"reject":"Number variable used as an Int bound"},
+  "range-sum": {"type":"Int","value":"6"},
+  "range-shadow": {"type":"Unit","value":"()","stdout":"5\n3\n1\n5\n"},
+  "range-validation": {"type":"Result<Range, ZeroStep>","value":"Err(ZeroStep)","stderr":"a = 3\nb = 3\nstep = 0\n"},
+  "range-pairs": {"type":"Unit","value":"()","stdout":"2 1\n3 1\n3 2\n"},
+  "gcd": {"type":"Int","value":"50"}
+}
