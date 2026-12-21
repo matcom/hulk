@@ -151,14 +151,12 @@ extraction ::= expr "!"</pre></details>
 <div class="overview">
 <small>Agreed · inferred purity and @pure</small>
 <p>Contract expressions may call only provably pure functions. The optional <code>@pure</code> decorator requires proof at the declaration. The design of capabilities remains open.</p>
-<div class="proposal"><strong>Can users define <code>@pure</code> with a declaration macro?</strong>
-<pre><span class="key">macro</span> <span class="fn">pure</span>($f) =&gt;
-    <span class="fn">oblige</span>($f, <span class="fn">Pure</span>($f));</pre>
-<p>In this sketch, <code>$f</code> denotes the function declaration. <code>oblige</code> preserves it and attaches a proposition for the verifier to check on the final expanded, typed function. Only the verifier can accept a proof.</p>
-<p>The verifier supplies <code>Pure</code>. Users can also define propositions, such as <code>Involution(f)</code> for a pure, total function from a type to itself.</p>
-<pre><span class="key">macro</span> <span class="fn">involution</span>($f) =&gt;
-    <span class="fn">oblige</span>($f, <span class="fn">Involution</span>($f));</pre>
-<p><code>@involution</code> then requires a proof that <code>f(f(x)) == x</code> for every input <code>x</code>.</p>
+<div class="proposal"><strong>May user macros query the compiler’s analysis?</strong>
+<p>Expose inferred purity to <a href="#macros">function macros</a>. Then the standard library can define <code>@pure</code> using the same API as any user.</p>
+<pre><span class="key">macro</span> <span class="fn">pure</span>(f: <span class="key">FunctionDecl</span>) =&gt;
+    <span class="key">if</span> (<span class="fn">isPure</span>(f)) f
+    <span class="key">else</span> <span class="fn">error</span>(f, <span class="str">"Purity not proven"</span>);</pre>
+<p>In this sketch, <code>isPure(f)</code> succeeds only if the compiler establishes purity, including calls made by <code>f</code>. The macro returns the original tree on success. A later rewrite must not invalidate the check unnoticed.</p>
 </div>
 <details><summary>Provisional syntax · closures, mutation and loops</summary>
 <pre><span class="key">let</span> twice = (n: <span class="key">Number</span>) =&gt; n * <span class="num">2</span> <span class="key">in</span>
@@ -173,8 +171,9 @@ extraction ::= expr "!"</pre></details>
              "=" expr "<span class="key">in</span>" expr
 choice   ::= "<span class="key">if</span>" "(" expr ")" expr
              "<span class="key">else</span>" expr
-function ::= "<span class="key">@pure</span>"? "<span class="key">function</span>" name typeParams?
+function ::= decorator* "<span class="key">function</span>" name typeParams?
              formals annotation? "=&gt;" expr ";"
+decorator ::= "<span class="key">@</span>" name
 params   ::= param ("," param)*
 param    ::= name annotation?
 annotation ::= ":" type</pre></details>
@@ -427,21 +426,23 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <section id="macros">
 <h2><a href="#macros">06</a>Macros, decorators and aspects</h2>
 <div class="overview">
-<p>Hygienic macros, decorators and aspects. The standard <code>for</code> macro introduces a binding and selects traversal by static type.</p>
-<div class="proposal"><strong>How many expansion mechanisms do we need?</strong>
-<p>Use one expansion mechanism for macros, decorators and aspects. Require it to express the existing <code>for</code> syntax.</p>
+<small>Agreed · function decorators</small>
+<p><code>@name</code> runs a macro on the function’s abstract syntax tree (AST) at compile time. It can return the tree unchanged, rewrite it or report a compilation error.</p>
+<div class="proposal"><strong>Can the same macro system express aspects and <code>for</code>?</strong>
+<p>Use hygienic expansion for all three forms. The standard <code>for</code> macro introduces a binding and selects traversal by static type.</p>
 <details><summary>Provisional syntax</summary>
 <pre><span class="key">macro</span> <span class="fn">repeat</span>($i <span class="key">in</span> n) body =&gt;
     <span class="key">for</span><span class="fn"> </span>($i <span class="key">in</span> <span class="fn">range</span>(<span class="num">0</span>, n)) body</pre></details></div>
 </div>
 <div class="rule">
+<p><strong>Function decorators.</strong> Before a function declaration, <code>@name</code> invokes the named macro at compile time with the function’s abstract syntax tree (AST). The macro may inspect the tree and return it unchanged, return a rewritten declaration, or reject the declaration with a compile-time error. The compiler checks the resulting declaration.</p>
 <p><strong>Expansion.</strong> <code>for</code> is a standard macro. Its expansion must preserve the <a href="#for">iteration rules</a>. Only the loop variable binds a name in the supplied body. Generated temporaries must not capture names in the source or body.</p>
 <pre>forUse ::= "<span class="key">for</span>" "(" name "<span class="key">in</span>" expr ")" expr</pre>
 </div>
 <p class="q" id="q6a"><b>6a</b>Which macro definition syntax can express the binding form <code>for (x in xs) body</code>? What syntax can a macro inspect and generate?</p>
 <p class="q" id="q6b"><b>6b</b>How do generated names avoid accidental capture? How are intentional bindings and repeated arguments expressed?</p>
 <p class="q" id="q6c"><b>6c</b>How can a macro such as <code>for</code> select behavior by static type? When does expansion occur relative to name resolution, typing and contract verification? How are recursion and diagnostics handled?</p>
-<p class="q" id="q6d"><b>6d</b>How do decorators and aspects select declarations, compose and preserve types and contracts? How do they attach proof obligations that survive later expansions?</p>
+<p class="q" id="q6d"><b>6d</b>In what order do decorators and aspects run? Which analyses can they query, and when must a check such as <code>@pure</code> run again after a rewrite?</p>
 </section>
 </main>
 <script>
