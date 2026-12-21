@@ -7,6 +7,7 @@ vars:
   accent-dark: "#17483d"
 files:
   - chapters/01-expressions.md
+  - chapters/02-variables-and-conditionals.md
 outputs:
   print:
     format: pdf

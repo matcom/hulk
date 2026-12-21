@@ -136,13 +136,13 @@ fn lines() -> TestResult {
     ] {
         assert_eq!(
             evaluate("readLine()!", input)?.0,
-            Value::Text(expected.into())
+            Value::Text(expected.to_owned().into())
         );
     }
     assert_eq!(evaluate("readLine()", "")?.0, Value::Line(None));
     assert_eq!(
         evaluate("readLine()", "\n")?.0,
-        Value::Line(Some(String::new()))
+        Value::Line(Some(String::new().into()))
     );
     for (input, expected) in [
         ("Ada\nLovelace\n", "Ada Lovelace\n"),
@@ -155,11 +155,11 @@ fn lines() -> TestResult {
     }
     assert_eq!(
         evaluate("debug({readLine();readLine()!})", "a\nb\nc\n")?.0,
-        Value::Text("b".into())
+        Value::Text("b".to_owned().into())
     );
     assert_eq!(
         evaluate("{readLine()}!", "a\nb\n")?.0,
-        Value::Text("a".into())
+        Value::Text("a".to_owned().into())
     );
     assert_eq!(
         compile("{ print(readLine()!); print(80 + 91) / 2; }")

@@ -212,6 +212,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
     <span class="key">elif</span> (x == <span class="num">0</span>) <span class="str">"zero"</span>
     <span class="key">else</span> <span class="str">"positive"</span>;</pre>
 <p>For <code>sign(0)</code> the first test fails and the second succeeds, so the result is <code>"zero"</code>. Conditions must be Boolean. Each <code>elif</code> adds another test inside the preceding <code>else</code>. The final <code>else</code> is required and belongs to the nearest unfinished <code>if</code>.</p>
+<p>The final <code>else</code> takes a complete expression. In <code>if (true) 10 else 4 + 2</code>, the addition belongs to the final branch, so the result is <code>10</code>. To add to the result of the entire conditional, write <code>(if (true) 10 else 4) + 2</code>. This returns <code>12</code>.</p>
 <p>HULK checks every branch of <code>if</code> and <code>match</code> but runs only the selected branch. Where a caller requires a particular type, every branch must fit it. Otherwise the result can have any of the branch types. For example, <code>if (ok) 1 else "error"</code> can return a number or a string. The compiler keeps both possibilities as a union and leaves the value unchanged.</p>
 <pre><span class="key">function</span> <span class="fn">isPalindrome</span>(s: <span class="key">String</span>) =&gt;
     s == s.<span class="fn">reversed</span>();

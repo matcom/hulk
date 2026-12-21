@@ -18,9 +18,9 @@ This program writes `{{case.show-average.1.stdout}}` followed by a newline and r
 
 ## Numbers and comparisons
 
-Both integer and decimal literals default to `Number`, a double-precision floating-point type.
+Integer and decimal literals default to `Number`, a double-precision floating-point type.
 
-`*`, `/` and `%` bind more tightly than `+` and `-`. Operators at either level associate to the left. Exponentiation (`^`) associates to the right and binds more tightly than unary minus.
+Arithmetic operators, from highest to lowest precedence, are `^`, unary `-`, then `* / %`, then `+ -`. Exponentiation associates to the right. The other binary operators associate to the left.
 
 ```hulk {id=power}
 print(-2 ^ 2);
@@ -28,7 +28,7 @@ print(-2 ^ 2);
 
 This prints `{{case.power.1.stdout}}`.
 
-Comparisons return a `Boolean` (`true` or `false`). Use `==` and `!=` for equality and inequality. Comparisons cannot be chained.
+Comparisons return a `Boolean` (`true` or `false`). Use `==` and `!=` for equality and inequality. Compare two numbers or two strings. Booleans and `Unit` support only equality and inequality. Comparing `1` with `"1"` is a type error. Comparisons cannot be chained.
 
 ```hulk {id=target}
 print((80 + 91) / 2 >= 85.5);
@@ -50,7 +50,7 @@ print("Average:" @@ (80 + 91) / 2 @ "%");
 {{case.percentage.1.stdout}}
 ```
 
-## Reading a line
+## Reading a line and evaluation order
 
 To read the label from standard input, replace `"Average:"` with `readLine()!`.
 

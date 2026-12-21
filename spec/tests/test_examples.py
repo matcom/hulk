@@ -56,6 +56,84 @@ REJECTED = dict(status="rejected", phase="check", error="invalid", stdout="", st
 
 
 class BookAdapter(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux RLIMIT_AS")
+    def test_string_storage_under_memory_limit(self):
+        import resource
+
+        def limit_memory():
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+            resource.setrlimit(resource.RLIMIT_AS, (64 << 20, 64 << 20))
+
+        cwd = SPEC.parent / "reference"
+        subprocess.run(
+            ["cargo", "build", "--locked", "--bin", "hulk", "--example", "book-example",
+             "--target-dir", "target"],
+            cwd=cwd, check=True,
+        )
+        binaries = cwd / "target/debug"
+        line = "x" * (1 << 20) + "\n"
+        # Distinct names keep every alias live even when shadowed slots are retired.
+        aliases = "".join(f",x{i}=x" for i in range(80))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "aliases.hulk"
+            for source in (
+                "let x=readLine()!" + aliases + " in 1",
+                "let x=readLine()" + aliases + " in 1",
+                "let x=readLine()!" + ",x=x" * 80 + " in 1",
+                "let mut x=readLine()! in {" + "x:=x@1;" * 64 + "if (x==x) 1 else 0}",
+                "let x=readLine()!" + ",x=x@1" * 64 + " in if (x==x) 1 else 0",
+                "let x=readLine()!, original=x" + ",x=x@1" * 64
+                + " in if (original!=x) 1 else 0",
+                "let x=readLine()" + ",x=x" * 80 + " in 1",
+                "let x=readLine()!, y=(x@x)@(x@(x@x)) in {(y@y)@(y@y);1}",
+                "let x=readLine()!, y=(x@(x@x))@(x@(x@x)) in {(y@y)@(y@y);1}",
+                "let x=readLine()!, y=(x@x)@(x@(x@x)) in {(y@y)@(y@y);(y@y)@(y@y);1}",
+                "let x=readLine()! in " + "{x@x;" * 32 + "1" + "}" * 32,
+                "let x=readLine()! in " + "{x@x;0;" * 32 + "1" + "}" * 32,
+            ):
+                path.write_text(source)
+                request = json.dumps({"source": source, "stdin": line})
+                for cmd, stdin in (
+                    ([binaries / "hulk", "run", path], line),
+                    ([binaries / "examples/book-example"], request),
+                ):
+                    with self.subTest(source=source, executable=cmd[0]):
+                        run = subprocess.run(
+                            cmd, input=stdin, text=True, capture_output=True,
+                            preexec_fn=limit_memory, timeout=15,
+                        )
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(run.stderr, "")
+                        if cmd[0].name == "book-example":
+                            self.assertEqual(json.loads(run.stdout), {
+                                "status": "ok", "type": "Number", "value": "1",
+                                "stdout": "", "stderr": "",
+                            })
+                        else:
+                            self.assertEqual(run.stdout, "")
+
+            # Use regular files to exercise read_line at the buffer growth boundary.
+            for source, count, size, ending, output in (
+                ("{readLine();1}", 1, 31, b"", b""),
+                ("{readLine();readLine();1}", 2, 31, b"\n", b""),
+                ("{readLine();0;readLine();1}", 2, 31, b"\n", b""),
+                ("let a=readLine(), b=readLine(), c=readLine(), d=readLine() "
+                 "in print(a==b & c==d)", 4, 8, b"\n", b"true\n"),
+            ):
+                with self.subTest(source=source), tempfile.TemporaryFile() as lines:
+                    path.write_text(source)
+                    for _ in range(count):
+                        lines.write(b"x" * (size << 20))
+                        lines.write(ending)
+                    lines.seek(0)
+                    run = subprocess.run(
+                        [binaries / "hulk", "run", path],
+                        stdin=lines, capture_output=True,
+                        preexec_fn=limit_memory, timeout=15,
+                    )
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual((run.stdout, run.stderr), (output, b""))
+
     @unittest.skipUnless(Path("/dev/full").exists(), "requires /dev/full")
     def test_output_failure_returns_error_without_panicking(self):
         cwd = SPEC.parent / "reference"

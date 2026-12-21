@@ -1,4 +1,13 @@
 use crate::{Diagnostic, Position, Span};
+use unicode_general_category::{GeneralCategory, get_general_category};
+
+fn letter(c: char) -> bool {
+    use GeneralCategory::*;
+    matches!(
+        get_general_category(c),
+        UppercaseLetter | LowercaseLetter | TitlecaseLetter | ModifierLetter | OtherLetter
+    )
+}
 
 #[derive(Debug, Clone)]
 pub enum Kind<'a> {
@@ -143,11 +152,15 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                     })?;
                 Kind::Number(n)
             }
-            c if c.is_alphabetic() => {
-                l.take_while(|c| c.is_alphanumeric() || c == '_');
+            c if letter(c) => {
+                l.take_while(|c| {
+                    c == '_'
+                        || letter(c)
+                        || get_general_category(c) == GeneralCategory::DecimalNumber
+                });
                 Kind::Name(&source[start.offset..l.pos.offset])
             }
-            '=' | '!' | '<' | '>' if l.peek() == Some('=') => {
+            ':' | '=' | '!' | '<' | '>' if l.peek() == Some('=') => {
                 l.bump();
                 Kind::Symbol
             }
@@ -156,7 +169,7 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                 Kind::Symbol
             }
             '(' | ')' | '{' | '}' | ',' | ';' | '+' | '-' | '*' | '/' | '%' | '^' | '@' | '!'
-            | '<' | '>' => Kind::Symbol,
+            | '<' | '>' | '=' | ':' | '&' | '|' => Kind::Symbol,
             _ => {
                 return Err(l.span(start).error(
                     "lex",
