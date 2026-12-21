@@ -247,6 +247,7 @@ arguments ::= "(" args? ")"</pre></details>
     <span class="fn">add</span>(a, b) =&gt; a + b;
 }</pre>
 <p><strong>Bounds.</strong> In <code>&lt;T: Additive&gt;</code>, values have type <code>T</code>. The bound makes the interface operations available for <code>T</code>. Using <code>Additive</code> itself as a value type, as in <code>let x: Additive = 42 in x</code>, is a static error.</p>
+<p><strong>Locality.</strong> An <code>impl</code> may appear only in the module that declares the interface or the module that declares the implementing type. Importing either declaration grants no such permission.</p>
 <p><strong>Coherence.</strong> For each interface and implementing type, including their type arguments, the program may contain at most one applicable implementation. Two <code>impl</code> declarations overlap if both can apply to the same combination. Overlap is a static error, even if one declaration is more specific.</p>
 <details><summary>Syntax · protocols and interfaces</summary>
 <pre>protocolDecl ::= "<span class="key">protocol</span>" name typeParams?
@@ -262,7 +263,7 @@ definition ::= name formals "=&gt;" expr ";"</pre></details>
 </div>
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
-<p class="q" id="q4c"><b>4c</b>Which modules may declare an implementation? How are operations selected and called?</p>
+<p class="q" id="q4c"><b>4c</b>How are operations selected and called?</p>
 <p class="q" id="q4d"><b>4d</b>What operations define an iterator? How do exhaustion, ranges, generators and the expansion of <code>for</code> work?</p>
 <p class="q" id="q4e"><b>4e</b>Which collections are built in? How are literals, indexing, updates, iteration order and comprehensions defined?</p>
 </section>
