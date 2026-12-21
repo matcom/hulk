@@ -1,0 +1,326 @@
+use serde_json::{Value, json};
+use std::{
+    fs::{self, File},
+    io::Seek,
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn invoke(mode: &str, source: Option<&[u8]>, input: &[u8]) -> TestResult<Output> {
+    invoke_with(
+        &mut Command::new(env!("CARGO_BIN_EXE_hulk")),
+        mode,
+        source,
+        input,
+    )
+}
+
+fn invoke_with(
+    command: &mut Command,
+    mode: &str,
+    source: Option<&[u8]>,
+    input: &[u8],
+) -> TestResult<Output> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "hulk-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&dir)?;
+    if let Some(bytes) = source {
+        fs::write(dir.join("case.hulk"), bytes)?;
+    }
+    fs::write(dir.join("input"), input)?;
+    let mut stream = File::open(dir.join("input"))?;
+    let result = command
+        .current_dir(&dir)
+        .args([mode, "case.hulk"])
+        .stdin(stream.try_clone()?)
+        .output()?;
+    if mode == "compile" || result.stderr.windows(6).any(|s| s == b"check[") {
+        assert_eq!(stream.stream_position()?, 0);
+    }
+    fs::remove_dir_all(dir)?;
+    Ok(result)
+}
+
+fn report(source: Option<&[u8]>, status: i32) -> TestResult<Value> {
+    let output = invoke("compile", source, b"untouched\n")?;
+    assert_eq!(output.status.code(), Some(status));
+    assert!(output.stderr.is_empty());
+    let doc: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(doc["ok"], status == 0);
+    assert_eq!(doc["file"], "case.hulk");
+    Ok(doc)
+}
+
+#[test]
+fn verified_tree_without_execution() -> TestResult {
+    let source = "{print(\"é\\n\");\n debug(readLine()! @@ // gap\n (2 + 3)); true}";
+    let doc = report(Some(source.as_bytes()), 0)?;
+    assert!(doc.get("diagnostics").is_none());
+    assert_eq!(doc["program"]["source"], source);
+    let root = &doc["program"]["root"];
+    fn check_positions(node: &Value, source: &str) -> TestResult {
+        assert!(node["type"].is_string() && node["kind"].is_string());
+        for key in ["span", "site"] {
+            let range = &node[key];
+            for endpoint in ["start", "end"] {
+                let p = &range[endpoint];
+                let prefix = &source[..p["offset"].as_u64().ok_or("missing offset")? as usize];
+                assert_eq!(p["line"], prefix.matches('\n').count() + 1);
+                assert_eq!(
+                    p["column"],
+                    prefix
+                        .rsplit('\n')
+                        .next()
+                        .ok_or("missing column")?
+                        .chars()
+                        .count()
+                        + 1
+                );
+            }
+        }
+        for child in node["children"].as_array().ok_or("missing children")? {
+            check_positions(child, source)?;
+        }
+        Ok(())
+    }
+    check_positions(root, source)?;
+    assert_eq!(root["type"], "Boolean");
+    assert_eq!(root["kind"], "block");
+    let list = &root["children"];
+    assert_eq!(list[0]["builtin"]["name"], "print");
+    assert_eq!(list[0]["type"], "Unit");
+    assert_eq!(list[0]["children"][0]["value"], "é\n");
+    assert_eq!(
+        list[1]["builtin"],
+        json!({"name":"debug","expression":"readLine()! @@ (2 + 3)"})
+    );
+    let concat = &list[1]["children"][0];
+    assert_eq!(concat["kind"], "concat_space");
+    let extract = &concat["children"][0];
+    assert_eq!(extract["kind"], "extract");
+    assert_eq!(extract["type"], "String");
+    assert_eq!(extract["children"][0]["builtin"]["name"], "readLine");
+    assert_eq!(extract["children"][0]["type"], "Option<String>");
+    let sum = &concat["children"][1]["children"][0];
+    assert_eq!(sum["kind"], "add");
+    assert_eq!(sum["children"][0]["value"], 2.0);
+    assert_eq!(list[2]["value"], true);
+    assert_eq!(
+        report(Some(b"1e500"), 0)?["program"]["root"]["value"],
+        "Infinity"
+    );
+    Ok(())
+}
+
+#[test]
+fn rejected_without_tree() -> TestResult {
+    for (source, phase, code, line, column) in [
+        (None, "file", "read_file", 1, 1),
+        (Some(&[0xff][..]), "file", "read_file", 1, 1),
+        (
+            Some("\"é\" @ $".as_bytes()),
+            "lex",
+            "unexpected_character",
+            1,
+            7,
+        ),
+        (Some(b"1 +\n)"), "parse", "expected_expression", 2, 1),
+        (Some(b"print(1) / 2"), "check", "operand_type", 1, 10),
+        (Some(b"foo()"), "check", "unknown_function", 1, 1),
+    ] {
+        let doc = report(source, 1)?;
+        assert!(doc.get("program").is_none());
+        let d = &doc["diagnostics"][0];
+        assert_eq!(d["phase"], phase);
+        if code != "operand_type" {
+            assert!(d.get("expected").is_none() && d.get("actual").is_none());
+        }
+        assert_eq!(d["code"], code);
+        assert!(!d["message"].as_str().ok_or("missing message")?.is_empty());
+        assert_eq!(d["span"]["start"]["line"], line);
+        assert_eq!(d["span"]["start"]["column"], column);
+    }
+    Ok(())
+}
+
+#[test]
+fn run_streams_and_status() -> TestResult {
+    for (src, input, out, err) in [
+        ("(80+90)/2", "", "", ""),
+        (
+            "print(debug(readLine()!))",
+            "Ada\r\n",
+            "Ada\n",
+            "readLine()! = \"Ada\"\n",
+        ),
+        ("print(readLine()!)", "\n", "\n", ""),
+        ("print(readLine()!)", "last", "last\n", ""),
+    ] {
+        let r = invoke("run", Some(src.as_bytes()), input.as_bytes())?;
+        assert_eq!(r.status.code(), Some(0));
+        assert_eq!(r.stdout, out.as_bytes());
+        assert_eq!(r.stderr, err.as_bytes());
+    }
+    let r = invoke("run", Some(b"{print(readLine()!); print(1)/2}"), b"unread")?;
+    assert_eq!(r.status.code(), Some(1));
+    assert!(r.stdout.is_empty());
+    assert!(String::from_utf8(r.stderr)?.contains("check[operand_type]"));
+    let r = invoke("run", Some(b"{print(1);\n debug(readLine()!)}"), b"")?;
+    assert_eq!(r.status.code(), Some(1));
+    assert_eq!(r.stdout, b"1\n");
+    assert_eq!(
+        String::from_utf8(r.stderr)?,
+        "case.hulk:2:18: runtime[empty_option]: readLine()! cannot extract a value from None\n"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn compile_checks_buffered_and_large_writes() -> TestResult {
+    // The short document fits in stdout's line buffer until flush.
+    for source in ["1".to_owned(), " ".repeat(8192) + "1"] {
+        let output = invoke_with(
+            Command::new(env!("CARGO_BIN_EXE_hulk"))
+                .stdout(File::options().write(true).open("/dev/full")?),
+            "compile",
+            Some(source.as_bytes()),
+            b"",
+        )?;
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stderr.is_empty());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn failed_stderr_preserves_exit_status() -> TestResult {
+    for (mode, source, status) in [
+        ("run", "debug(1)", 1),
+        ("run", "1!", 1),
+        ("unknown", "1", 2),
+    ] {
+        let output = invoke_with(
+            Command::new(env!("CARGO_BIN_EXE_hulk"))
+                .stderr(File::options().write(true).open("/dev/full")?),
+            mode,
+            Some(source.as_bytes()),
+            b"",
+        )?;
+        assert_eq!(output.status.code(), Some(status));
+    }
+    Ok(())
+}
+
+#[test]
+fn option_equality_compares_constructors_and_payloads() -> TestResult {
+    for (input, equal) in [
+        ("same\nsame\n", true),
+        ("left\nright\n", false),
+        ("\n\n", true),
+        ("\n", false),
+        ("", true),
+    ] {
+        for (op, expected) in [("==", equal), ("!=", !equal)] {
+            let source = format!("print(readLine() {op} readLine())");
+            let r = invoke("run", Some(source.as_bytes()), input.as_bytes())?;
+            assert_eq!(
+                r.status.code(),
+                Some(0),
+                "{source}: {}",
+                String::from_utf8_lossy(&r.stderr)
+            );
+            assert_eq!(r.stdout, format!("{expected}\n").as_bytes());
+            assert!(r.stderr.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn operand_diagnostics_describe_types_and_spans() -> TestResult {
+    let doc = report(Some(b"print(1) / 2"), 1)?;
+    let d = &doc["diagnostics"][0];
+    assert_eq!(d["expected"], json!({"types":["Number"],"same_type":true}));
+    assert_eq!(d["actual"][0]["type"], "Unit");
+    assert_eq!(d["actual"][1]["type"], "Number");
+    assert_eq!(d["actual"][0]["span"]["start"]["offset"], 0);
+    assert_eq!(d["actual"][0]["span"]["end"]["offset"], 8);
+    assert_eq!(d["actual"][1]["span"]["start"]["offset"], 11);
+    assert_eq!(d["actual"][1]["span"]["end"]["offset"], 12);
+    for op in ["<", ">", "<=", ">="] {
+        let source = format!("readLine() {op} readLine()");
+        let doc = report(Some(source.as_bytes()), 1)?;
+        let d = &doc["diagnostics"][0];
+        assert_eq!(d["code"], "operand_type");
+        assert_eq!(
+            d["expected"],
+            json!({"types":["Number","String"], "same_type":true})
+        );
+        assert_eq!(d["actual"][0]["type"], "Option<String>");
+        assert!(
+            d["message"]
+                .as_str()
+                .ok_or("missing message")?
+                .contains("found Option<String>, Option<String>")
+        );
+    }
+    for source in [
+        "print(readLine())",
+        "debug(readLine())",
+        "readLine() @ 1",
+        "readLine() == 1",
+    ] {
+        let doc = report(Some(source.as_bytes()), 1)?;
+        let d = &doc["diagnostics"][0];
+        assert_eq!(d["actual"][0]["type"], "Option<String>");
+        assert!(
+            d["message"]
+                .as_str()
+                .ok_or("missing message")?
+                .contains("found Option<String>")
+        );
+    }
+    let doc = report(Some(b"1!"), 1)?;
+    assert_eq!(
+        doc["diagnostics"][0]["expected"]["types"],
+        json!(["Option<String>"])
+    );
+    Ok(())
+}
+
+#[test]
+fn read_one_complete_document_at_height_limit() -> TestResult {
+    use serde::Deserialize;
+    for height in [62, 63, 96, 97] {
+        let source = "-".repeat(height - 1) + "1";
+        let output = invoke("compile", Some(source.as_bytes()), b"")?;
+        assert!(output.stderr.is_empty());
+        // Only disable the guard for this locally generated, bounded tree.
+        let mut reader = serde_json::Deserializer::from_slice(&output.stdout);
+        reader.disable_recursion_limit();
+        let doc = Value::deserialize(&mut reader)?;
+        reader.end()?;
+        if height == 97 {
+            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(doc["diagnostics"][0]["code"], "nesting_limit");
+            assert!(doc.get("program").is_none());
+            continue;
+        }
+        assert_eq!(output.status.code(), Some(0));
+        let mut node = &doc["program"]["root"];
+        for _ in 1..height {
+            assert_eq!(node["kind"], "negate");
+            node = &node["children"][0];
+        }
+        assert_eq!(node["value"], 1.0);
+    }
+    Ok(())
+}

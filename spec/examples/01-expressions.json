@@ -1,0 +1,15 @@
+{
+  "average": [{"stdin":"","expect":{"status":"ok","type":"Number","value":"85","stdout":"","stderr":""}}],
+  "show-average": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"85\n","stderr":""}}],
+  "power": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"-4\n","stderr":""}}],
+  "target": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"true\n","stderr":""}}],
+  "percentage": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Average: 85.5%\n","stderr":""}}],
+  "read-label": [
+    {"stdin":"Midterm:\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Midterm: 85.5%\n","stderr":""}},
+    {"stdin":"\n","expect":{"status":"ok","type":"Unit","value":"()","stdout":" 85.5%\n","stderr":""}},
+    {"stdin":"","expect":{"status":"failed","type":"Unit","error":"empty_option","stdout":"","stderr":""}}
+  ],
+  "unit-error": [{"stdin":"","expect":{"status":"rejected","phase":"check","error":"operand_type","stdout":"","stderr":""}}],
+  "inspect-total": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Average: 85.5\n","stderr":"80 + 91 = 171\n"}}],
+  "block": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"Average:\n85.5\n","stderr":""}}]
+}
