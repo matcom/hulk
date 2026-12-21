@@ -20,3 +20,23 @@ fn execute_at_the_tree_height_limit() -> Result<(), Box<dyn std::error::Error>> 
     }
     Ok(())
 }
+
+#[test]
+fn identifiers_use_letters_and_decimal_digits() -> Result<(), Box<dyn std::error::Error>> {
+    for name in ["ñ", "ñ٢", "字٣", "under_score"] {
+        compile(&format!("let {name} = 1 in {name}"))?;
+    }
+    for (name, offset) in [("x½", 5), ("\u{0345}", 4), ("x\u{0345}", 5), ("٢x", 4)] {
+        let program = format!("let {name} = 1 in {name}");
+        let d = compile(&program)
+            .err()
+            .ok_or("accepted invalid identifier")?;
+        assert_eq!((d.phase, d.code), ("lex", "unexpected_character"));
+        assert_eq!(d.span.start.offset..d.span.end.offset, offset..offset + 2);
+        assert_eq!(
+            d.span.start.column..d.span.end.column,
+            offset + 1..offset + 2
+        );
+    }
+    Ok(())
+}
