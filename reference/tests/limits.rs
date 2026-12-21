@@ -8,6 +8,14 @@ fn execute_at_the_tree_height_limit() -> Result<(), Box<dyn std::error::Error>> 
         ("(", "1", ")", 95, Value::Number(1.0)),
         ("if (true) ", "1", " else 2", 95, Value::Number(1.0)),
         ("let x = 1 in ", "x", "", 94, Value::Number(1.0)),
+        (
+            "for (i in range(0, 1)) ",
+            "true",
+            "",
+            94,
+            Value::Boolean(true),
+        ),
+        ("while (false) ", "true", "", 95, Value::Unit),
     ] {
         let source = |n| prefix.repeat(n) + leaf + &suffix.repeat(n);
         let program = compile(&source(levels))?;

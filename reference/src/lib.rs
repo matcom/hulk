@@ -1,11 +1,12 @@
 //! HULK reference frontend and tree interpreter.
 mod check;
+mod context;
 mod eval;
 mod lexer;
 mod parser;
 
 pub use check::{Expected, Operand, OperandError, Program, Type};
-pub use eval::{Value, run};
+pub use eval::{Failure, Interval, Value, run};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Serialize)]

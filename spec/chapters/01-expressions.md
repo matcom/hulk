@@ -18,7 +18,9 @@ This program writes `{{case.show-average.1.stdout}}` followed by a newline and r
 
 ## Numbers and comparisons
 
-Integer and decimal literals default to `Number`, a double-precision floating-point type.
+Numeric literals default to `Number`, a double-precision floating-point type. In the average above, both the sum and the quotient have type `Number`. An integer literal can take its type from context. A literal with a decimal point or exponent always has type `Number`.
+
+`Number` arithmetic follows IEEE 754. A result may be rounded. Dividing `1` by `0` gives `Infinity`, dividing by `-0` gives `-Infinity`, and `0 / 0` gives `NaN`. All three results have type `Number`.
 
 Arithmetic operators, from highest to lowest precedence, are `^`, unary `-`, then `* / %`, then `+ -`. Exponentiation associates to the right. The other binary operators associate to the left.
 
@@ -28,13 +30,15 @@ print(-2 ^ 2);
 
 This prints `{{case.power.1.stdout}}`.
 
-Comparisons return a `Boolean` (`true` or `false`). Use `==` and `!=` for equality and inequality. Compare two numbers or two strings. Booleans and `Unit` support only equality and inequality. Comparing `1` with `"1"` is a type error. Comparisons cannot be chained.
+Comparisons return a `Boolean` (`true` or `false`). Use `==` and `!=` for equality and inequality. Compare two numbers of the same type or two strings. Strings compare lexicographically by Unicode scalar value, so `"Z" < "a"` is true. Booleans and `Unit` support only equality and inequality. Comparing `1` with `"1"` is a type error. Comparisons cannot be chained.
 
 ```hulk {id=target}
 print((80 + 91) / 2 >= 85.5);
 ```
 
 This prints `{{case.target.1.stdout}}`.
+
+Comparisons with `NaN` return `false` except for `!=`, which returns `true`.
 
 ## Strings
 
@@ -49,6 +53,8 @@ print("Average:" @@ (80 + 91) / 2 @ "%");
 ```text {id=percentage-1-stdout}
 {{case.percentage.1.stdout}}
 ```
+
+`print`, `@` and `@@` use the same text for a value. Strings appear without quotes, Booleans as `true` or `false`, and `Unit` as `()`. The special numeric values print as `Infinity`, `-Infinity` and `NaN`.
 
 ## Reading a line and evaluation order
 
@@ -70,9 +76,9 @@ print(readLine()! @@ (80 + 91) / 2 @ "%");
 {{case.read-label.1.stdout}}
 ```
 
-`readLine()!` returns the line as a `String`, stripping only the line ending. A blank line gives `""`. If there’s no line left to read, the postfix `!` causes a runtime error.
+`readLine()!` returns the line as a `String`, stripping only the line ending. A blank line gives `""`. The call `readLine()` returns an `Option<String>`. It gives `Some(line)` for a line and `None` at end of input. The postfix `!` extracts the line or stops execution with a runtime error on `None`.
 
-HULK evaluates each required operand once, from left to right. Thus `readLine()! @@ readLine()!` joins two lines in input order.
+HULK evaluates each required operand once, from left to right, before applying the operation. Thus `readLine()! @@ readLine()!` joins two lines in input order. A runtime error stops evaluation and preserves earlier output. Returning `None` alone does not stop evaluation.
 
 ## Inspecting an expression
 

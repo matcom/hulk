@@ -1,10 +1,10 @@
 # Variables and Conditionals
 
-How do you print an average and test it against a target without computing it twice?
+To print an average and compare it with a target, bind it once with `let`.
 
 ## Variables
 
-Give the average a name with `let`.
+The name `avg` refers to the result of the calculation.
 
 ```hulk {id=name-average}
 let avg = debug((80 + 91) / 2) in
@@ -43,7 +43,7 @@ Separate multiple bindings with commas. HULK evaluates them from left to right.
 let x = 2, x = x + 3 in x * x
 ```
 
-Which `x` does the addition use? A name becomes visible only after its initializer finishes. The addition uses `2`. The second binding then *shadows* the first, so the multiplication uses `5` twice and returns `{{case.shadow.1.value}}`.
+A name becomes visible only after its initializer finishes. The addition uses the first `x`, whose value is `2`. The second binding then *shadows* the first, so the multiplication uses `5` twice and returns `{{case.shadow.1.value}}`.
 
 Remove the first binding and the program fails to compile. The `x` in `x + 3` is now out of scope.
 
@@ -69,7 +69,7 @@ let mut x = 2 in {
 }
 ```
 
-This also returns `{{case.update-x.1.value}}`. What value does the assignment itself return?
+This also returns `{{case.update-x.1.value}}`. The assignment itself returns `5`.
 
 ```hulk {id=assignment-value}
 let mut x = 2, step = 3 in {
@@ -86,7 +86,7 @@ let mut x = 2, step = 3 in {
 
 An assignment returns the value it stores and has the type of the destination. HULK finds the destination first, then evaluates the right side once. If that evaluation fails, the assignment makes no write.
 
-Each `mut` applies only to the name that follows it. Here `step := 4` is an error because `step` is read-only. The type of `x` stays fixed, so `x := "five"` is also an error. HULK rejects both before execution.
+Each `mut` applies only to the name that follows it. Here `step := 4` is an error because `step` is read-only. The initial `2` gives `x` the fixed type `Number`, so `x := "five"` is also an error. HULK rejects both before execution.
 
 Since an assignment returns a value, you can chain assignments. The operator `:=` has the lowest precedence and associates to the right.
 
@@ -150,15 +150,13 @@ In the average program, change `91` to `90` and the program prints `85 at target
 
 ## Branch evaluation and types
 
-Which calls to `debug` run here?
-
 ```hulk {id=skip-debug}
 if (true) 85.5
 elif (debug(2) > 0) 2
 else debug(0)
 ```
 
-Neither. The first condition is true, so the result is `{{case.skip-debug.1.value}}`. HULK skips the second condition as well as both remaining branch bodies.
+The first condition is true. The result is `{{case.skip-debug.1.value}}` and neither call to `debug` runs.
 
 Before execution, HULK checks every condition and every branch.
 
@@ -180,4 +178,4 @@ The value is the number `{{case.union-result.1.value}}`. HULK infers the *union*
 let x = if (true) 1 else "error" in x / 2
 ```
 
-Division requires a number. The inferred type of `x` includes `String`, so HULK rejects the division before execution. Add `: Number` to the binding and HULK flags `x` at its declaration. Every branch of the initializer must now supply a number, and `"error"` is a string.
+Here `x` holds one value at a time. Before execution, HULK checks the division for both possible types. Division requires a number, so the `String` alternative makes this a type error. Add `: Number` to the binding and HULK flags `x` at its declaration. Every branch of the initializer must now supply a number, and `"error"` is a string.

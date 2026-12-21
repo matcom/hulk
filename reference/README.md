@@ -61,22 +61,26 @@ Lines and Unicode scalar columns start at one. LF starts a new line.
 | Kind | Meaning |
 | --- | --- |
 | `number`, `text`, `boolean` | `value` holds a binary64 number, decoded string or Boolean. Literal overflow is encoded as the string `"Infinity"`. |
+| `int` | `value` is a decimal string so a JSON reader can preserve every digit. |
 | `unit`, `group`, `block` | The sole Unit value, one parenthesized expression, or a sequence of zero or more expressions. |
-| `negate`, `add`, `subtract`, `multiply`, `divide`, `remainder`, `power` | Number operations. Negation has one child, the others two. |
+| `negate`, `add`, `subtract`, `multiply`, `divide`, `remainder`, `power` | The operand types select Number or exact Int arithmetic. Integer remainder yields a checked result. Negation has one child, the others two. |
 | `concat`, `concat_space` | Join two printed forms with zero or one space. |
 | `equal`, `not_equal`, `less`, `less_equal`, `greater`, `greater_equal` | Two operands of the same comparable type, returning Boolean. |
-| `call` | `builtin.name` is `print`, `debug` or `readLine`. The first two take one child. For debug, `builtin.expression` preserves the argument's spelling with comments and whitespace collapsed. |
-| `extract` | One `Option<String>` child yields a String or fails at the operator. `expression` is the normalized source of the extraction. |
+| `call` | `builtin.name` is `print`, `debug`, `readLine`, `Number`, `Int`, `div` or `range`. Arguments appear as children in source order. For debug, `builtin.expression` preserves the argument's spelling with comments and whitespace collapsed. |
+| `extract` | One Option or Result child yields its success value or fails at the operator. `expression` is the normalized source of the extraction. |
 | `let` | Sequential `bind` children followed by the body. The body determines the result. |
 | `bind` | One initializer. The new `name`, `slot`, `mutable` flag and optional `annotation` apply after the initializer. If present, `replaces` identifies the previous slot hidden in this same binding list. Release it after evaluating the initializer. Outer slots remain live. |
 | `variable` | The resolved `name`, lexical `slot` and `mutable` flag. Slots count from zero and can be reused after a scope ends. |
 | `assign` | A writable variable and a value. Returns the stored value with the destination type. |
 | `not`, `and`, `or` | Boolean negation, short-circuit conjunction and disjunction. |
 | `conditional` | Alternating conditions and branch bodies followed by the fallback. Stop at the first true condition. |
+| `while` | A Boolean condition followed by the body. Test before each iteration. |
+| `for` | The Range source followed by the body. Evaluate the source once before introducing the read-only Int `name` at `slot`. The `binding` span locates the name. |
 
 The checker visits every branch. Inferred unions are flat, with duplicates
 removed. The JSON type string lists their members in the order Number,
-String, Boolean, Unit, Option<String>, separated by ` | `. A variable can
+Int, String, Boolean, Unit, Option<String>, Range, then checked results for
+conversion, division and stepped ranges, separated by ` | `. A variable can
 receive a value only if its type admits every possible source type.
 A comparison requires a valid comparison for every possible operand pair.
 
@@ -123,16 +127,29 @@ are `Unit` at byte range [0, 8) and `Number` at [11, 12).
 
 The Pratt parser accepts a single entry expression with an optional final
 semicolon. Expression height is limited to 96 nodes. Use parentheses around
-nested comparisons. The slice supports Number, String, Boolean, Unit and
-the concrete `Option<String>` returned by `readLine()`. Two options compare
+nested comparisons. The call `readLine()` returns the concrete `Option<String>`. Two options compare
 equal with `==` if both are EOF or both contain the same string. An empty
-line differs from EOF. `!=` negates equality. Only Number and String
+line differs from EOF. `!=` negates equality. Only Number, Int and String
 support ordering. Extract the line with `!` before printing, debugging or
 concatenating it. Extraction uses Rust Option directly and reports
 `empty_option` at EOF.
 
-Local annotations support Number, String, Boolean and Unit. The compiler
-infers option and union types. The Rust library shares immutable text in `Value::Text` and `Value::Line`
+Local annotations support Number, Int, String, Boolean, Unit and Range.
+The compiler infers option, result and union types. It resolves integer
+literal contexts before checking the tree. It reads exact digits from the
+source token. A later use cannot change a binding's inferred type.
+The postfix extraction operator leaves its operand's type unchanged
+during inference. It reports `failed_result` on an Err at runtime.
+
+The exact integer operations use arbitrary precision. A range stores three
+integers and each traversal keeps its own current value. The evaluator
+discards the preceding iteration's result before running the next body.
+Both loops return Unit if the body never runs. The supported result types
+are `Result<Int, ConversionError>`, `Result<Int, DivisionByZero>` and
+`Result<Range, ZeroStep>`. See [Loops](../spec/chapters/03-loops.md)
+for the operator, conversion and display rules.
+
+The Rust library shares immutable text in `Value::Text` and `Value::Line`
 using `Arc<String>`. Reads share the payload, and reassignment replaces only
 the destination slot. Moving an input line or concatenation result into
 shared storage retains its existing string buffer.
