@@ -6,6 +6,7 @@ vars:
   accent: "#226454"
   accent-dark: "#17483d"
 files:
+  - chapters/preface.md
   - chapters/01-expressions.md
   - chapters/02-variables-and-conditionals.md
 outputs:
