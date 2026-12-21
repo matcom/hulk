@@ -99,11 +99,11 @@ extraction ::= expr "!"</pre></details>
 <p><strong>Strings.</strong> <code>@</code> joins the printed forms of its operands. <code>@@</code> inserts one space. String equality compares Unicode scalar sequences exactly. <code>lower()</code> uses full, locale-independent Unicode lowercasing. <code>reversed()</code> reverses scalars. Neither normalizes text.</p>
 <p><strong>Output.</strong> <code>print(e)</code> writes the value and a newline to standard output and returns <code>()</code>, the only value of <code>Unit</code>. <code>debug(e)</code> writes the expression and its value to standard error and returns that value. Both evaluate <code>e</code> once.</p>
 <p><strong>Input.</strong> <code>readLine()</code> returns <code>Option&lt;String&gt;</code>. It strips LF or CRLF and preserves all other characters. A blank line gives <code>Some("")</code>. A final unterminated line is returned once, then EOF gives <code>None</code>. Console text uses UTF-8. Invalid input or an I/O error causes a runtime failure.</p>
-<p><strong>Extraction.</strong> <code>e!</code> evaluates an option once. It returns the payload of <code>Some</code> or fails at runtime on <code>None</code>, reporting the expression and its location. <code>e.expect(message)</code> supplies a custom message.</p>
+<p><strong>Extraction.</strong> <code>e!</code> evaluates an option once. It returns the payload of <code>Some</code> or fails at runtime on <code>None</code>, reporting the expression and its location. <code>expect(e, message)</code> supplies a custom message.</p>
 </div>
 <p class="q" id="q1a"><b>1a</b>Which identifiers, keywords, comments, escapes and literal forms are valid? Where are separators required?</p>
 <p class="q" id="q1b"><b>1b</b>Which operators exist, in what precedence order, with which types, evaluation order and short circuits?</p>
-<p class="q" id="q1c"><b>1c</b>What are the numeric representations, conversions and failure rules? Which values support equality, printing and debugging?</p>
+<p class="q" id="q1c"><b>1c</b>What are the numeric representations, conversions and failure rules? Which values support equality, printing and debugging? Is <code>String</code> a built-in object type, or should its operations use free functions?</p>
 <p class="q" id="q1d"><b>1d</b>Which declarations and built-ins are visible by default? How do modules, imports and visibility work?</p>
 </section>
 <section id="control">
@@ -134,7 +134,7 @@ annotation ::= ":" type</pre></details>
 <section id="data">
 <h2><a href="#data">03</a>Data and patterns</h2>
 <p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>data</code> or <code>type</code> declaration introduces a distinct nominal type. Both forms support type parameters, protocol conformance and contracts. HULK has no type aliases.</p>
-<p class="rule"><strong>Data values.</strong> <code>data</code> declares an immutable product or a closed sum. Values have no instance identity. Data types support pattern matching and do not participate in class inheritance.</p>
+<p class="rule"><strong>Data values.</strong> <code>data</code> declares an immutable product or a closed sum. Values have no instance identity. Data types support pattern matching and do not participate in class inheritance. Define their operations as external functions.</p>
 <p class="rule"><strong>Shallow immutability.</strong> A component cannot be reassigned. It may hold a reference to a mutable object. In a value of type <code>Option&lt;Person&gt;</code>, <code>Some(p)</code> always refers to the same person, even if a method changes that person’s name. A contract cannot infer that the object’s state is unchanged from the enclosing value’s immutability alone.</p>
 <div class="rule">
 <pre><span class="key">data</span> <span class="key">Option</span>&lt;T&gt; = <span class="fn">Some</span>(T) | <span class="key">None</span>;
@@ -215,6 +215,7 @@ field ::= name ":" pattern</pre></details>
 
 <span class="key">new</span> <span class="fn">Person</span>(<span class="str">"Ada"</span>)</pre>
 <p><strong>Objects.</strong> <code>type</code> declares an object type. Each <code>new</code> creates a fresh instance. Assigning an object copies its reference. By default, two references compare equal exactly when they denote the same instance.</p>
+<p><strong>Methods.</strong> Only <code>type</code> declarations introduce methods. A call <code>obj.m(args)</code> invokes a method of the receiver. Calling an operation on a data value uses ordinary function syntax, as in <code>expect(option, message)</code>.</p>
 <p><strong>State.</strong> Attributes are private and may change through methods. In a method, <code>self</code> denotes the receiver. Updating <code>self.name</code> with <code>:=</code> changes the state visible through all references to that object.</p>
 <p><strong>Inheritance.</strong> A type may extend one parent with <code>inherits</code>. Method calls use dynamic dispatch. The receiver’s runtime type determines the most specific applicable override.</p>
 <details><summary>Syntax · objects and methods</summary>
@@ -231,7 +232,7 @@ arguments ::= "(" args? ")"</pre></details>
 </div>
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
-<p class="q" id="q4c"><b>4c</b>How do values and objects satisfy protocols? Where are methods for data values declared? When does a protocol call require dynamic dispatch?</p>
+<p class="q" id="q4c"><b>4c</b>How do external functions satisfy protocol requirements for data values? How are implementations selected for values and objects?</p>
 <p class="q" id="q4d"><b>4d</b>What operations define an iterator? How do exhaustion, ranges, generators and the expansion of <code>for</code> work?</p>
 <p class="q" id="q4e"><b>4e</b>Which collections are built in? How are literals, indexing, updates, iteration order and comprehensions defined?</p>
 </section>
