@@ -80,7 +80,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <button data-show="all" aria-pressed="true">All</button>
 <button data-show="rules" aria-pressed="false">Rules</button>
 <button data-show="open" aria-pressed="false">Open <span id="count"></span></button>
-<a href="#q3e">Next · 3e ↓</a>
+<a href="#q4c">Next · 4c ↓</a>
 </div>
 <main>
 <section id="programs">
@@ -134,7 +134,8 @@ annotation ::= ":" type</pre></details>
 <section id="data">
 <h2><a href="#data">03</a>Data and patterns</h2>
 <p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>data</code> or <code>type</code> declaration introduces a distinct nominal type. Both forms support type parameters, protocol conformance and contracts. HULK has no type aliases.</p>
-<p class="rule"><strong>Data values.</strong> <code>data</code> declares an immutable product or a closed sum. Values have no instance identity. Their components cannot be reassigned. Data types support pattern matching and do not participate in class inheritance.</p>
+<p class="rule"><strong>Data values.</strong> <code>data</code> declares an immutable product or a closed sum. Values have no instance identity. Data types support pattern matching and do not participate in class inheritance.</p>
+<p class="rule"><strong>Shallow immutability.</strong> A component cannot be reassigned. It may hold a reference to a mutable object. In a value of type <code>Option&lt;Person&gt;</code>, <code>Some(p)</code> always refers to the same person, even if a method changes that person’s name. A contract cannot infer that the object’s state is unchanged from the enclosing value’s immutability alone.</p>
 <div class="rule">
 <pre><span class="key">data</span> <span class="key">Option</span>&lt;T&gt; = <span class="fn">Some</span>(T) | <span class="key">None</span>;
 <span class="key">data</span> <span class="key">Result</span>&lt;T, <span class="key">E</span>&gt; = <span class="fn">Ok</span>(T) | <span class="fn">Err</span>(<span class="key">E</span>);
@@ -202,7 +203,6 @@ field ::= name ":" pattern</pre></details>
 <p class="rule"><strong>Field order.</strong> Field order does not affect record type identity. Initializers run from left to right in source order, regardless of declaration order or memory layout. The compiler chooses the layout.</p>
 <p class="q" id="q3c"><b>3c</b>How are generic functions, bounds, variance and explicit type arguments expressed? Which recursive type definitions are valid?</p>
 <p class="q" id="q3d"><b>3d</b>How do failures propagate through <code>Result</code>? Which operations require explicit handling?</p>
-<p class="q" id="q3e"><b>3e</b>May a data value hold a reference to a mutable object, as in <code>Option&lt;Person&gt;</code>? If so, what may a contract assume about the referenced state?</p>
 </section>
 <section id="objects">
 <h2><a href="#objects">04</a>Objects and collections</h2>
