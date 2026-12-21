@@ -112,9 +112,9 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
         pos: Position::START,
     };
     let mut tokens = Vec::new();
-    while !l.rest.is_empty() {
+    while let Some(c) = l.peek() {
         let start = l.pos;
-        let c = l.bump().unwrap();
+        l.bump();
         let kind = match c {
             c if c.is_whitespace() => continue,
             '/' if l.peek() == Some('/') => {
@@ -135,7 +135,12 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                     }
                     l.digits(start)?;
                 }
-                let n = source[start.offset..l.pos.offset].parse::<f64>().unwrap();
+                let n = source[start.offset..l.pos.offset]
+                    .parse::<f64>()
+                    .map_err(|error| {
+                        l.span(start)
+                            .error("lex", "invalid_number", error.to_string())
+                    })?;
                 Kind::Number(n)
             }
             c if c.is_alphabetic() => {

@@ -4,7 +4,7 @@ mod eval;
 mod lexer;
 mod parser;
 
-pub use check::{Program, Type};
+pub use check::{Expected, Operand, OperandError, Program, Type};
 pub use eval::{Value, run};
 use serde::Serialize;
 
@@ -35,7 +35,21 @@ pub struct Diagnostic {
     pub code: &'static str,
     pub message: String,
     pub span: Span,
+    #[serde(flatten)]
+    pub operands: Option<Box<OperandError>>,
 }
+
+impl std::fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}:{}: {}[{}]: {}",
+            self.span.start.line, self.span.start.column, self.phase, self.code, self.message
+        )
+    }
+}
+
+impl std::error::Error for Diagnostic {}
 
 impl Span {
     fn error(
@@ -49,6 +63,7 @@ impl Span {
             code,
             message: message.into(),
             span: self,
+            operands: None,
         }
     }
 }

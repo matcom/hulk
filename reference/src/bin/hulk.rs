@@ -25,6 +25,7 @@ enum Report {
 fn read(path: &Path) -> Result<Program, Diagnostic> {
     let source = fs::read_to_string(path).map_err(|error| Diagnostic {
         phase: "file",
+        operands: None,
         code: "read_file",
         message: error.to_string(),
         span: Span {
@@ -78,15 +79,7 @@ fn main() -> ExitCode {
     }) {
         Ok(_) => ExitCode::SUCCESS,
         Err(d) => {
-            let _ = writeln!(
-                io::stderr().lock(),
-                "{file}:{}:{}: {}[{}]: {}",
-                d.span.start.line,
-                d.span.start.column,
-                d.phase,
-                d.code,
-                d.message
-            );
+            let _ = writeln!(io::stderr().lock(), "{file}:{d}");
             ExitCode::FAILURE
         }
     }

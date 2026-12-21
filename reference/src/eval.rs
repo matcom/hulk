@@ -7,7 +7,7 @@ use std::{
     io::{BufRead, Write},
 };
 
-#[derive(Debug, PartialEq, PartialOrd)]
+#[derive(Debug, PartialEq)]
 pub enum Value {
     Number(f64),
     Text(String),
@@ -32,7 +32,17 @@ fn number(n: f64) -> String {
     let Some((mantissa, exp)) = raw.split_once('e') else {
         return raw.strip_suffix(".0").unwrap_or(raw).into();
     };
-    let exp: i32 = exp.parse().unwrap();
+    // Ryu emits a signed decimal exponent with at most three ASCII digits
+    // for finite binary64 values. Keep its ties-to-even significand intact.
+    let magnitude = exp
+        .trim_start_matches('-')
+        .bytes()
+        .fold(0_i32, |n, digit| n * 10 + i32::from(digit - b'0'));
+    let exp = if exp.starts_with('-') {
+        -magnitude
+    } else {
+        magnitude
+    };
     if !(-6..=20).contains(&exp) {
         return raw.into();
     }
@@ -80,33 +90,45 @@ impl Streams<'_> {
     fn eval(&mut self, e: &Expr) -> Result<Value, Diagnostic> {
         use Op::*;
         let io_error = |err: std::io::Error| e.site.error("runtime", "io", err.to_string());
-        let children = &e.children;
-        match &e.op {
-            Number { value } => Ok(Value::Number(*value)),
-            Text { value } => Ok(Value::Text(value.clone())),
-            Unit => Ok(Value::Unit),
-            Group => self.eval(&children[0]),
-            Call {
-                builtin: Builtin::Print,
-            } => {
-                let value = self.eval(&children[0])?;
+        // Only the verifier can construct Expr. Check its arity and value
+        // invariants here so a broken verifier cannot cause an indexing panic.
+        let invalid = || {
+            e.site.error(
+                "runtime",
+                "invalid_tree",
+                "inconsistent verified expression",
+            )
+        };
+        let children = e.children.as_slice();
+        match (&e.op, children) {
+            (Number { value }, []) => Ok(Value::Number(*value)),
+            (Text { value }, []) => Ok(Value::Text(value.clone())),
+            (Unit, []) => Ok(Value::Unit),
+            (Group, [child]) => self.eval(child),
+            (
+                Call {
+                    builtin: Builtin::Print,
+                },
+                [child],
+            ) => {
+                let value = self.eval(child)?;
                 writeln!(self.out, "{value}")
                     .and_then(|_| self.out.flush())
                     .map_err(io_error)?;
                 Ok(Value::Unit)
             }
-            Negate => {
-                let Value::Number(n) = self.eval(&children[0])? else {
-                    unreachable!()
+            (Negate, [child]) => {
+                let Value::Number(n) = self.eval(child)? else {
+                    return Err(invalid());
                 };
                 Ok(Value::Number(-n))
             }
-            Add | Subtract | Multiply | Divide | Remainder | Power => {
-                let Value::Number(a) = self.eval(&children[0])? else {
-                    unreachable!()
+            (Add | Subtract | Multiply | Divide | Remainder | Power, [left, right]) => {
+                let Value::Number(a) = self.eval(left)? else {
+                    return Err(invalid());
                 };
-                let Value::Number(b) = self.eval(&children[1])? else {
-                    unreachable!()
+                let Value::Number(b) = self.eval(right)? else {
+                    return Err(invalid());
                 };
                 Ok(Value::Number(match e.op {
                     Add => a + b,
@@ -115,40 +137,56 @@ impl Streams<'_> {
                     Divide => a / b,
                     Remainder => a % b,
                     Power => a.powf(b),
-                    _ => unreachable!(),
+                    _ => return Err(invalid()),
                 }))
             }
-            Boolean { value } => Ok(Value::Boolean(*value)),
-            Block => {
+            (Boolean { value }, []) => Ok(Value::Boolean(*value)),
+            (Block, _) => {
                 let mut last = Value::Unit;
                 for child in children {
                     last = self.eval(child)?;
                 }
                 Ok(last)
             }
-            Concat | ConcatSpace => {
-                let left = self.eval(&children[0])?;
-                let right = self.eval(&children[1])?;
+            (Concat | ConcatSpace, [left, right]) => {
+                let left = self.eval(left)?;
+                let right = self.eval(right)?;
                 let separator = if matches!(e.op, ConcatSpace) { " " } else { "" };
                 Ok(Value::Text(format!("{left}{separator}{right}")))
             }
-            Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual => {
-                let left = self.eval(&children[0])?;
-                let right = self.eval(&children[1])?;
-                Ok(Value::Boolean(match e.op {
-                    Equal => left == right,
-                    NotEqual => left != right,
-                    Less => left < right,
-                    LessEqual => left <= right,
-                    Greater => left > right,
-                    GreaterEqual => left >= right,
-                    _ => unreachable!(),
+            (Equal | NotEqual, [left, right]) => {
+                let equal = self.eval(left)? == self.eval(right)?;
+                Ok(Value::Boolean(if matches!(e.op, Equal) {
+                    equal
+                } else {
+                    !equal
                 }))
             }
-            Call {
-                builtin: Builtin::Debug { expression },
-            } => {
-                let value = self.eval(&children[0])?;
+            (Less | LessEqual | Greater | GreaterEqual, [left, right]) => {
+                let order = match (self.eval(left)?, self.eval(right)?) {
+                    (Value::Number(a), Value::Number(b)) => a.partial_cmp(&b),
+                    (Value::Text(a), Value::Text(b)) => Some(a.cmp(&b)),
+                    _ => return Err(invalid()),
+                };
+                // NaN has no ordering, so all four comparisons are false.
+                let Some(ord) = order else {
+                    return Ok(Value::Boolean(false));
+                };
+                Ok(Value::Boolean(match e.op {
+                    Less => ord.is_lt(),
+                    LessEqual => ord.is_le(),
+                    Greater => ord.is_gt(),
+                    GreaterEqual => ord.is_ge(),
+                    _ => return Err(invalid()),
+                }))
+            }
+            (
+                Call {
+                    builtin: Builtin::Debug { expression },
+                },
+                [child],
+            ) => {
+                let value = self.eval(child)?;
                 let shown = match &value {
                     Value::Text(s) => format!(
                         "\"{}\"",
@@ -164,9 +202,12 @@ impl Streams<'_> {
                     .map_err(io_error)?;
                 Ok(value)
             }
-            Call {
-                builtin: Builtin::ReadLine,
-            } => {
+            (
+                Call {
+                    builtin: Builtin::ReadLine,
+                },
+                [],
+            ) => {
                 let mut line = String::new();
                 if self.input.read_line(&mut line).map_err(io_error)? == 0 {
                     return Ok(Value::Line(None));
@@ -179,9 +220,9 @@ impl Streams<'_> {
                 }
                 Ok(Value::Line(Some(line)))
             }
-            Extract { expression } => {
-                let Value::Line(line) = self.eval(&children[0])? else {
-                    unreachable!()
+            (Extract { expression }, [child]) => {
+                let Value::Line(line) = self.eval(child)? else {
+                    return Err(invalid());
                 };
                 line.map(Value::Text).ok_or_else(|| {
                     e.site.error(
@@ -191,6 +232,7 @@ impl Streams<'_> {
                     )
                 })
             }
+            _ => Err(invalid()),
         }
     }
 }

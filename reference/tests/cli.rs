@@ -138,6 +138,9 @@ fn rejected_without_tree() -> TestResult {
         assert!(doc.get("program").is_none());
         let d = &doc["diagnostics"][0];
         assert_eq!(d["phase"], phase);
+        if code != "operand_type" {
+            assert!(d.get("expected").is_none() && d.get("actual").is_none());
+        }
         assert_eq!(d["code"], code);
         assert!(!d["message"].as_str().ok_or("missing message")?.is_empty());
         assert_eq!(d["span"]["start"]["line"], line);
@@ -212,6 +215,112 @@ fn failed_stderr_preserves_exit_status() -> TestResult {
             b"",
         )?;
         assert_eq!(output.status.code(), Some(status));
+    }
+    Ok(())
+}
+
+#[test]
+fn option_equality_compares_constructors_and_payloads() -> TestResult {
+    for (input, equal) in [
+        ("same\nsame\n", true),
+        ("left\nright\n", false),
+        ("\n\n", true),
+        ("\n", false),
+        ("", true),
+    ] {
+        for (op, expected) in [("==", equal), ("!=", !equal)] {
+            let source = format!("print(readLine() {op} readLine())");
+            let r = invoke("run", Some(source.as_bytes()), input.as_bytes())?;
+            assert_eq!(
+                r.status.code(),
+                Some(0),
+                "{source}: {}",
+                String::from_utf8_lossy(&r.stderr)
+            );
+            assert_eq!(r.stdout, format!("{expected}\n").as_bytes());
+            assert!(r.stderr.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn operand_diagnostics_describe_types_and_spans() -> TestResult {
+    let doc = report(Some(b"print(1) / 2"), 1)?;
+    let d = &doc["diagnostics"][0];
+    assert_eq!(d["expected"], json!({"types":["Number"],"same_type":true}));
+    assert_eq!(d["actual"][0]["type"], "Unit");
+    assert_eq!(d["actual"][1]["type"], "Number");
+    assert_eq!(d["actual"][0]["span"]["start"]["offset"], 0);
+    assert_eq!(d["actual"][0]["span"]["end"]["offset"], 8);
+    assert_eq!(d["actual"][1]["span"]["start"]["offset"], 11);
+    assert_eq!(d["actual"][1]["span"]["end"]["offset"], 12);
+    for op in ["<", ">", "<=", ">="] {
+        let source = format!("readLine() {op} readLine()");
+        let doc = report(Some(source.as_bytes()), 1)?;
+        let d = &doc["diagnostics"][0];
+        assert_eq!(d["code"], "operand_type");
+        assert_eq!(
+            d["expected"],
+            json!({"types":["Number","String"], "same_type":true})
+        );
+        assert_eq!(d["actual"][0]["type"], "Option<String>");
+        assert!(
+            d["message"]
+                .as_str()
+                .ok_or("missing message")?
+                .contains("found Option<String>, Option<String>")
+        );
+    }
+    for source in [
+        "print(readLine())",
+        "debug(readLine())",
+        "readLine() @ 1",
+        "readLine() == 1",
+    ] {
+        let doc = report(Some(source.as_bytes()), 1)?;
+        let d = &doc["diagnostics"][0];
+        assert_eq!(d["actual"][0]["type"], "Option<String>");
+        assert!(
+            d["message"]
+                .as_str()
+                .ok_or("missing message")?
+                .contains("found Option<String>")
+        );
+    }
+    let doc = report(Some(b"1!"), 1)?;
+    assert_eq!(
+        doc["diagnostics"][0]["expected"]["types"],
+        json!(["Option<String>"])
+    );
+    Ok(())
+}
+
+#[test]
+fn read_one_complete_document_at_height_limit() -> TestResult {
+    use serde::Deserialize;
+    for height in [62, 63, 96, 97] {
+        let source = "-".repeat(height - 1) + "1";
+        let output = invoke("compile", Some(source.as_bytes()), b"")?;
+        assert!(output.stderr.is_empty());
+        // Only disable the guard for this locally generated, bounded tree.
+        let mut reader = serde_json::Deserializer::from_slice(&output.stdout);
+        reader.disable_recursion_limit();
+        let doc = Value::deserialize(&mut reader)?;
+        reader.end()?;
+        if height == 97 {
+            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(doc["diagnostics"][0]["code"], "nesting_limit");
+            assert!(doc.get("program").is_none());
+            continue;
+        }
+        assert_eq!(output.status.code(), Some(0));
+        let mut node = &doc["program"]["root"];
+        for _ in 1..height {
+            assert_eq!(node["kind"], "negate");
+            node = &node["children"][0];
+        }
+        assert_eq!(node["value"], 1.0);
     }
     Ok(())
 }
