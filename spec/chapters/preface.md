@@ -1,29 +1,25 @@
 # Preface {.unnumbered}
 
-HULK lets you choose the guarantees a calculation needs. To report a class average, you can round the result. To count the students, you want an exact integer. If the class is empty, the program must account for the missing average.
+A teacher may round a class average to one decimal place. The number of students must be exact. If the class is empty, the teacher must decide how to report that there is no average.
 
-The choice belongs in the types and operations of the program. These principles govern the design of HULK, including features introduced later in this book.
+HULK leaves these decisions to the programmer. The language must make clear which guarantees hold by default, which ones the programmer has chosen and what happens when a calculation cannot produce the requested answer.
 
 ## Safety by default
 
-A well-typed program can stop with a language error only where the programmer explicitly allows it. An operation with a precondition must report failure as a value, require evidence that the precondition holds, or provide an explicit way to request termination on failure.
+Once HULK accepts a program, an error may halt it only where the programmer has explicitly allowed that outcome. This guarantee covers the rules of the language. It does not promise that every program finishes or that a machine has unlimited resources.
 
-This guarantee concerns failures defined by the language. It does not guarantee termination, sufficient memory or the availability of an external device.
+## Failure is visible
 
-## Choose the arithmetic
+When a request can fail, the caller must be able to tell failure from success. The caller must also be able to handle the failure or pass it on without stopping the program. An unsuccessful request must never silently supply a plausible answer.
 
-Ordinary calculations use `Number`, with IEEE 754 rounding, signed zeros, infinities and `NaN`. These are values with defined behavior. The type alone gives no guarantee that a result is finite or exact.
+## Precision is a choice
 
-Choose `Int` for arbitrary-precision integers, `Nat` for nonnegative integers and `Rational` for exact fractions. An integer literal can take its type from context. Converting an existing value between numeric types requires an explicit operation. The choice to accept rounding is visible where the conversion occurs.
+The rules of a calculation must say where rounding can occur. Once a programmer chooses exact arithmetic, every step must preserve that exactness until the programmer explicitly permits approximation. In particular, a larger input cannot silently turn an exact calculation into an approximate one.
 
-## Make failure visible
+## Guarantees compose
 
-Use `Option<T>` when a value may be absent and `Result<T, E>` when the caller needs a value or a reason for failure. The caller can handle the alternative, propagate it or explicitly request that execution stop on failure with `!`.
+A programmer can rely on a guarantee wherever its stated conditions hold. Combining two parts of a program must preserve the guarantees each part makes. If their requirements conflict, HULK must expose the conflict before execution. It cannot silently weaken either guarantee to make the parts fit.
 
-The operand types determine which operations need a check. Adding two integers always produces an integer. Subtracting two natural numbers can give a negative result. Integer division needs a nonzero divisor. In each case the type of the operation records what the caller must handle.
+## Guarantees hold when promised
 
-## Prove a precondition once
-
-A function can require a nonzero divisor in its contract. The caller must then establish that fact. Inside the function, division can use the evidence directly. A test in the program, such as a loop condition, can supply the same evidence for as long as it remains valid.
-
-Contracts and refined types let programmers ask for stronger guarantees. The compiler must check the evidence. If it cannot establish a required fact, it reports the missing proof. It can defer a proof obligation to a runtime check only at the programmer’s explicit request. The meaning and type of a program must never depend on how long a proof search runs.
+When a programmer requires a guarantee in advance, HULK must establish it before the program runs or reject the program and identify the unmet requirement. Deferring the decision until the program runs requires the programmer’s explicit consent. Giving HULK more time to establish a guarantee may allow it to accept more programs. It must never change the meaning of a program already accepted.
