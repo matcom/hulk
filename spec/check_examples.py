@@ -160,11 +160,11 @@ def main():
         print("Outline only. 0 executable HULK cases. No chapter verified.")
         return
     subprocess.run(
-        ["cargo", "build", "--locked", "--bin", "book-example", "--target-dir", "target"],
+        ["cargo", "build", "--locked", "--example", "book-example", "--target-dir", "target"],
         cwd=REFERENCE,
         check=True,
     )
-    verify(cases, [str(REFERENCE / "target/debug/book-example")])
+    verify(cases, [str(REFERENCE / "target/debug/examples/book-example")])
     print(f"{len(cases)} HULK cases verified")
 
 

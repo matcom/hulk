@@ -1,4 +1,5 @@
 theme: book
+css: expressions.css
 lang: en
 vars:
   title: Programming HULK

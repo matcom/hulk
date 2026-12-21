@@ -85,12 +85,12 @@ class BookExamples(unittest.TestCase):
 
     def test_rust_process_and_fresh_runs(self):
         crate = self.root / "reference"
-        (crate / "src/bin").mkdir(parents=True)
+        (crate / "examples").mkdir(parents=True)
         (crate / "Cargo.toml").write_text(
             '[package]\nname = "transport-probe"\nversion = "0.1.0"\nedition = "2024"\n'
         )
         shutil.copy(SPEC / "check_examples.py", self.book)
-        probe = crate / "src/bin/book-example.rs"
+        probe = crate / "examples/book-example.rs"
         probe.write_text(PROBE)
         subprocess.run(["cargo", "generate-lockfile"], cwd=crate, check=True)
         cmd = [sys.executable, str(self.book / "check_examples.py"), "--chapter", "1"]
