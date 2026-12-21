@@ -142,7 +142,7 @@ fn lines() -> TestResult {
     assert_eq!(evaluate("readLine()", "")?.0, Value::Line(None));
     assert_eq!(
         evaluate("readLine()", "\n")?.0,
-        Value::Line(Some(String::new()))
+        Value::Line(Some("".into()))
     );
     for (input, expected) in [
         ("Ada\nLovelace\n", "Ada Lovelace\n"),

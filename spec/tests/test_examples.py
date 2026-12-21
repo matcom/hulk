@@ -56,6 +56,48 @@ REJECTED = dict(status="rejected", phase="check", error="invalid", stdout="", st
 
 
 class BookAdapter(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux RLIMIT_AS")
+    def test_string_aliases_share_storage(self):
+        import resource
+
+        def limit_memory():
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+            resource.setrlimit(resource.RLIMIT_AS, (64 << 20, 64 << 20))
+
+        cwd = SPEC.parent / "reference"
+        subprocess.run(
+            ["cargo", "build", "--locked", "--bin", "hulk", "--example", "book-example",
+             "--target-dir", "target"],
+            cwd=cwd, check=True,
+        )
+        binaries = cwd / "target/debug"
+        line = "x" * (1 << 20) + "\n"
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "aliases.hulk"
+            for init in ("readLine()!", "readLine()"):
+                source = f"let x={init}" + ",x=x" * 80 + " in 1"
+                path.write_text(source)
+                request = json.dumps({"source": source, "stdin": line})
+                for cmd, stdin in (
+                    ([binaries / "hulk", "run", path], line),
+                    ([binaries / "examples/book-example"], request),
+                ):
+                    with self.subTest(init=init, executable=cmd[0]):
+                        run = subprocess.run(
+                            cmd, input=stdin, text=True, capture_output=True,
+                            preexec_fn=limit_memory, timeout=15,
+                        )
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(run.stderr, "")
+                        if cmd[0].name == "book-example":
+                            self.assertEqual(json.loads(run.stdout), {
+                                "status": "ok", "type": "Number", "value": "1",
+                                "stdout": "", "stderr": "",
+                            })
+                        else:
+                            self.assertEqual(run.stdout, "")
+
+
     @unittest.skipUnless(Path("/dev/full").exists(), "requires /dev/full")
     def test_output_failure_returns_error_without_panicking(self):
         cwd = SPEC.parent / "reference"

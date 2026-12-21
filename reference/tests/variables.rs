@@ -188,3 +188,27 @@ fn conditional_extent_and_average_boundaries() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn assignments_do_not_modify_shared_text() -> TestResult {
+    for (source, input) in [
+        (
+            r#"let mut a = readLine()!, b = a in {a := "new"; b @@ a}"#,
+            "old\n",
+        ),
+        (
+            "let mut a = readLine(), b = a in {a := readLine(); b! @@ a!}",
+            "old\nnew\n",
+        ),
+    ] {
+        let program = compile(source)?;
+        let value = run(
+            &program,
+            &mut input.as_bytes(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )?;
+        assert_eq!(value.to_string(), "old new");
+    }
+    Ok(())
+}

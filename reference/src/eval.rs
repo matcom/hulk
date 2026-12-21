@@ -5,15 +5,16 @@ use crate::{
 use std::{
     fmt,
     io::{BufRead, Write},
+    sync::Arc,
 };
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Number(f64),
-    Text(String),
+    Text(Arc<str>),
     Boolean(bool),
     Unit,
-    Line(Option<String>),
+    Line(Option<Arc<str>>),
 }
 
 fn number(n: f64) -> String {
@@ -172,7 +173,7 @@ impl Evaluator<'_> {
                 self.eval(fallback)
             }
             (Number { value }, []) => Ok(Value::Number(*value)),
-            (Text { value }, []) => Ok(Value::Text(value.clone())),
+            (Text { value }, []) => Ok(Value::Text(Arc::from(value.as_str()))),
             (Unit, []) => Ok(Value::Unit),
             (Group, [child]) => self.eval(child),
             (
@@ -222,7 +223,7 @@ impl Evaluator<'_> {
                 let left = self.eval(left)?;
                 let right = self.eval(right)?;
                 let separator = if matches!(e.op, ConcatSpace) { " " } else { "" };
-                Ok(Value::Text(format!("{left}{separator}{right}")))
+                Ok(Value::Text(format!("{left}{separator}{right}").into()))
             }
             (Equal | NotEqual, [left, right]) => {
                 let equal = self.eval(left)? == self.eval(right)?;
@@ -288,7 +289,7 @@ impl Evaluator<'_> {
                         line.pop();
                     }
                 }
-                Ok(Value::Line(Some(line)))
+                Ok(Value::Line(Some(line.into())))
             }
             (Extract { expression }, [child]) => {
                 let Value::Line(line) = self.eval(child)? else {
