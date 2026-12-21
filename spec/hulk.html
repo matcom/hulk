@@ -49,10 +49,21 @@ details pre{margin-top:0}
 .q code{color:inherit}
 .q:target{background:#fff1d9;outline:1px solid #d6a165}
 body[data-view=rules] .q,body[data-view=rules] .bar a,body[data-view=rules] section:not(:has(.rule)),body[data-view=rules] nav a.empty,body[data-view=open] .rule{display:none}
+body[data-view=scope] .rule,body[data-view=scope] .q,
+body[data-view=rules] .overview,body[data-view=open] .overview,
+body[data-view=open] .bar a{display:none}
+.overview{scroll-margin-top:4.6rem}
+#scope{border-bottom:1px solid var(--rule);padding:1rem 0 .65rem}
+.overview small{color:var(--amber);font-size:.73rem}
+.overview p{margin:.4rem 0}
+.overview .proposal{border-left:2px solid #d6a165;padding-left:.72rem;margin:.62rem 0}
+.proposal pre{border:0;background:#faf6ee}
+body[data-view=scope] h2{font-size:1.55rem}
+body[data-view=scope] section{padding:1rem 0 .6rem}
 @media(max-width:600px){
 body{padding:1rem 1rem 4rem;font-size:15px}h1{font-size:2rem}h2{font-size:1.58rem}
 nav{grid-template-columns:repeat(2,1fr);gap:0 .6rem}nav a{padding:.55rem 0}
-button{min-height:44px;padding:.4rem .54rem}.bar a,button,nav a{font-size:.79rem}
+button{min-height:44px;padding:.4rem .34rem}.bar{gap:0}.bar a{white-space:nowrap}.bar a,button,nav a{font-size:.79rem}
 pre{padding:.65rem .52rem;font-size:min(3.43vw,14px)}
 }
 @media print{
@@ -63,7 +74,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 }
 </style>
 </head>
-<body data-view="all">
+<body data-view="scope">
 <header>
 <small>HULK · Working draft</small>
 <h1>Language specification</h1>
@@ -71,20 +82,34 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <a href="#programs">01 · Programs &amp; values</a>
 <a href="#control">02 · Control &amp; functions</a>
 <a href="#data">03 · Data &amp; patterns</a>
-<a href="#objects">04 · Objects &amp; abstraction</a>
+<a href="#objects">04 · Objects &amp; collections</a>
 <a href="#contracts">05 · Contracts &amp; proofs</a>
 <a href="#macros">06 · Macros</a>
 </nav>
 </header>
 <div class="bar" role="group" aria-label="Show">
-<button data-show="all" aria-pressed="true">All</button>
+<button data-show="scope" aria-pressed="true">Scope</button>
+<button data-show="all" aria-pressed="false">All</button>
 <button data-show="rules" aria-pressed="false">Rules</button>
-<button data-show="open" aria-pressed="false">Open <span id="count"></span></button>
-<a href="#q4e">Next · 4e ↓</a>
+<button data-show="open" aria-pressed="false">Details <span id="count"></span></button>
+<a href="#scope">Next ↓</a>
 </div>
 <main>
+<aside id="scope" class="overview">
+<small>First pass · proposed scope</small>
+<p><strong>Language.</strong> Cover all six sections below, including formal contract verification and user-defined macros. Give each feature its syntax and observable behavior.</p>
+<p><strong>Standard library.</strong> Build lists, maps, sets and file utilities in HULK over a small set of runtime operations.</p>
+<p><strong>Separate proposals.</strong> Keep ownership and lifetimes, effect types, concurrency, dependent types, proof tactics, decorators and foreign interfaces outside this edition unless a core feature requires them.</p>
+</aside>
 <section id="programs">
 <h2><a href="#programs">01</a>Programs and values</h2>
+<div class="overview">
+<p>Declarations precede a single entry expression. Values, operators and console I/O are available in that expression.</p>
+<div class="proposal"><small>Proposal</small><p>Use one module per file. Make exports explicit. Only the executable module supplies an entry expression.</p>
+<pre><span class="key">module</span> app;
+<span class="key">import</span> math.square;
+<span class="fn">print</span>(<span class="fn">square</span>(<span class="num">5</span>))</pre></div>
+</div>
 <div class="rule">
 <pre><span class="fn">print</span>(<span class="str">"Hello world"</span>)</pre>
 <p>A program consists of declarations followed by one entry expression. The declarations and final semicolon are optional. Every computation is an expression. The value of the entry expression is the program’s result. HULK does not print it automatically.</p>
@@ -108,6 +133,15 @@ extraction ::= expr "!"</pre></details>
 </section>
 <section id="control">
 <h2><a href="#control">02</a>Control and functions</h2>
+<div class="overview">
+<p>Bindings, conditionals and function bodies are expressions. Functions support recursion and inference.</p>
+<div class="proposal"><small>Proposal</small><p>Include expression blocks, explicit mutation, loops, first-class functions, lambdas and lexical closures.</p>
+<pre><span class="key">let</span> twice = (n: <span class="key">Number</span>) =&gt; n * <span class="num">2</span> <span class="key">in</span>
+    <span class="key">let mut</span> x = <span class="fn">twice</span>(<span class="num">3</span>) <span class="key">in</span> {
+        <span class="key">while</span> (x &gt; <span class="num">0</span>) x := x - <span class="num">1</span>;
+        x;
+    }</pre></div>
+</div>
 <div class="rule">
 <details><summary>Syntax · bindings, branches and functions</summary>
 <pre>binding  ::= "<span class="key">let</span>" name annotation?
@@ -133,6 +167,11 @@ annotation ::= ":" type</pre></details>
 </section>
 <section id="data">
 <h2><a href="#data">03</a>Data and patterns</h2>
+<div class="overview">
+<p>Immutable products and closed sums use <code>data</code>. Generic constructors, recursion, exhaustive <code>match</code> and guarded patterns share the same type rules.</p>
+<div class="proposal"><small>Proposal</small><p>Use <code>Result</code> for recoverable failures. Allow explicit propagation with postfix <code>?</code>. Keep <code>!</code> for checked extraction from an option.</p>
+<pre><span class="key">let</span> value = <span class="fn">parse</span>(text)? <span class="key">in</span> <span class="fn">Ok</span>(value)</pre></div>
+</div>
 <p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>data</code> or <code>type</code> declaration introduces a distinct nominal type. Both forms support type parameters, explicit interface implementations and contracts. HULK has no type aliases.</p>
 <p class="rule"><strong>Data values.</strong> <code>data</code> declares an immutable product or a closed sum. Values have no instance identity. Data types support pattern matching and do not participate in class inheritance. Define their operations as external functions.</p>
 <p class="rule"><strong>Shallow immutability.</strong> A component cannot be reassigned. It may hold a reference to a mutable object. In a value of type <code>Option&lt;Person&gt;</code>, <code>Some(p)</code> always refers to the same person, even if a method changes that person’s name. A contract cannot infer that the object’s state is unchanged from the enclosing value’s immutability alone.</p>
@@ -206,7 +245,14 @@ field ::= name ":" pattern</pre></details>
 <p class="q" id="q3d"><b>3d</b>How do failures propagate through <code>Result</code>? Which operations require explicit handling?</p>
 </section>
 <section id="objects">
-<h2><a href="#objects">04</a>Objects, protocols and interfaces</h2>
+<h2><a href="#objects">04</a>Objects, interfaces and collections</h2>
+<div class="overview">
+<p><code>type</code> defines objects with identity and single inheritance. Protocols are structural types. Interfaces impose nominal bounds. Vectors, arrays, ranges and generators support iteration.</p>
+<div class="proposal"><small>Proposal</small><p>Keep the existing object model. Include runtime type tests and checked casts. Build other collections in the library.</p>
+<pre><span class="key">if</span> (shape <span class="key">is</span> Circle)
+    (shape <span class="key">as</span> Circle).<span class="fn">radius</span>()
+<span class="key">else</span> <span class="num">0</span></pre></div>
+</div>
 <div class="rule">
 <pre><span class="key">type</span> <span class="key">Person</span>(name: <span class="key">String</span>) {
     name = name;
@@ -288,6 +334,7 @@ definition ::= name formals "=&gt;" expr ";"</pre></details>
 }</pre>
 <p><strong>Standard library.</strong> Lists and resizable collections can be implemented in pure HULK using ordinary type declarations. They require no additional built-in collection forms.</p>
 <p><strong>Access.</strong> For either collection, <code>xs[i]</code> reads an element of type <code>T</code>. Only arrays allow <code>xs[i] := value</code>. The value must conform to <code>T</code>. The write is visible through every reference to the same array. Reads and writes use the same zero-based bounds checks.</p>
+<p><strong>Array iteration.</strong> An iterator visits indices in ascending order, starting at zero. Each <code>next()</code> reads the current value at the next index. A write to an unvisited position is visible when the iterator reaches it.</p>
 <p><strong>Vector literals.</strong> Given an expected type <code>Vector&lt;T&gt;</code>, check each element against <code>T</code>. Otherwise infer <code>Vector&lt;U&gt;</code>, where <code>U</code> is the union of the element types. For example, <code>[<span class="num">1</span>, <span class="str">"hello"</span>]</code> has type <code>Vector&lt;Number ∪ String&gt;</code>. The empty literal <code>[]</code> requires an expected vector type.</p>
 <p><strong>Comprehensions.</strong> Comma-separated bindings act as nested <code>for</code> loops, outermost first. Each name is in scope in subsequent sources, the optional guard and the result expression <code>e</code> before <code>|</code>. Evaluate each inner source once per combination of preceding bindings, when traversal reaches it.</p>
 <p><strong>Filtering.</strong> Evaluate the optional <code>Boolean</code> guard once per complete combination. Evaluate <code>e</code> only if the guard is absent or true.</p>
@@ -311,10 +358,17 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
 <p class="q" id="q4d"><b>4d</b>Which numeric types and limits apply to ranges?</p>
-<p class="q" id="q4e"><b>4e</b>What happens when an array is mutated during iteration?</p>
 </section>
 <section id="contracts">
 <h2><a href="#contracts">05</a>Contracts and verification</h2>
+<div class="overview">
+<p>Formal verification applies to functions, objects and interface implementations.</p>
+<div class="proposal"><small>Proposal</small><p>Include preconditions, postconditions, invariants, permitted writes, termination measures and interface laws. Separate proof obligations from explicit runtime checks.</p>
+<pre><span class="key">function</span> first(xs: Vector&lt;Number&gt;)
+    <span class="key">requires</span> size(xs) &gt; <span class="num">0</span>
+    <span class="key">ensures</span> result == xs[<span class="num">0</span>]
+    =&gt; xs[<span class="num">0</span>];</pre></div>
+</div>
 <p class="q" id="q5a"><b>5a</b>How are preconditions, postconditions, results and prior state expressed? What must the caller and the implementation prove?</p>
 <p class="q" id="q5b"><b>5b</b>Which expressions are legal in contracts? How are effects, permitted writes, aliases and object invariants tracked?</p>
 <p class="q" id="q5c"><b>5c</b>What must overrides and protocol methods prove? Which laws must each interface implementation establish?</p>
@@ -323,6 +377,12 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 </section>
 <section id="macros">
 <h2><a href="#macros">06</a>Macros and expansion</h2>
+<div class="overview">
+<p>The standard <code>for</code> macro binds a name, evaluates its source once and chooses traversal by static type.</p>
+<div class="proposal"><small>Proposal</small><p>Support hygienic user-defined syntax with explicit binders, expression arguments and type-directed expansion. Use <code>for</code> as the design test.</p>
+<pre><span class="key">macro</span> repeat($i <span class="key">in</span> n) body =&gt;
+    <span class="key">for</span> ($i <span class="key">in</span> range(<span class="num">0</span>, n)) body</pre></div>
+</div>
 <div class="rule">
 <p><strong>Expansion.</strong> <code>for</code> is a standard macro. Its expansion must preserve the <a href="#for">iteration rules</a>. Only the loop variable binds a name in the supplied body. Generated temporaries must not capture names in the source or body.</p>
 <pre>forUse ::= "<span class="key">for</span>" "(" name "<span class="key">in</span>" expr ")" expr</pre>
@@ -344,12 +404,25 @@ function show(view){
   document.body.dataset.view=view;
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.show===view));
 }
+const next=bar.querySelector('a');
+const stops=[document.querySelector('#scope'),...document.querySelectorAll('main section')];
+function updateNext(){
+  const target=stops.find(el=>el.getBoundingClientRect().top>bar.getBoundingClientRect().bottom+40);
+  const end=scrollY+innerHeight>=document.documentElement.scrollHeight-2;
+  next.href='#'+(end || !target ? 'scope' : target.id);
+  next.textContent=end || !target ? 'Top ↑' : 'Next ↓';
+}
+window.addEventListener('scroll',updateNext,{passive:true});
+window.addEventListener('resize',updateNext);
+updateNext();
 for(const button of buttons)button.onclick=()=>{
   const section=[...document.querySelectorAll('section')].find(s=>s.getBoundingClientRect().bottom>80);
   const scrolled=scrollY>document.querySelector('header').offsetHeight;
   show(button.dataset.show);
-  if(scrolled && section?.offsetHeight)section.scrollIntoView();
+  if(button.dataset.show==="scope")window.scrollTo(0,0);
+  else if(scrolled && section?.offsetHeight)section.scrollIntoView();
   else window.scrollTo(0,0);
+  updateNext();
 };
 </script>
 </body>
