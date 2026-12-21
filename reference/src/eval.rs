@@ -286,11 +286,13 @@ impl Evaluator<'_> {
                 Ok(Value::Boolean(*value))
             }
             Block => {
-                let mut last = Value::Unit;
-                for child in &e.children {
-                    last = self.eval(child)?;
+                let Some((last, preceding)) = e.children.split_last() else {
+                    return Ok(Value::Unit);
+                };
+                for child in preceding {
+                    self.eval(child)?;
                 }
-                Ok(last)
+                self.eval(last)
             }
             Concat | ConcatSpace => {
                 let [left, right] = e.children.as_slice() else {
@@ -365,6 +367,8 @@ impl Evaluator<'_> {
                 if self.input.read_line(&mut line).map_err(io_error)? == 0 {
                     return Ok(Value::Line(None));
                 }
+                // A final newline can double the capacity of an otherwise full buffer.
+                line.shrink_to_fit();
                 if line.ends_with('\n') {
                     line.pop();
                     if line.ends_with('\r') {

@@ -79,6 +79,8 @@ class BookAdapter(unittest.TestCase):
                 "let x=readLine()" + ",x=x" * 80 + " in 1",
                 "let x=readLine()!, y=(x@x)@(x@(x@x)) in {(y@y)@(y@y);1}",
                 "let x=readLine()!, y=(x@(x@x))@(x@(x@x)) in {(y@y)@(y@y);1}",
+                "let x=readLine()!, y=(x@x)@(x@(x@x)) in {(y@y)@(y@y);(y@y)@(y@y);1}",
+                "let x=readLine()! in " + "{x@x;" * 32 + "1" + "}" * 32,
             ):
                 path.write_text(source)
                 request = json.dumps({"source": source, "stdin": line})
@@ -101,14 +103,26 @@ class BookAdapter(unittest.TestCase):
                         else:
                             self.assertEqual(run.stdout, "")
 
-            # The CLI consumes the line directly, without a JSON input envelope.
-            path.write_text("{readLine();1}")
-            run = subprocess.run(
-                [binaries / "hulk", "run", path],
-                input=b"x" * (31 << 20), capture_output=True,
-                preexec_fn=limit_memory, timeout=15,
-            )
-            self.assertEqual((run.returncode, run.stdout, run.stderr), (0, b"", b""))
+            # Use regular files to exercise read_line at the buffer growth boundary.
+            for source, count, size, ending, output in (
+                ("{readLine();1}", 1, 31, b"", b""),
+                ("{readLine();readLine();1}", 2, 31, b"\n", b""),
+                ("let a=readLine(), b=readLine(), c=readLine(), d=readLine() "
+                 "in print(a==b & c==d)", 4, 8, b"\n", b"true\n"),
+            ):
+                with self.subTest(source=source), tempfile.TemporaryFile() as lines:
+                    path.write_text(source)
+                    for _ in range(count):
+                        lines.write(b"x" * (size << 20))
+                        lines.write(ending)
+                    lines.seek(0)
+                    run = subprocess.run(
+                        [binaries / "hulk", "run", path],
+                        stdin=lines, capture_output=True,
+                        preexec_fn=limit_memory, timeout=15,
+                    )
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual((run.stdout, run.stderr), (output, b""))
 
     @unittest.skipUnless(Path("/dev/full").exists(), "requires /dev/full")
     def test_output_failure_returns_error_without_panicking(self):
