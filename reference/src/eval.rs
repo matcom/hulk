@@ -102,13 +102,6 @@ impl Expr {
             "inconsistent verified expression",
         )
     }
-
-    fn operands<const N: usize>(&self) -> Result<&[Expr; N], Diagnostic> {
-        self.children
-            .as_slice()
-            .try_into()
-            .map_err(|_| self.invalid_tree())
-    }
 }
 
 impl Evaluator<'_> {
@@ -139,11 +132,15 @@ impl Evaluator<'_> {
                 result
             }
             Variable { slot, .. } => {
-                let [] = e.operands()?;
+                let [] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 self.locals.get(*slot).cloned().ok_or_else(invalid)
             }
             Assign => {
-                let [target, rhs] = e.operands()?;
+                let [target, rhs] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let Variable {
                     slot,
                     mutable: true,
@@ -157,14 +154,18 @@ impl Evaluator<'_> {
                 Ok(value)
             }
             Not => {
-                let [child] = e.operands()?;
+                let [child] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let Value::Boolean(value) = self.eval(child)? else {
                     return Err(invalid());
                 };
                 Ok(Value::Boolean(!value))
             }
             And | Or => {
-                let [left, right] = e.operands()?;
+                let [left, right] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let Value::Boolean(value) = self.eval(left)? else {
                     return Err(invalid());
                 };
@@ -193,25 +194,35 @@ impl Evaluator<'_> {
                 self.eval(fallback)
             }
             Number { value } => {
-                let [] = e.operands()?;
+                let [] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 Ok(Value::Number(*value))
             }
             Text { value } => {
-                let [] = e.operands()?;
+                let [] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 Ok(Value::Text(Arc::from(value.as_str())))
             }
             Unit => {
-                let [] = e.operands()?;
+                let [] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 Ok(Value::Unit)
             }
             Group => {
-                let [child] = e.operands()?;
+                let [child] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 self.eval(child)
             }
             Call {
                 builtin: Builtin::Print,
             } => {
-                let [child] = e.operands()?;
+                let [child] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let value = self.eval(child)?;
                 writeln!(self.out, "{value}")
                     .and_then(|_| self.out.flush())
@@ -219,14 +230,18 @@ impl Evaluator<'_> {
                 Ok(Value::Unit)
             }
             Negate => {
-                let [child] = e.operands()?;
+                let [child] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let Value::Number(n) = self.eval(child)? else {
                     return Err(invalid());
                 };
                 Ok(Value::Number(-n))
             }
             Add | Subtract | Multiply | Divide | Remainder | Power => {
-                let [left, right] = e.operands()?;
+                let [left, right] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let Value::Number(a) = self.eval(left)? else {
                     return Err(invalid());
                 };
@@ -244,7 +259,9 @@ impl Evaluator<'_> {
                 }))
             }
             Boolean { value } => {
-                let [] = e.operands()?;
+                let [] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 Ok(Value::Boolean(*value))
             }
             Block => {
@@ -255,14 +272,18 @@ impl Evaluator<'_> {
                 Ok(last)
             }
             Concat | ConcatSpace => {
-                let [left, right] = e.operands()?;
+                let [left, right] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let left = self.eval(left)?;
                 let right = self.eval(right)?;
                 let separator = if matches!(e.op, ConcatSpace) { " " } else { "" };
                 Ok(Value::Text(format!("{left}{separator}{right}").into()))
             }
             Equal | NotEqual => {
-                let [left, right] = e.operands()?;
+                let [left, right] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let equal = self.eval(left)? == self.eval(right)?;
                 Ok(Value::Boolean(if matches!(e.op, Equal) {
                     equal
@@ -271,7 +292,9 @@ impl Evaluator<'_> {
                 }))
             }
             Less | LessEqual | Greater | GreaterEqual => {
-                let [left, right] = e.operands()?;
+                let [left, right] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let order = match (self.eval(left)?, self.eval(right)?) {
                     (Value::Number(a), Value::Number(b)) => a.partial_cmp(&b),
                     (Value::Text(a), Value::Text(b)) => Some(a.cmp(&b)),
@@ -292,7 +315,9 @@ impl Evaluator<'_> {
             Call {
                 builtin: Builtin::Debug { expression },
             } => {
-                let [child] = e.operands()?;
+                let [child] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let value = self.eval(child)?;
                 let shown = match &value {
                     Value::Text(s) => format!(
@@ -312,7 +337,9 @@ impl Evaluator<'_> {
             Call {
                 builtin: Builtin::ReadLine,
             } => {
-                let [] = e.operands()?;
+                let [] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let mut line = String::new();
                 if self.input.read_line(&mut line).map_err(io_error)? == 0 {
                     return Ok(Value::Line(None));
@@ -326,7 +353,9 @@ impl Evaluator<'_> {
                 Ok(Value::Line(Some(line.into())))
             }
             Extract { expression } => {
-                let [child] = e.operands()?;
+                let [child] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
                 let Value::Line(line) = self.eval(child)? else {
                     return Err(invalid());
                 };
