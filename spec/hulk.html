@@ -162,7 +162,7 @@ patterns ::= pattern ("," pattern)*
 tuplePattern ::= "(" pattern "," patterns ")"
 recordPattern ::= "{" field ("," field)* "}"
 field ::= name ":" pattern</pre></details>
-<p><strong>Sums.</strong> Each alternative declares a constructor. <code>Option</code> and <code>Result</code> are predefined generic sums with the same rules as user-defined sums.</p>
+<p><strong>Sums.</strong> Each alternative declares a constructor. <code>Option</code> and <code>Result</code> are predefined generic sums with the same rules as user-defined sums. <code>List</code> illustrates a user-defined recursive sum.</p>
 <p><strong>Value equality.</strong> By default, compare tuples by position and records by field name, using each component’s equality. Sum values compare equal only when they have the same constructor and equal payloads.</p>
 <p><strong>Recursion.</strong> Type declarations may refer to themselves and to one another in any order. The compiler chooses the representation of recursive fields.</p>
 <p><strong>Constructors.</strong> Different types may share a constructor name. If several visible constructors have the same name, qualify it, as in <code>Color.Red</code>. The expected type does not resolve a name collision.</p>
@@ -281,6 +281,12 @@ definition ::= name formals "=&gt;" expr ";"</pre></details>
 <p id="for"><strong>Iteration macro.</strong> <code>for (x in xs) body</code> evaluates <code>xs</code> once. Its static type selects the traversal. If it satisfies <code>Iterator&lt;T&gt;</code>, use the iterator directly from its current position. Otherwise, if it implements <code>Iterable&lt;T&gt;</code>, call <code>Iterable.iterator(xs)</code> once on the saved value. <code>Iterator</code> takes precedence when both apply. If neither applies, the program is ill-typed.</p>
 <p>Each step calls <code>next()</code> once. Each <code>Some(v)</code> evaluates the body once with a fresh binding of <code>x</code> to <code>v</code>, scoped to the body. The first <code>None</code> ends the loop without evaluating the body again.</p>
 <p><strong>Indexed collections.</strong> <code>Vector&lt;T&gt;</code> is an immutable <code>data</code> value. <code>Array&lt;T&gt;</code> is a mutable <code>type</code> instance. Literals and square-bracket comprehensions produce vectors by default.</p>
+<p><strong>Array construction.</strong> Given <code>xs</code> of type <code>Vector&lt;T&gt;</code>, <code>new Array(xs)</code> creates a fresh <code>Array&lt;T&gt;</code> of the same fixed length. It copies the elements in order. Replacing an array element leaves the vector unchanged. Copying object references preserves the identity of the referenced objects.</p>
+<pre><span class="key">let</span> xs = <span class="key">new</span> <span class="fn">Array</span>([<span class="num">1</span>, <span class="num">2</span>, <span class="num">3</span>]) <span class="key">in</span> {
+    xs[<span class="num">0</span>] := <span class="num">42</span>;
+    <span class="fn">print</span>(xs[<span class="num">0</span>]);
+}</pre>
+<p><strong>Standard library.</strong> Lists and resizable collections can be implemented in pure HULK using ordinary type declarations. They require no additional built-in collection forms.</p>
 <p><strong>Access.</strong> For either collection, <code>xs[i]</code> reads an element of type <code>T</code>. Only arrays allow <code>xs[i] := value</code>. The value must conform to <code>T</code>. The write is visible through every reference to the same array. Reads and writes use the same zero-based bounds checks.</p>
 <p><strong>Vector literals.</strong> Given an expected type <code>Vector&lt;T&gt;</code>, check each element against <code>T</code>. Otherwise infer <code>Vector&lt;U&gt;</code>, where <code>U</code> is the union of the element types. For example, <code>[<span class="num">1</span>, <span class="str">"hello"</span>]</code> has type <code>Vector&lt;Number ∪ String&gt;</code>. The empty literal <code>[]</code> requires an expected vector type.</p>
 <p><strong>Comprehensions.</strong> Comma-separated bindings act as nested <code>for</code> loops, outermost first. Each name is in scope in subsequent sources, the optional guard and the result expression <code>e</code> before <code>|</code>. Evaluate each inner source once per combination of preceding bindings, when traversal reaches it.</p>
@@ -305,7 +311,7 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
 <p class="q" id="q4d"><b>4d</b>Which numeric types and limits apply to ranges?</p>
-<p class="q" id="q4e"><b>4e</b>How are arrays constructed? Can their length change? What happens when an array is mutated during iteration? Which other collections are built in?</p>
+<p class="q" id="q4e"><b>4e</b>What happens when an array is mutated during iteration?</p>
 </section>
 <section id="contracts">
 <h2><a href="#contracts">05</a>Contracts and verification</h2>
