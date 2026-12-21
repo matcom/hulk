@@ -18,7 +18,7 @@ if "file:///" in html:
 html = html.replace(
     "<head>",
     '<head><meta name="viewport" content="width=device-width, initial-scale=1">'
-    "<title>Programming HULK · Expressions</title>",
+    "<title>Programming HULK</title>",
     1,
 )
 book.write_text(html, encoding="utf-8")

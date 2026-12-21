@@ -26,7 +26,7 @@ tokens:
   keywords:
     control:
       name: keyword.control.hulk
-      match: "\\b(if|else|elif|while|for|in|let|in|def|match|case|default)\\b"
+      match: "\\b(if|else|elif|while|for|in|let|mut|def|match|case|default)\\b"
       kde_attribute: dsControlFlow
     declaration:
       name: keyword.declaration.hulk

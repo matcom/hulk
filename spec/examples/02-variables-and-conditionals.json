@@ -1,0 +1,17 @@
+{
+  "name-average": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"85.5 true\n","stderr":"(80 + 91) / 2 = 85.5\n"}}],
+  "typed-average": [{"stdin":"","expect":{"status":"ok","type":"Boolean","value":"true","stdout":"","stderr":""}}],
+  "shadow": [{"stdin":"","expect":{"status":"ok","type":"Number","value":"25","stdout":"","stderr":""}}],
+  "outer-name": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"two\n4\n","stderr":""}}],
+  "update-x": [{"stdin":"","expect":{"status":"ok","type":"Number","value":"25","stdout":"","stderr":""}}],
+  "assignment-value": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"5\n25\n","stderr":""}}],
+  "chained-assignment": [{"stdin":"","expect":{"status":"ok","type":"Number","value":"10","stdout":"","stderr":""}}],
+  "valid-score": [{"stdin":"","expect":{"status":"ok","type":"Boolean","value":"true","stdout":"","stderr":""}}],
+  "outside-range": [{"stdin":"","expect":{"status":"ok","type":"Boolean","value":"true","stdout":"","stderr":""}}],
+  "skip-right": [{"stdin":"","expect":{"status":"ok","type":"Boolean","value":"false","stdout":"","stderr":""}}],
+  "compare-average": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"85.5 above target\n","stderr":""}}],
+  "skip-debug": [{"stdin":"","expect":{"status":"ok","type":"Number","value":"85.5","stdout":"","stderr":""}}],
+  "invalid-branch": [{"stdin":"","expect":{"status":"rejected","phase":"check","error":"operand_type","stdout":"","stderr":""}}],
+  "union-result": [{"stdin":"","expect":{"status":"ok","type":"Number | String","value":"1","stdout":"","stderr":""}}],
+  "union-division": [{"stdin":"","expect":{"status":"rejected","phase":"check","error":"operand_type","stdout":"","stderr":""}}]
+}
