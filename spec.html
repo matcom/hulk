@@ -101,7 +101,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <main>
 <aside id="scope" class="overview">
 <small>Scope · agreed</small>
-<p>HULK includes all six areas below. Foreign-language interoperability is out of scope. Each compiler ships <code>builtin.hulk</code>, the standard library for I/O, higher-level collections and standard extensions such as exclusive ownership.</p>
+<p>HULK includes all six areas below. Foreign-language interoperability is out of scope. Each compiler ships a minimal <code>builtin.hulk</code> for essential operations such as I/O, concurrency and exclusive ownership. Higher-level utilities live in ordinary HULK modules.</p>
 <div class="direction"><strong>One language · inference by default</strong>
 <p>Simple programs and verified concurrent programs follow the same rules. The compiler infers types and lifetimes where possible. Declared guarantees are binding.</p></div>
 <details class="guide" id="recovered"><summary>Earlier definitions · 3 groups closed, 12 narrowed, 11 still open</summary>
@@ -123,7 +123,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p><strong>Programming model.</strong> HULK is statically typed. Inference is the default for types and lifetimes. Annotations, including explicit ownership information, are required when inference cannot establish the necessary facts. Compiler modes cannot change the language rules.</p>
 <p><strong>Verification.</strong> Contracts are optional. A declared contract creates proof obligations. When automatic verification cannot discharge an obligation, the program must supply explicit evidence.</p>
 <p><strong>Modules.</strong> Each source file defines one module. Its path identifies it without a module declaration. Resolve each import relative to the directory of the importing file. Declarations are private by default. Only declarations marked <code>export</code> are available to other modules.</p>
-<p><strong>Standard library.</strong> Each compiler implementation must provide <code>builtin.hulk</code>, including console and file I/O and the standard extensions. The implementer supplies any special compiler support these facilities require and must preserve their specified semantics.</p>
+<p><strong>Standard library.</strong> Each compiler implementation must provide <code>builtin.hulk</code> with the minimum operations and declarations needed for the language, console and file I/O, concurrency and standard extensions. The implementer supplies any special compiler or runtime support these facilities require and must preserve their specified semantics. Prefer ordinary HULK modules for utilities built from these operations.</p>
 <details><summary>Example · two files in the same directory</summary>
 <small>app/math.hulk</small>
 <pre><span class="key">export function</span> <span class="fn">square</span>(x: <span class="key">Number</span>) =&gt; x ^ <span class="num">2</span>;</pre>
@@ -305,14 +305,8 @@ field ::= name ":" pattern</pre></details>
 <section id="objects">
 <h2><a href="#objects">04</a>Objects, collections and concurrency</h2>
 <div class="overview">
-<p>Objects, structural protocols, nominal interfaces, collections, iteration, concurrent tasks and communication.</p>
-<div class="proposal"><strong>How are tasks and communication organized?</strong>
-<p>Use scoped tasks and typed channels. Child tasks finish or are cancelled before their enclosing scope ends.</p>
-<details><summary>Provisional syntax</summary>
-<pre><span class="key">scope</span> {
-    <span class="key">let</span> t = <span class="key">spawn</span> <span class="fn">compute</span>(xs) <span class="key">in</span>
-        <span class="key">await</span> t;
-}</pre></details></div>
+<small>Agreed · structured concurrency</small>
+<p>Concurrent tasks and communication use ordinary functions, lambdas and types. <code>builtin.hulk</code> provides the essential operations. Concurrency adds no syntax.</p>
 </div>
 <div class="rule">
 <pre><span class="key">type</span> <span class="key">Person</span>(name: <span class="key">String</span>) {
@@ -421,9 +415,10 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 (x^<span class="num">2</span> | x <span class="key">in</span> <span class="fn">range</span>(<span class="num">0</span>, <span class="num">10</span>))</pre>
 </details>
 </div>
+<p class="rule"><strong>Structured concurrency.</strong> Library calls create concurrent tasks from callable values. The enclosing operation cannot return or propagate a failure until all its child tasks have finished, including any cancellation and cleanup. The language introduces no task-specific keywords or expressions.</p>
 <p class="q" id="q4a"><b>4a</b>Can object patterns inspect an instance without exposing private state?</p>
 <p class="q" id="q4d"><b>4d</b>Which step types and limits apply to three-argument ranges, especially negative steps with unsigned bounds?</p>
-<p class="q" id="q4f"><b>4f</b>How do tasks transfer or share values? How do channels, synchronization, failure, cancellation and deadlines work?</p>
+<p class="q" id="q4f"><b>4f</b>Which concurrency operations must <code>builtin.hulk</code> provide? How do tasks transfer or share values? How do channels, synchronization, failure, cancellation and deadlines work?</p>
 </section>
 <section id="contracts">
 <h2><a href="#contracts">05</a>Contracts, dependent types and proofs</h2>
