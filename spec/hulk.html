@@ -74,7 +74,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <button data-show="all" aria-pressed="true">All</button>
 <button data-show="rules" aria-pressed="false">Rules</button>
 <button data-show="open" aria-pressed="false">Open <span id="count"></span></button>
-<a href="#q3a">Next · 3a ↓</a>
+<a href="#q3b">Next · 3b ↓</a>
 </div>
 <main>
 <section id="programs">
@@ -114,12 +114,10 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <pre><span class="key">type</span> <span class="key">Option</span>&lt;T&gt; = <span class="fn">Some</span>(T) | <span class="key">None</span>;
 <span class="key">type</span> <span class="key">Result</span>&lt;T, <span class="key">E</span>&gt; = <span class="fn">Ok</span>(T) | <span class="fn">Err</span>(<span class="key">E</span>);
 <span class="key">type</span> <span class="key">List</span>&lt;T&gt; = <span class="key">Nil</span> | <span class="fn">Cons</span>(T, <span class="key">List</span>&lt;T&gt;);</pre>
-<p><strong>Sums.</strong> Each alternative declares a constructor. <code>Option</code> and <code>Result</code> are predefined generic sums with the same rules as user-defined sums. A recursive field may name its enclosing type directly. The compiler chooses its representation.</p>
+<p><strong>Sums.</strong> Each alternative declares a constructor. <code>Option</code> and <code>Result</code> are predefined generic sums with the same rules as user-defined sums.</p>
+<p><strong>Recursion.</strong> Type declarations may refer to themselves and to one another in any order. The compiler chooses the representation of recursive fields.</p>
 <p><strong>Constructors.</strong> Different types may share a constructor name. If several visible constructors have the same name, qualify it, as in <code>Color.Red</code>. The expected type does not resolve a name collision.</p>
 <p><strong>Inference.</strong> Infer type arguments from constructor arguments and the expected type. An undetermined parameter requires an annotation. For instance, <code>let x: Option&lt;Number&gt; = None in x</code> determines the missing element type.</p>
-</div>
-<p class="q" id="q3a"><b>3a</b>May types refer to one another regardless of declaration order, as functions do?</p>
-<div class="rule">
 <pre><span class="key">match</span> (value) {
     <span class="fn">Some</span>(<span class="bind">?n</span>) <span class="key">if</span> n &gt; <span class="num">0</span> =&gt; <span class="str">"positive"</span>;
     <span class="fn">Some</span>(<span class="num">0</span>) =&gt; <span class="str">"zero"</span>;
