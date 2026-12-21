@@ -72,9 +72,13 @@ class BookAdapter(unittest.TestCase):
         )
         binaries = cwd / "target/debug"
         line = "x" * (1 << 20) + "\n"
+        # Distinct names keep every alias live even when shadowed slots are retired.
+        aliases = "".join(f",x{i}=x" for i in range(80))
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "aliases.hulk"
             for source in (
+                "let x=readLine()!" + aliases + " in 1",
+                "let x=readLine()" + aliases + " in 1",
                 "let x=readLine()!" + ",x=x" * 80 + " in 1",
                 "let mut x=readLine()! in {" + "x:=x@1;" * 64 + "if (x==x) 1 else 0}",
                 "let x=readLine()!" + ",x=x@1" * 64 + " in if (x==x) 1 else 0",
