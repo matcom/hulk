@@ -110,7 +110,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p><strong>Still open.</strong> 3c, 3d, 3f, 4f, 5b–5d, 5f–5g, 6c–6d. The Details view lists the remaining questions under their original numbers.</p>
 <p><strong>Sources.</strong> <code>pages/appendix-hulk-syntax.qmd</code>, lines 441–689, 849–909 and 1093–1449. Archived guide <code>ad8aea0</code>, chapters 1–5 and appendices B, C and G. Chapter 14 identifies the contract duties. The December 19 design record, §9, fixes explicit checks. Later outline headings alone establish no rules.</p>
 <p><strong>Compatibility.</strong> Current rules for <code>let mut</code>, aliases, iterators, immutable vectors and data patterns take precedence. The historical <code>repeat</code> guard ran once at zero, so the example uses <code>left &gt; 0</code>.</p></details>
-<p class="guide">Review the open design questions first. Expand a syntax sketch to see one possible spelling. The Rules view contains only agreed semantics.</p>
+<p class="guide">All six areas have an agreed scope. Rules lists the decisions. Details lists the remaining questions. Syntax sketches are provisional.</p>
 </aside>
 <section id="programs">
 <h2><a href="#programs">01</a>Programs, values and modules</h2>
@@ -423,16 +423,18 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <section id="contracts">
 <h2><a href="#contracts">05</a>Contracts, dependent types and proofs</h2>
 <div class="overview">
-<p>Formal contracts, invariants, refinement types, dependent types, proofs, tactics and property-based testing.</p>
-<div class="proposal"><strong>How do types, contracts and proofs interact?</strong>
-<p>Express guarantees as propositions. Use the same verifier for refinements, contracts and explicit proofs. Keep executable tests separate from proof evidence.</p>
-<details><summary>Provisional syntax</summary>
-<pre><span class="key">function</span> <span class="fn">first</span>&lt;<span class="key">T</span>, n: <span class="key">Nat</span>&gt;(
-    xs: <span class="key">Vector</span>&lt;<span class="key">T</span>, n&gt;): <span class="key">T</span>
+<small>Agreed · one proof checker</small>
+<p>Contracts, invariants, refinement types and dependent types share one proof checker in the core. Semantic extensions generate obligations. HULK libraries provide proof search, tactics and property-based testing.</p>
+<details><summary>Provisional syntax · a nonempty vector</summary>
+<pre><span class="key">function</span> <span class="fn">first</span>&lt;n: <span class="key">Nat</span>&gt;(
+    xs: <span class="key">Vector</span>&lt;<span class="key">Nat</span>, n&gt;): <span class="key">Nat</span>
     <span class="key">requires</span> n &gt; <span class="num">0</span>
     <span class="key">ensures</span> <span class="key">result</span> == xs[<span class="num">0</span>]
-    =&gt; xs[<span class="num">0</span>];</pre></details></div>
+    =&gt; xs[<span class="num">0</span>];</pre>
+<p>For a vector of length <code>n</code>, the caller proves <code>n &gt; 0</code>. Inside <code>first</code>, this fact and <code>0 ≤ 0</code> establish <code>0 ≤ 0 &lt; n</code>. The body returns the element named in the postcondition.</p></details>
 </div>
+<p class="rule"><strong>Proof checking.</strong> Semantic extensions generate propositions and their assumptions. A single core checker validates evidence against each required proposition in its context, whether it comes from a contract, a refinement or a dependent type.</p>
+<p class="rule"><strong>Automation.</strong> Libraries and users can supply lemmas and tactics. A tactic constructs candidate evidence. The checker validates it by the same rules as a handwritten proof. Property-based tests can expose counterexamples. Passing tests alone cannot discharge a proof obligation.</p>
 <p class="rule"><strong>Contract expressions.</strong> A contract may call a function only if the compiler can establish that it is pure.</p>
 <p class="rule"><strong>Evidence.</strong> A caller establishes preconditions. On normal return the implementation establishes postconditions. A runtime check for a contract requires an explicit request in the source. An unresolved static obligation blocks compilation. A timeout cannot silently turn it into a runtime check.</p>
 <p class="q" id="q5a"><b>5a</b>How are preconditions, postconditions, results and prior state written?</p>
@@ -440,7 +442,7 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="q" id="q5c"><b>5c</b>What must overrides and protocol methods prove? Which laws must each interface implementation establish?</p>
 <p class="q" id="q5d"><b>5d</b>Which obligations establish loop invariants and termination for loops and recursion?</p>
 <p class="q" id="q5e"><b>5e</b>Which evidence, refinements and proof rules does the verifier accept? How does the author request a runtime check?</p>
-<p class="q" id="q5f"><b>5f</b>How are dependent functions, indexed types, proof terms and tactics checked? Which assumptions are trusted?</p>
+<p class="q" id="q5f"><b>5f</b>How are indexed types, dependent functions and proof terms represented? Which assumptions are trusted? How does the checker detect an omitted obligation or an invalid assumption?</p>
 <p class="q" id="q5g"><b>5g</b>How are properties tested, counterexamples minimized and failures reproduced?</p>
 </section>
 <section id="macros">
@@ -505,7 +507,7 @@ for(const link of document.querySelectorAll('#recovered a')){
   link.addEventListener('click',()=>show('all'));
 }
 const next=bar.querySelector('a');
-const stops=[document.querySelector('#scope'),...document.querySelectorAll('main section:has(.proposal)')];
+const stops=[...document.querySelectorAll('#scope, main section')];
 function updateNext(){
   const target=stops.find(el=>el.getBoundingClientRect().top>bar.getBoundingClientRect().bottom+40);
   const end=scrollY+innerHeight>=document.documentElement.scrollHeight-2;
