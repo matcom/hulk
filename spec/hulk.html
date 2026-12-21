@@ -104,27 +104,33 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p>HULK includes all six areas below. Foreign-language interoperability is out of scope. The standard library provides higher-level collections and file utilities.</p>
 <div class="direction"><strong>One language · inference by default</strong>
 <p>Simple programs and verified concurrent programs follow the same rules. The compiler infers types, effects and lifetimes where possible. Declared guarantees are binding.</p></div>
-<p class="guide">Read the six design questions first. Expand a syntax sketch to see one possible spelling. The Rules view contains only agreed semantics.</p>
+<p class="guide">Review the open design questions first. Expand a syntax sketch to see one possible spelling. The Rules view contains only agreed semantics.</p>
 </aside>
 <section id="programs">
 <h2><a href="#programs">01</a>Programs, values and modules</h2>
 <div class="overview">
-<p>Declarations, expressions, built-in values, operators, console I/O and modules. A program has one entry expression.</p>
-<div class="proposal"><strong>How do files form a program?</strong>
-<p>Use one module per file. Make exports explicit. Only the executable module supplies an entry expression.</p>
-<details><summary>Provisional syntax</summary>
-<pre><span class="key">module</span> app;
-<span class="key">import</span> math.square;
-<span class="fn">print</span>(<span class="fn">square</span>(<span class="num">5</span>))</pre></details></div>
+<small>Agreed · modules</small>
+<p>Each file defines one module identified by its path. Imports resolve relative to the importing file. Declarations are private unless exported. Only the executable module supplies an entry expression.</p>
 </div>
 <div class="rule">
 <pre><span class="fn">print</span>(<span class="str">"Hello world"</span>)</pre>
 <p><strong>Programming model.</strong> HULK is statically typed. Inference is the default for types, effects and lifetimes. Annotations, including explicit ownership information, are required when inference cannot establish the necessary facts. Compiler modes cannot change the language rules.</p>
 <p><strong>Verification.</strong> Contracts are optional. A declared contract creates proof obligations. When automatic verification cannot discharge an obligation, the program must supply explicit evidence.</p>
-<p>A program consists of declarations followed by one entry expression. The declarations and final semicolon are optional. Every computation is an expression. The value of the entry expression is the program’s result. HULK does not print it automatically.</p>
+<p><strong>Modules.</strong> Each source file defines one module. Its path identifies it without a module declaration. Resolve each import relative to the directory of the importing file. Declarations are private by default. Only declarations marked <code>export</code> are available to other modules.</p>
+<details><summary>Example · two files in the same directory</summary>
+<small>app/math.hulk</small>
+<pre><span class="key">export function</span> <span class="fn">square</span>(x: <span class="key">Number</span>) =&gt; x ^ <span class="num">2</span>;</pre>
+<small>app/main.hulk</small>
+<pre><span class="key">import</span> math.square;
+<span class="fn">print</span>(<span class="fn">square</span>(<span class="num">5</span>))</pre>
+</details>
+<p><strong>Entry.</strong> Only the executable module ends with an entry expression. It has exactly one. Declarations and a final semicolon are optional. Every computation is an expression. The value of the entry expression is the program’s result. HULK does not print it automatically.</p>
 <details><summary>Syntax · program and expressions</summary>
 <p>Quoted text denotes tokens. Postfix <code>?</code>, <code>*</code> and <code>+</code> mean optional, zero or more, and one or more. Each fragment describes the forms in its section.</p>
-<pre>program    ::= declaration* expr ";"?
+<pre>executable ::= item* expr ";"?
+library    ::= item*
+item       ::= importDecl | "<span class="key">export</span>"? declaration
+importDecl ::= "<span class="key">import</span>" path "." name ";"
 call       ::= name "(" args? ")"
 method     ::= expr "." call
 args       ::= expr ("," expr)*
@@ -138,7 +144,7 @@ extraction ::= expr "!"</pre></details>
 <p class="q" id="q1a"><b>1a</b>Which identifiers, keywords, comments, escapes and literal forms are valid? Where are separators required?</p>
 <p class="q" id="q1b"><b>1b</b>Which operators exist, in what precedence order, with which types, evaluation order and short circuits?</p>
 <p class="q" id="q1c"><b>1c</b>What are the numeric representations, conversions and failure rules? Which values support equality, printing and debugging? Is <code>String</code> a built-in object type, or should its operations use free functions?</p>
-<p class="q" id="q1d"><b>1d</b>Which declarations and built-ins are visible by default? How do modules, imports and visibility work?</p>
+<p class="q" id="q1d"><b>1d</b>How are nested and parent paths written? How are cycles and name conflicts handled? Which built-ins are in scope?</p>
 </section>
 <section id="control">
 <h2><a href="#control">02</a>Functions, control and effects</h2>
@@ -435,7 +441,7 @@ function show(view){
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.show===view));
 }
 const next=bar.querySelector('a');
-const stops=[document.querySelector('#scope'),...document.querySelectorAll('main section')];
+const stops=[document.querySelector('#scope'),...document.querySelectorAll('main section:has(.proposal)')];
 function updateNext(){
   const target=stops.find(el=>el.getBoundingClientRect().top>bar.getBoundingClientRect().bottom+40);
   const end=scrollY+innerHeight>=document.documentElement.scrollHeight-2;
