@@ -42,14 +42,10 @@ pre{margin:.72rem 0;padding:.74rem .9rem;border-left:3px solid #388678;backgroun
 .q b{font-size:.8rem}
 summary{cursor:pointer;color:var(--accent);font:500 .86rem Inter,sans-serif;padding:.5rem 0}
 details pre{margin-top:0}
-.draft{margin:.5rem 0;border-left:2px solid #d6a165;padding-left:.72rem}
-.draft small{font-size:.74rem;letter-spacing:.06em;color:var(--amber)}
-.draft pre{margin:.25rem 0;border:none}
 .products dl{display:grid;grid-template-columns:auto 1fr;gap:.22rem .7rem;margin:.25rem 0 .65rem}
 .products dt{color:var(--muted);font-size:.84rem;line-height:1.75}
 .products dd{margin:0;min-width:0}
 .products code{color:var(--ink)}
-body[data-view=rules] .draft{display:none}
 .q code{color:inherit}
 .q:target{background:#fff1d9;outline:1px solid #d6a165}
 body[data-view=rules] .q,body[data-view=rules] .bar a,body[data-view=rules] section:not(:has(.rule)),body[data-view=rules] nav a.empty,body[data-view=open] .rule{display:none}
@@ -84,7 +80,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <button data-show="all" aria-pressed="true">All</button>
 <button data-show="rules" aria-pressed="false">Rules</button>
 <button data-show="open" aria-pressed="false">Open <span id="count"></span></button>
-<a href="#q3b">Next · 3b ↓</a>
+<a href="#q3e">Next · 3e ↓</a>
 </div>
 <main>
 <section id="programs">
@@ -137,13 +133,20 @@ annotation ::= ":" type</pre></details>
 </section>
 <section id="data">
 <h2><a href="#data">03</a>Data and patterns</h2>
+<p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>data</code> or <code>type</code> declaration introduces a distinct nominal type. Both forms support type parameters, protocol conformance and contracts. HULK has no type aliases.</p>
+<p class="rule"><strong>Data values.</strong> <code>data</code> declares an immutable product or a closed sum. Values have no instance identity. Their components cannot be reassigned. Data types support pattern matching and do not participate in class inheritance.</p>
 <div class="rule">
-<pre><span class="key">type</span> <span class="key">Option</span>&lt;T&gt; = <span class="fn">Some</span>(T) | <span class="key">None</span>;
-<span class="key">type</span> <span class="key">Result</span>&lt;T, <span class="key">E</span>&gt; = <span class="fn">Ok</span>(T) | <span class="fn">Err</span>(<span class="key">E</span>);
-<span class="key">type</span> <span class="key">List</span>&lt;T&gt; = <span class="key">Nil</span> | <span class="fn">Cons</span>(T, <span class="key">List</span>&lt;T&gt;);</pre>
-<details><summary>Syntax · sum types and pattern matching</summary>
-<pre>sum     ::= "<span class="key">type</span>" name typeParams? "="
-            variant ("|" variant)* ";"
+<pre><span class="key">data</span> <span class="key">Option</span>&lt;T&gt; = <span class="fn">Some</span>(T) | <span class="key">None</span>;
+<span class="key">data</span> <span class="key">Result</span>&lt;T, <span class="key">E</span>&gt; = <span class="fn">Ok</span>(T) | <span class="fn">Err</span>(<span class="key">E</span>);
+<span class="key">data</span> <span class="key">List</span>&lt;T&gt; = <span class="key">Nil</span> | <span class="fn">Cons</span>(T, <span class="key">List</span>&lt;T&gt;);</pre>
+<details><summary>Syntax · data declarations and patterns</summary>
+<pre>dataDecl ::= "<span class="key">data</span>" name typeParams? "="
+             shape ";"
+shape   ::= tupleType | recordType
+          | variant ("|" variant)*
+tupleType ::= "(" type "," types ")"
+recordType ::= "{" member ("," member)* "}"
+member  ::= name ":" type
 typeParams ::= "&lt;" name ("," name)* "&gt;"
 variant ::= name ("(" types ")")?
 types   ::= type ("," type)*
@@ -158,6 +161,7 @@ tuplePattern ::= "(" pattern "," patterns ")"
 recordPattern ::= "{" field ("," field)* "}"
 field ::= name ":" pattern</pre></details>
 <p><strong>Sums.</strong> Each alternative declares a constructor. <code>Option</code> and <code>Result</code> are predefined generic sums with the same rules as user-defined sums.</p>
+<p><strong>Value equality.</strong> By default, compare tuples by position and records by field name, using each component’s equality. Sum values compare equal only when they have the same constructor and equal payloads.</p>
 <p><strong>Recursion.</strong> Type declarations may refer to themselves and to one another in any order. The compiler chooses the representation of recursive fields.</p>
 <p><strong>Constructors.</strong> Different types may share a constructor name. If several visible constructors have the same name, qualify it, as in <code>Color.Red</code>. The expected type does not resolve a name collision.</p>
 <p><strong>Inference.</strong> Infer type arguments from constructor arguments and the expected type. An undetermined parameter requires an annotation. For instance, <code>let x: Option&lt;Number&gt; = None in x</code> determines the missing element type.</p>
@@ -171,11 +175,12 @@ field ::= name ":" pattern</pre></details>
 <p><strong>Patterns.</strong> Literals match by equality. Bare identifiers denote constructors only. Constructor arguments may contain nested patterns. <code>?x</code> binds <code>x</code> in the guard and body. A pattern cannot bind a name twice. Use a guard to compare values. Each <code>_</code> matches any value and binds nothing.</p>
 <p><strong>Coverage.</strong> Unguarded arms must cover all possible values. Reject any arm whose entire pattern is already covered by preceding unguarded arms. Both checks are static.</p>
 </div>
-<p class="rule"><strong>Products.</strong> A tuple identifies its components by position. A record identifies its fields by name. Tuples and records are immutable. Their components cannot be reassigned after construction.</p>
+<p class="rule"><strong>Products.</strong> A tuple identifies its components by position. A record identifies its fields by name. Tuples and records are immutable, including anonymous literals.</p>
 <details class="rule products"><summary>Syntax · tuples and records</summary>
 <small>Tuples</small>
 <dl>
 <dt>Type</dt><dd><code>(<span class="key">Number</span>, <span class="key">String</span>)</code></dd>
+<dt>Declaration</dt><dd><code><span class="key">data</span> <span class="key">Pair</span> = (<span class="key">Number</span>, <span class="key">String</span>);</code></dd>
 <dt>Literal</dt><dd><code>(<span class="num">1</span>, <span class="str">"one"</span>)</code></dd>
 <dt>Access</dt><dd><code>pair[<span class="num">0</span>]</code> · <code>pair[i]</code></dd>
 <dt>Pattern</dt><dd><code>(<span class="bind">?n</span>, <span class="bind">?label</span>)</code></dd>
@@ -183,7 +188,7 @@ field ::= name ":" pattern</pre></details>
 <small>Records</small>
 <dl>
 <dt>Type</dt><dd><code>{ x: <span class="key">Number</span>, y: <span class="key">Number</span> }</code></dd>
-<dt>Declaration</dt><dd><code><span class="key">type</span> <span class="key">Point</span> = { x: <span class="key">Number</span>, y: <span class="key">Number</span> };</code></dd>
+<dt>Declaration</dt><dd><code><span class="key">data</span> <span class="key">Point</span> = { x: <span class="key">Number</span>, y: <span class="key">Number</span> };</code></dd>
 <dt>Anonymous</dt><dd><code>{ x: <span class="num">1</span>, y: <span class="num">2</span> }</code></dd>
 <dt>Explicit</dt><dd><code><span class="key">Point</span> { x: <span class="num">1</span>, y: <span class="num">2</span> }</code></dd>
 <dt>Contextual</dt><dd><code><span class="key">let</span> p: <span class="key">Point</span> = { y: <span class="num">2</span>, x: <span class="num">1</span> } <span class="key">in</span> p.x</code></dd>
@@ -193,29 +198,40 @@ field ::= name ":" pattern</pre></details>
 </details>
 <p class="rule"><strong>Tuple indexing.</strong> Tuple indices start at zero. <code>pair[0]</code> selects the first component. An in-range index known at compile time yields the selected component’s type. A dynamic index yields the union of all component types. For a pair of type <code>(Number, String)</code>, <code>pair[0]</code> has type <code>Number</code> and <code>pair[i]</code> has type <code>Number ∪ String</code> when <code>i</code> is known only at runtime.</p>
 <p class="rule"><strong>Bounds.</strong> For a tuple or vector of length <code>n</code>, an index <code>i</code> must satisfy <code>0 ≤ i &lt; n</code>. A statically known violation is a compile-time error. Otherwise, check the index at runtime and raise a runtime failure if it is out of range. The compiler may omit the check for an index proven to be in range.</p>
-<p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>type</code> declaration introduces a distinct nominal type, even when two declarations have identical representations. HULK has no type aliases.</p>
 <p class="rule"><strong>Record literals.</strong> A literal may name a nominal record type explicitly. If the name is omitted, the expected type can supply it. Otherwise the literal produces an anonymous record. An expected type does not implicitly convert an existing anonymous record to a nominal type.</p>
 <p class="rule"><strong>Field order.</strong> Field order does not affect record type identity. Initializers run from left to right in source order, regardless of declaration order or memory layout. The compiler chooses the layout.</p>
-<div class="q" id="q3b"><b>3b</b>Should <code>data</code> declare immutable products and sums, reserving <code>type</code> for objects with identity, mutable state and dynamic dispatch?</div>
-<div class="draft">
-<small>Proposed split · declarations</small>
-<pre><span class="key">data</span> <span class="key">Pair</span> = (<span class="key">Number</span>, <span class="key">Number</span>);
-<span class="key">data</span> <span class="key">Point</span> = { x: <span class="key">Number</span>, y: <span class="key">Number</span> };
-<span class="key">data</span> <span class="key">Option</span>&lt;T&gt; = <span class="fn">Some</span>(T) | <span class="key">None</span>;
-
-<span class="key">type</span> <span class="key">Person</span>(name: <span class="key">String</span>) {
-    name = name;
-}</pre>
-</div>
 <p class="q" id="q3c"><b>3c</b>How are generic functions, bounds, variance and explicit type arguments expressed? Which recursive type definitions are valid?</p>
 <p class="q" id="q3d"><b>3d</b>How do failures propagate through <code>Result</code>? Which operations require explicit handling?</p>
-<p class="q" id="q3e"><b>3e</b>How are product values compared? May an immutable product contain a reference to a mutable object?</p>
+<p class="q" id="q3e"><b>3e</b>May a data value hold a reference to a mutable object, as in <code>Option&lt;Person&gt;</code>? If so, what may a contract assume about the referenced state?</p>
 </section>
 <section id="objects">
 <h2><a href="#objects">04</a>Objects and collections</h2>
-<p class="q" id="q4a"><b>4a</b>How do type declarations, construction, initialization order, <code>self</code>, field visibility, identity and aliasing work?</p>
-<p class="q" id="q4b"><b>4b</b>What does inheritance preserve? How are overriding, dynamic dispatch, <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
-<p class="q" id="q4c"><b>4c</b>What makes a type conform to a protocol? How do signatures, inheritance, variance and generic bounds interact?</p>
+<div class="rule">
+<pre><span class="key">type</span> <span class="key">Person</span>(name: <span class="key">String</span>) {
+    name = name;
+    <span class="fn">getName</span>() =&gt; self.name;
+    <span class="fn">rename</span>(s: <span class="key">String</span>) =&gt; self.name := s;
+}
+
+<span class="key">new</span> <span class="fn">Person</span>(<span class="str">"Ada"</span>)</pre>
+<p><strong>Objects.</strong> <code>type</code> declares an object type. Each <code>new</code> creates a fresh instance. Assigning an object copies its reference. By default, two references compare equal exactly when they denote the same instance.</p>
+<p><strong>State.</strong> Attributes are private and may change through methods. In a method, <code>self</code> denotes the receiver. Updating <code>self.name</code> with <code>:=</code> changes the state visible through all references to that object.</p>
+<p><strong>Inheritance.</strong> A type may extend one parent with <code>inherits</code>. Method calls use dynamic dispatch. The receiver’s runtime type determines the most specific applicable override.</p>
+<details><summary>Syntax · objects and methods</summary>
+<pre>objectDecl ::= "<span class="key">type</span>" name typeParams?
+               formals? parent?
+               "{" (attr | methodDecl)* "}"
+formals ::= "(" params? ")"
+parent  ::= "<span class="key">inherits</span>" name arguments?
+attr    ::= name annotation? "=" expr ";"
+methodDecl ::= name formals annotation?
+               "=&gt;" expr ";"
+create  ::= "<span class="key">new</span>" name arguments
+arguments ::= "(" args? ")"</pre></details>
+</div>
+<p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
+<p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
+<p class="q" id="q4c"><b>4c</b>How do values and objects satisfy protocols? Where are methods for data values declared? When does a protocol call require dynamic dispatch?</p>
 <p class="q" id="q4d"><b>4d</b>What operations define an iterator? How do exhaustion, ranges, generators and the expansion of <code>for</code> work?</p>
 <p class="q" id="q4e"><b>4e</b>Which collections are built in? How are literals, indexing, updates, iteration order and comprehensions defined?</p>
 </section>
