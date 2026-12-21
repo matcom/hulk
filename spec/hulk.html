@@ -167,7 +167,7 @@ patterns ::= pattern ("," pattern)*</pre></details>
 <p><strong>Patterns.</strong> Literals match by equality. Bare identifiers denote constructors only. Constructor arguments may contain nested patterns. <code>?x</code> binds <code>x</code> in the guard and body. A pattern cannot bind a name twice. Use a guard to compare values. Each <code>_</code> matches any value and binds nothing.</p>
 <p><strong>Coverage.</strong> Unguarded arms must cover all possible values. Reject any arm whose entire pattern is already covered by preceding unguarded arms. Both checks are static.</p>
 </div>
-<p class="rule"><strong>Products.</strong> A tuple identifies its components by position. A record identifies its fields by name.</p>
+<p class="rule"><strong>Products.</strong> A tuple identifies its components by position. A record identifies its fields by name. Tuple indices start at zero. <code>pair[0]</code> selects the first component.</p>
 <p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>type</code> declaration introduces a distinct nominal type, even when two declarations have identical representations. HULK has no type aliases.</p>
 <p class="rule"><strong>Record literals.</strong> A literal may name a nominal record type explicitly. If the name is omitted, the expected type can supply it. Otherwise the literal produces an anonymous record. An expected type does not implicitly convert an existing anonymous record to a nominal type.</p>
 <p class="rule"><strong>Field order.</strong> Field order does not affect record type identity. Initializers run from left to right in source order, regardless of declaration order or memory layout. The compiler chooses the layout.</p>
@@ -177,7 +177,7 @@ patterns ::= pattern ("," pattern)*</pre></details>
 <dl>
 <dt>Type</dt><dd><code>(<span class="key">Number</span>, <span class="key">String</span>)</code></dd>
 <dt>Literal</dt><dd><code>(<span class="num">1</span>, <span class="str">"one"</span>)</code></dd>
-<dt>Access</dt><dd><code>pair.<span class="num">0</span></code></dd>
+<dt>Access</dt><dd><code>pair[<span class="num">0</span>]</code></dd>
 <dt>Pattern</dt><dd><code>(<span class="bind">?n</span>, <span class="bind">?label</span>)</code></dd>
 </dl>
 <small>Proposed syntax · records</small>
