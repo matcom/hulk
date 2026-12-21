@@ -57,7 +57,7 @@ REJECTED = dict(status="rejected", phase="check", error="invalid", stdout="", st
 
 class BookAdapter(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "requires Linux RLIMIT_AS")
-    def test_string_aliases_share_storage(self):
+    def test_string_storage_under_memory_limit(self):
         import resource
 
         def limit_memory():
@@ -74,15 +74,19 @@ class BookAdapter(unittest.TestCase):
         line = "x" * (1 << 20) + "\n"
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "aliases.hulk"
-            for init in ("readLine()!", "readLine()"):
-                source = f"let x={init}" + ",x=x" * 80 + " in 1"
+            for source in (
+                "let x=readLine()!" + ",x=x" * 80 + " in 1",
+                "let x=readLine()" + ",x=x" * 80 + " in 1",
+                "let x=readLine()!, y=(x@x)@(x@(x@x)) in {(y@y)@(y@y);1}",
+                "let x=readLine()!, y=(x@(x@x))@(x@(x@x)) in {(y@y)@(y@y);1}",
+            ):
                 path.write_text(source)
                 request = json.dumps({"source": source, "stdin": line})
                 for cmd, stdin in (
                     ([binaries / "hulk", "run", path], line),
                     ([binaries / "examples/book-example"], request),
                 ):
-                    with self.subTest(init=init, executable=cmd[0]):
+                    with self.subTest(source=source, executable=cmd[0]):
                         run = subprocess.run(
                             cmd, input=stdin, text=True, capture_output=True,
                             preexec_fn=limit_memory, timeout=15,
@@ -97,6 +101,14 @@ class BookAdapter(unittest.TestCase):
                         else:
                             self.assertEqual(run.stdout, "")
 
+            # The CLI consumes the line directly, without a JSON input envelope.
+            path.write_text("{readLine();1}")
+            run = subprocess.run(
+                [binaries / "hulk", "run", path],
+                input=b"x" * (31 << 20), capture_output=True,
+                preexec_fn=limit_memory, timeout=15,
+            )
+            self.assertEqual((run.returncode, run.stdout, run.stderr), (0, b"", b""))
 
     @unittest.skipUnless(Path("/dev/full").exists(), "requires /dev/full")
     def test_output_failure_returns_error_without_panicking(self):

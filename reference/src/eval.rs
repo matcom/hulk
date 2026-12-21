@@ -3,6 +3,7 @@ use crate::{
     check::{Builtin, Expr, Op},
 };
 use std::{
+    borrow::Cow,
     fmt,
     io::{BufRead, Write},
     sync::Arc,
@@ -11,10 +12,10 @@ use std::{
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Number(f64),
-    Text(Arc<str>),
+    Text(Arc<String>),
     Boolean(bool),
     Unit,
-    Line(Option<Arc<str>>),
+    Line(Option<Arc<String>>),
 }
 
 fn number(n: f64) -> String {
@@ -57,6 +58,26 @@ fn number(n: f64) -> String {
         format!("{sign}{digits}{}", "0".repeat(point - digits.len()))
     } else {
         format!("{sign}{}.{}", &digits[..point], &digits[point..])
+    }
+}
+
+impl Value {
+    // Borrow text operands so concatenation only allocates the result buffer.
+    fn printed(&self) -> Cow<'_, str> {
+        match self {
+            Self::Text(s) => Cow::Borrowed(s.as_str()),
+            _ => Cow::Owned(self.to_string()),
+        }
+    }
+
+    fn concat(&self, separator: &str, other: &Self) -> Self {
+        let left = self.printed();
+        let right = other.printed();
+        let mut result = String::with_capacity(left.len() + separator.len() + right.len());
+        result.push_str(&left);
+        result.push_str(separator);
+        result.push_str(&right);
+        Self::Text(Arc::new(result))
     }
 }
 
@@ -203,7 +224,7 @@ impl Evaluator<'_> {
                 let [] = e.children.as_slice() else {
                     return Err(invalid());
                 };
-                Ok(Value::Text(Arc::from(value.as_str())))
+                Ok(Value::Text(Arc::new(value.clone())))
             }
             Unit => {
                 let [] = e.children.as_slice() else {
@@ -278,7 +299,7 @@ impl Evaluator<'_> {
                 let left = self.eval(left)?;
                 let right = self.eval(right)?;
                 let separator = if matches!(e.op, ConcatSpace) { " " } else { "" };
-                Ok(Value::Text(format!("{left}{separator}{right}").into()))
+                Ok(left.concat(separator, &right))
             }
             Equal | NotEqual => {
                 let [left, right] = e.children.as_slice() else {
@@ -350,7 +371,7 @@ impl Evaluator<'_> {
                         line.pop();
                     }
                 }
-                Ok(Value::Line(Some(line.into())))
+                Ok(Value::Line(Some(Arc::new(line))))
             }
             Extract { expression } => {
                 let [child] = e.children.as_slice() else {

@@ -133,7 +133,9 @@ concatenating it. Extraction uses Rust Option directly and reports
 
 Local annotations support Number, String, Boolean and Unit. The compiler
 infers option and union types. The Rust library shares immutable text in `Value::Text` and `Value::Line`
-using `Arc<str>`. Reassignment replaces only the destination slot.
+using `Arc<String>`. Reads share the payload, and reassignment replaces only
+the destination slot. Moving an input line or concatenation result into
+shared storage retains its existing string buffer.
 
 Entry documentation lines beginning with `>`
 are deferred. Top-level declarations, general generics, user-defined sums, explicit constructors,
