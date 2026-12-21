@@ -199,7 +199,7 @@ field ::= name ":" pattern</pre></details>
 </dl>
 </details>
 <p class="rule"><strong>Tuple indexing.</strong> Tuple indices start at zero. <code>pair[0]</code> selects the first component. An in-range index known at compile time yields the selected component’s type. A dynamic index yields the union of all component types. For a pair of type <code>(Number, String)</code>, <code>pair[0]</code> has type <code>Number</code> and <code>pair[i]</code> has type <code>Number ∪ String</code> when <code>i</code> is known only at runtime.</p>
-<p class="rule"><strong>Bounds.</strong> For a tuple or vector of length <code>n</code>, an index <code>i</code> must satisfy <code>0 ≤ i &lt; n</code>. A statically known violation is a compile-time error. Otherwise, check the index at runtime and raise a runtime failure if it is out of range. The compiler may omit the check for an index proven to be in range.</p>
+<p class="rule"><strong>Bounds.</strong> For a tuple, vector or array of length <code>n</code>, an index <code>i</code> must satisfy <code>0 ≤ i &lt; n</code>. A statically known violation is a compile-time error. Otherwise, check the index at runtime and raise a runtime failure if it is out of range. The compiler may omit the check for an index proven to be in range.</p>
 <p class="rule"><strong>Record literals.</strong> A literal may name a nominal record type explicitly. If the name is omitted, the expected type can supply it. Otherwise the literal produces an anonymous record. An expected type does not implicitly convert an existing anonymous record to a nominal type.</p>
 <p class="rule"><strong>Field order.</strong> Field order does not affect record type identity. Initializers run from left to right in source order, regardless of declaration order or memory layout. The compiler chooses the layout.</p>
 <p class="q" id="q3c"><b>3c</b>How do multiple bounds, variance and explicit type arguments work? Which recursive type definitions are valid?</p>
@@ -280,16 +280,20 @@ definition ::= name formals "=&gt;" expr ";"</pre></details>
 <p>The result is an immutable data value implementing <code>Iterable</code>. Each traversal gets an independent iterator starting at <code>i = start</code>. It yields <code>i</code> while <code>i &lt; end</code> for a positive step or <code>i &gt; end</code> for a negative step, adding the step after each yield. If the first test fails, the range is empty.</p>
 <p id="for"><strong>Iteration macro.</strong> <code>for (x in xs) body</code> evaluates <code>xs</code> once. Its static type selects the traversal. If it satisfies <code>Iterator&lt;T&gt;</code>, use the iterator directly from its current position. Otherwise, if it implements <code>Iterable&lt;T&gt;</code>, call <code>Iterable.iterator(xs)</code> once on the saved value. <code>Iterator</code> takes precedence when both apply. If neither applies, the program is ill-typed.</p>
 <p>Each step calls <code>next()</code> once. Each <code>Some(v)</code> evaluates the body once with a fresh binding of <code>x</code> to <code>v</code>, scoped to the body. The first <code>None</code> ends the loop without evaluating the body again.</p>
+<p><strong>Indexed collections.</strong> <code>Vector&lt;T&gt;</code> is an immutable <code>data</code> value. <code>Array&lt;T&gt;</code> is a mutable <code>type</code> instance. Literals and square-bracket comprehensions produce vectors by default.</p>
+<p><strong>Access.</strong> For either collection, <code>xs[i]</code> reads an element of type <code>T</code>. Only arrays allow <code>xs[i] := value</code>. The value must conform to <code>T</code>. The write is visible through every reference to the same array. Reads and writes use the same zero-based bounds checks.</p>
 <p><strong>Vector literals.</strong> Given an expected type <code>Vector&lt;T&gt;</code>, check each element against <code>T</code>. Otherwise infer <code>Vector&lt;U&gt;</code>, where <code>U</code> is the union of the element types. For example, <code>[<span class="num">1</span>, <span class="str">"hello"</span>]</code> has type <code>Vector&lt;Number ∪ String&gt;</code>. The empty literal <code>[]</code> requires an expected vector type.</p>
 <p><strong>Comprehensions.</strong> Comma-separated bindings act as nested <code>for</code> loops, outermost first. Each name is in scope in subsequent sources, the optional guard and the result expression <code>e</code> before <code>|</code>. Evaluate each inner source once per combination of preceding bindings, when traversal reaches it.</p>
 <p><strong>Filtering.</strong> Evaluate the optional <code>Boolean</code> guard once per complete combination. Evaluate <code>e</code> only if the guard is absent or true.</p>
-<p><strong>Vectors.</strong> Square brackets immediately materialize the results as a vector in traversal order.</p>
+<p><strong>Vector comprehensions.</strong> Square brackets immediately materialize the accepted results in traversal order.</p>
 <p><strong>Generators.</strong> A parenthesized comprehension evaluates the outermost source exactly once at creation, even if nobody calls <code>next()</code>. Failure there prevents creation. The result is a single-pass <code>Iterator&lt;T&gt;</code>, where <code>T</code> is the type of <code>e</code>. Each <code>next()</code> resumes the nested traversal on demand and returns <code>Some(e)</code> for the next accepted combination or <code>None</code> on exhaustion. An exhausted generator stays exhausted.</p>
 <pre>[x^<span class="num">2</span> | x <span class="key">in</span> xs <span class="key">if</span> x &gt; <span class="num">0</span>]
 (x^<span class="num">2</span> | x <span class="key">in</span> xs <span class="key">if</span> x &gt; <span class="num">0</span>)
 [(x, y) | x <span class="key">in</span> xs, y <span class="key">in</span> <span class="fn">range</span>(<span class="num">0</span>, x)]</pre>
-<details><summary>Syntax · vectors and generators</summary>
-<pre>vectorLiteral ::= "[" (expr ("," expr)*)? "]"
+<details><summary>Syntax · vectors, arrays and generators</summary>
+<pre>index         ::= expr "[" expr "]"
+arrayWrite    ::= index ":=" expr
+vectorLiteral ::= "[" (expr ("," expr)*)? "]"
 vectorComp    ::= "[" comprehension "]"
 generatorExpr ::= "(" comprehension ")"
 comprehension ::= expr "|" sourceBind
@@ -301,7 +305,7 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
 <p class="q" id="q4d"><b>4d</b>Which numeric types and limits apply to ranges?</p>
-<p class="q" id="q4e"><b>4e</b>Are vectors mutable? How do indexing, updates and iteration order work? Which other collections are built in?</p>
+<p class="q" id="q4e"><b>4e</b>How are arrays constructed? Can their length change? What happens when an array is mutated during iteration? Which other collections are built in?</p>
 </section>
 <section id="contracts">
 <h2><a href="#contracts">05</a>Contracts and verification</h2>
