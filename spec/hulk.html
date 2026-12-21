@@ -54,7 +54,11 @@ body[data-view=rules] .overview,body[data-view=open] .overview,
 body[data-view=open] .bar a{display:none}
 .overview{scroll-margin-top:4.6rem}
 #scope{border-bottom:1px solid var(--rule);padding:1rem 0 .65rem}
-.overview small{color:var(--amber);font-size:.73rem}
+.overview small{color:var(--accent);font-size:.73rem}
+.direction{border-left:3px solid var(--accent);background:#eff7f4;padding:.6rem .9rem;margin:.9rem 0}
+.guide{font-size:.86rem;color:var(--muted)}
+.proposal summary{color:var(--amber);padding:.32rem 0}
+.proposal pre{margin-bottom:0}
 .overview p{margin:.4rem 0}
 .overview .proposal{border-left:2px solid #d6a165;padding-left:.72rem;margin:.62rem 0}
 .proposal pre{border:0;background:#faf6ee}
@@ -80,11 +84,11 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <h1>Language specification</h1>
 <nav aria-label="Contents">
 <a href="#programs">01 · Programs &amp; values</a>
-<a href="#control">02 · Control &amp; functions</a>
-<a href="#data">03 · Data &amp; patterns</a>
-<a href="#objects">04 · Objects &amp; collections</a>
+<a href="#control">02 · Functions &amp; effects</a>
+<a href="#data">03 · Data &amp; ownership</a>
+<a href="#objects">04 · Objects &amp; tasks</a>
 <a href="#contracts">05 · Contracts &amp; proofs</a>
-<a href="#macros">06 · Macros</a>
+<a href="#macros">06 · Metaprogramming</a>
 </nav>
 </header>
 <div class="bar" role="group" aria-label="Show">
@@ -96,19 +100,23 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 </div>
 <main>
 <aside id="scope" class="overview">
-<small>First pass · proposed scope</small>
-<p><strong>Language.</strong> Cover all six sections below, including formal contract verification and user-defined macros. Give each feature its syntax and observable behavior.</p>
-<p><strong>Standard library.</strong> Build lists, maps, sets and file utilities in HULK over a small set of runtime operations.</p>
-<p><strong>Separate proposals.</strong> Keep ownership and lifetimes, effect types, concurrency, dependent types, proof tactics, decorators and foreign interfaces outside this edition unless a core feature requires them.</p>
+<small>Scope · agreed</small>
+<p>HULK includes all six areas below. Foreign-language interoperability is out of scope. The standard library provides higher-level collections and file utilities.</p>
+<div class="direction"><strong>First decision · programming model</strong>
+<p>Can a program start with <code>print("Hello world")</code> and grow into verified, concurrent code without switching language modes?</p>
+<p><strong>Proposed.</strong> Use one language. Infer routine effects and lifetimes. Require annotations where inference cannot establish safety. Generate proof obligations for declared guarantees.</p></div>
+<p class="guide">Read the six design questions first. Expand a syntax sketch to see one possible spelling. The Rules view contains only agreed semantics.</p>
 </aside>
 <section id="programs">
-<h2><a href="#programs">01</a>Programs and values</h2>
+<h2><a href="#programs">01</a>Programs, values and modules</h2>
 <div class="overview">
-<p>Declarations precede a single entry expression. Values, operators and console I/O are available in that expression.</p>
-<div class="proposal"><small>Proposal</small><p>Use one module per file. Make exports explicit. Only the executable module supplies an entry expression.</p>
+<p>Declarations, expressions, built-in values, operators, console I/O and modules. A program has one entry expression.</p>
+<div class="proposal"><strong>How do files form a program?</strong>
+<p>Use one module per file. Make exports explicit. Only the executable module supplies an entry expression.</p>
+<details><summary>Provisional syntax</summary>
 <pre><span class="key">module</span> app;
 <span class="key">import</span> math.square;
-<span class="fn">print</span>(<span class="fn">square</span>(<span class="num">5</span>))</pre></div>
+<span class="fn">print</span>(<span class="fn">square</span>(<span class="num">5</span>))</pre></details></div>
 </div>
 <div class="rule">
 <pre><span class="fn">print</span>(<span class="str">"Hello world"</span>)</pre>
@@ -132,15 +140,18 @@ extraction ::= expr "!"</pre></details>
 <p class="q" id="q1d"><b>1d</b>Which declarations and built-ins are visible by default? How do modules, imports and visibility work?</p>
 </section>
 <section id="control">
-<h2><a href="#control">02</a>Control and functions</h2>
+<h2><a href="#control">02</a>Functions, control and effects</h2>
 <div class="overview">
-<p>Bindings, conditionals and function bodies are expressions. Functions support recursion and inference.</p>
-<div class="proposal"><small>Proposal</small><p>Include expression blocks, explicit mutation, loops, first-class functions, lambdas and lexical closures.</p>
-<pre><span class="key">let</span> twice = (n: <span class="key">Number</span>) =&gt; n * <span class="num">2</span> <span class="key">in</span>
+<p>Bindings, blocks, mutation, loops, functions, closures, effects and capabilities.</p>
+<div class="proposal"><strong>How does a function state what it may do?</strong>
+<p>Describe effects in signatures. Pass capabilities as values that authorize operations. Keep ordinary expressions concise.</p>
+<details><summary>Provisional syntax</summary>
+<pre><span class="key">function</span> <span class="fn">greet</span>(out: <span class="key">Console</span>) ! <span class="key">IO</span> =&gt;
+    out.<span class="fn">write</span>(<span class="str">"Hello world"</span>);</pre><pre><span class="key">let</span> twice = (n: <span class="key">Number</span>) =&gt; n * <span class="num">2</span> <span class="key">in</span>
     <span class="key">let mut</span> x = <span class="fn">twice</span>(<span class="num">3</span>) <span class="key">in</span> {
         <span class="key">while</span> (x &gt; <span class="num">0</span>) x := x - <span class="num">1</span>;
         x;
-    }</pre></div>
+    }</pre></details></div>
 </div>
 <div class="rule">
 <details><summary>Syntax · bindings, branches and functions</summary>
@@ -164,13 +175,17 @@ annotation ::= ":" type</pre></details>
 <p class="q" id="q2b"><b>2b</b>Keep the earlier loop rule? <code>while</code> and <code>for</code> yield the last body value or <code>()</code> after zero iterations, with inferred type <code>T ∪ Unit</code>.</p>
 <p class="q" id="q2c"><b>2c</b>Which constraints infer parameter types and recursive results? When must a function signature be explicit?</p>
 <p class="q" id="q2d"><b>2d</b>How are function values and lambdas typed? What do closures capture when a binding is mutable?</p>
+<p class="q" id="q2e"><b>2e</b>How do effects propagate through calls and higher-order functions? How are capabilities granted and restricted?</p>
 </section>
 <section id="data">
-<h2><a href="#data">03</a>Data and patterns</h2>
+<h2><a href="#data">03</a>Data, patterns and ownership</h2>
 <div class="overview">
-<p>Immutable products and closed sums use <code>data</code>. Generic constructors, recursion, exhaustive <code>match</code> and guarded patterns share the same type rules.</p>
-<div class="proposal"><small>Proposal</small><p>Use <code>Result</code> for recoverable failures. Allow explicit propagation with postfix <code>?</code>. Keep <code>!</code> for checked extraction from an option.</p>
-<pre><span class="key">let</span> value = <span class="fn">parse</span>(text)? <span class="key">in</span> <span class="fn">Ok</span>(value)</pre></div>
+<p>Products, sums, generics, pattern matching, error handling, ownership, borrowing and lifetimes. Data values are shallowly immutable.</p>
+<div class="proposal"><strong>Which values require an owner?</strong>
+<p>Keep ordinary values and shared objects simple. Track ownership and borrow lifetimes for resources that require exclusive access or cleanup.</p>
+<details><summary>Provisional syntax</summary>
+<pre><span class="key">function</span> <span class="fn">inspect</span>(b: <span class="key">borrow</span> <span class="key">Buffer</span>)
+    =&gt; <span class="fn">size</span>(b);</pre><pre><span class="key">let</span> value = <span class="fn">parse</span>(text)? <span class="key">in</span> <span class="fn">Ok</span>(value)</pre></details></div>
 </div>
 <p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>data</code> or <code>type</code> declaration introduces a distinct nominal type. Both forms support type parameters, explicit interface implementations and contracts. HULK has no type aliases.</p>
 <p class="rule"><strong>Data values.</strong> <code>data</code> declares an immutable product or a closed sum. Values have no instance identity. Data types support pattern matching and do not participate in class inheritance. Define their operations as external functions.</p>
@@ -243,15 +258,21 @@ field ::= name ":" pattern</pre></details>
 <p class="rule"><strong>Field order.</strong> Field order does not affect record type identity. Initializers run from left to right in source order, regardless of declaration order or memory layout. The compiler chooses the layout.</p>
 <p class="q" id="q3c"><b>3c</b>How do multiple bounds, variance and explicit type arguments work? Which recursive type definitions are valid?</p>
 <p class="q" id="q3d"><b>3d</b>How do failures propagate through <code>Result</code>? Which operations require explicit handling?</p>
+<p class="q" id="q3f"><b>3f</b>How do moves, shared and exclusive borrows, escaping references and resource lifetimes interact?</p>
 </section>
 <section id="objects">
-<h2><a href="#objects">04</a>Objects, interfaces and collections</h2>
+<h2><a href="#objects">04</a>Objects, collections and concurrency</h2>
 <div class="overview">
-<p><code>type</code> defines objects with identity and single inheritance. Protocols are structural types. Interfaces impose nominal bounds. Vectors, arrays, ranges and generators support iteration.</p>
-<div class="proposal"><small>Proposal</small><p>Keep the existing object model. Include runtime type tests and checked casts. Build other collections in the library.</p>
-<pre><span class="key">if</span> (shape <span class="key">is</span> Circle)
+<p>Objects, structural protocols, nominal interfaces, collections, iteration, concurrent tasks and communication.</p>
+<div class="proposal"><strong>How are tasks and communication organized?</strong>
+<p>Use scoped tasks and typed channels. Child tasks finish or are cancelled before their enclosing scope ends.</p>
+<details><summary>Provisional syntax</summary>
+<pre><span class="key">scope</span> {
+    <span class="key">let</span> t = <span class="key">spawn</span> <span class="fn">compute</span>(xs) <span class="key">in</span>
+        <span class="key">await</span> t;
+}</pre><pre><span class="key">if</span> (shape <span class="key">is</span> Circle)
     (shape <span class="key">as</span> Circle).<span class="fn">radius</span>()
-<span class="key">else</span> <span class="num">0</span></pre></div>
+<span class="key">else</span> <span class="num">0</span></pre></details></div>
 </div>
 <div class="rule">
 <pre><span class="key">type</span> <span class="key">Person</span>(name: <span class="key">String</span>) {
@@ -358,30 +379,37 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
 <p class="q" id="q4d"><b>4d</b>Which numeric types and limits apply to ranges?</p>
+<p class="q" id="q4f"><b>4f</b>How do tasks transfer or share values? How do channels, synchronization, failure, cancellation and deadlines work?</p>
 </section>
 <section id="contracts">
-<h2><a href="#contracts">05</a>Contracts and verification</h2>
+<h2><a href="#contracts">05</a>Contracts, dependent types and proofs</h2>
 <div class="overview">
-<p>Formal verification applies to functions, objects and interface implementations.</p>
-<div class="proposal"><small>Proposal</small><p>Include preconditions, postconditions, invariants, permitted writes, termination measures and interface laws. Separate proof obligations from explicit runtime checks.</p>
-<pre><span class="key">function</span> first(xs: Vector&lt;Number&gt;)
-    <span class="key">requires</span> size(xs) &gt; <span class="num">0</span>
-    <span class="key">ensures</span> result == xs[<span class="num">0</span>]
-    =&gt; xs[<span class="num">0</span>];</pre></div>
+<p>Formal contracts, invariants, refinement types, dependent types, proofs, tactics and property-based testing.</p>
+<div class="proposal"><strong>How do types, contracts and proofs interact?</strong>
+<p>Express guarantees as propositions. Use the same verifier for refinements, contracts and explicit proofs. Keep executable tests separate from proof evidence.</p>
+<details><summary>Provisional syntax</summary>
+<pre><span class="key">function</span> <span class="fn">first</span>&lt;<span class="key">T</span>, n: <span class="key">Nat</span>&gt;(xs: <span class="key">Vector</span>&lt;<span class="key">T</span>, n&gt;): <span class="key">T</span>
+    <span class="key">requires</span> n &gt; <span class="num">0</span>
+    <span class="key">ensures</span> <span class="key">result</span> == xs[<span class="num">0</span>]
+    =&gt; xs[<span class="num">0</span>];</pre></details></div>
 </div>
 <p class="q" id="q5a"><b>5a</b>How are preconditions, postconditions, results and prior state expressed? What must the caller and the implementation prove?</p>
 <p class="q" id="q5b"><b>5b</b>Which expressions are legal in contracts? How are effects, permitted writes, aliases and object invariants tracked?</p>
 <p class="q" id="q5c"><b>5c</b>What must overrides and protocol methods prove? Which laws must each interface implementation establish?</p>
 <p class="q" id="q5d"><b>5d</b>Which obligations establish loop invariants and termination for loops and recursion?</p>
 <p class="q" id="q5e"><b>5e</b>Which evidence, refinements and proof rules does the verifier accept? When is a runtime check allowed? What happens if a proof is missing?</p>
+<p class="q" id="q5f"><b>5f</b>How are dependent functions, indexed types, proof terms and tactics checked? Which assumptions are trusted?</p>
+<p class="q" id="q5g"><b>5g</b>How are properties tested, counterexamples minimized and failures reproduced?</p>
 </section>
 <section id="macros">
-<h2><a href="#macros">06</a>Macros and expansion</h2>
+<h2><a href="#macros">06</a>Macros, decorators and aspects</h2>
 <div class="overview">
-<p>The standard <code>for</code> macro binds a name, evaluates its source once and chooses traversal by static type.</p>
-<div class="proposal"><small>Proposal</small><p>Support hygienic user-defined syntax with explicit binders, expression arguments and type-directed expansion. Use <code>for</code> as the design test.</p>
-<pre><span class="key">macro</span> repeat($i <span class="key">in</span> n) body =&gt;
-    <span class="key">for</span> ($i <span class="key">in</span> range(<span class="num">0</span>, n)) body</pre></div>
+<p>Hygienic macros, decorators and aspects. The standard <code>for</code> macro introduces a binding and selects traversal by static type.</p>
+<div class="proposal"><strong>How many expansion mechanisms do we need?</strong>
+<p>Use one expansion mechanism for macros, decorators and aspects. Require it to express the existing <code>for</code> syntax.</p>
+<details><summary>Provisional syntax</summary>
+<pre><span class="key">macro</span> <span class="fn">repeat</span>($i <span class="key">in</span> n) body =&gt;
+    <span class="key">for</span><span class="fn"> </span>($i <span class="key">in</span> <span class="fn">range</span>(<span class="num">0</span>, n)) body</pre></details></div>
 </div>
 <div class="rule">
 <p><strong>Expansion.</strong> <code>for</code> is a standard macro. Its expansion must preserve the <a href="#for">iteration rules</a>. Only the loop variable binds a name in the supplied body. Generated temporaries must not capture names in the source or body.</p>
@@ -390,6 +418,7 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="q" id="q6a"><b>6a</b>Which macro definition syntax can express the binding form <code>for (x in xs) body</code>? What syntax can a macro inspect and generate?</p>
 <p class="q" id="q6b"><b>6b</b>How do generated names avoid accidental capture? How are intentional bindings and repeated arguments expressed?</p>
 <p class="q" id="q6c"><b>6c</b>How can a macro such as <code>for</code> select behavior by static type? When does expansion occur relative to name resolution, typing and contract verification? How are recursion and diagnostics handled?</p>
+<p class="q" id="q6d"><b>6d</b>How do decorators and aspects select declarations, compose and preserve types and contracts?</p>
 </section>
 </main>
 <script>
