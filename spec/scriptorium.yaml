@@ -1,0 +1,12 @@
+theme: book
+lang: en
+vars:
+  title: Programming HULK
+  accent: "#226454"
+  accent-dark: "#17483d"
+files:
+  - chapters/01-expressions.md
+outputs:
+  print:
+    format: pdf
+    file: build/expressions.pdf
