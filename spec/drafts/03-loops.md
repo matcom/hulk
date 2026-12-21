@@ -27,7 +27,7 @@ The body runs three times. The fourth test ends the loop with `i = 4` and `total
 
 ## Loop results
 
-The last expression in the body is `i := i + 1`, so the loop returns `4`.
+A loop returns the last value of its body. In the counting loop, `i := i + 1` returns `4` on the last iteration.
 
 If the first test is false, the loop returns `()`, the only value of type `Unit`.
 
@@ -73,21 +73,67 @@ let mut i: Int = 9007199254740992 in
     i := i + 1
 ```
 
-This returns `9007199254740993`. The annotation gives the initializer type `Int`. The addition requires another `Int`, so the literal `1` also has type `Int`. Addition, subtraction and multiplication of two `Int` values produce an exact `Int`.
+This returns `9007199254740993`. Unary minus, addition, subtraction and multiplication give exact `Int` results on integers. Binary arithmetic requires two operands of the same type. The operators `/` and `^` require two `Number` operands. For integer division use `div` and for the remainder use `%`.
+
+```hulk {id=integer-division-rejected}
+let i: Int = 5 in i / 2
+```
+
+HULK rejects the division before execution. Write `Number(i) / 2` to get `2.5`. Converting an integer to `Number` permits rounding. Converting the updated counter above rounds it back to `9007199254740992`.
+
+## Contextual typing
+
+An annotation, an assignment destination or a parameter can require an `Int`. HULK applies that requirement before defaulting an integer literal to `Number`.
+
+```hulk {id=contextual-sum}
+let n: Int = debug(2 + 2) in n
+```
+
+The annotation reaches both literals through `debug` and the addition. This returns the integer `4` and writes `2 + 2 = 4` to standard error. Adding a trace preserves the type of the expression.
+
+An expected type passes through parentheses and `debug` to the enclosed expression, through a block to its last expression and through a conditional to each branch. An expected `Int` also reaches the operand of unary minus and both operands of `+`, `-` and `*`.
+
+When an operation requires matching operands, either operand can supply the type of the other. With `i: Int`, the literals in `i + 1`, `1 + i` and `i != 0` all have type `Int`.
 
 ```hulk {id=counter-step}
 let i: Int = 3, step = 1 in i + step
 ```
 
-This is a type error. The initializer of `step` has no required type, so `step` is a `Number`. Write `step: Int = 1` to add two integers. Write `Number(i) + step` to use floating-point arithmetic and allow rounding. Converting the updated counter in the first example to `Number` rounds it back to `9007199254740992`.
+HULK fixes the type of each binding at its declaration. The initializer of `step` has no required type, so `step` is a `Number`. The addition is a type error. Write `step: Int = 1` to add two integers.
 
-Converting a `Number` to `Int` requires a finite integer value. The conversion returns a *result*. A result holds either a success value (`Ok`) or an error (`Err`).
+## Converting a count
+
+Converting a `Number` to `Int` gives a `Result<Int, ConversionError>`. A result holds either a success value (`Ok`) or an error (`Err`).
 
 ```hulk {id=convert-count}
 let n = 3.5 in Int(n)
 ```
 
-The expression returns an `Err` because `3.5` is fractional. A caller can handle it and continue. Write `Int(n)!` to extract the integer on success and stop with a runtime error on failure. With `n = 3.0`, extraction gives the integer `3`.
+This returns `Err(Fractional)`. Any finite value with a fractional part gives this error.
+
+```hulk {id=convert-integral}
+Int(3.0)
+```
+
+This returns `Ok(3)`. The conversion succeeds for every finite integer value. Both calls have the same result type.
+
+```hulk {id=convert-nonfinite}
+Int(0 / 0)
+```
+
+The division gives `NaN`. The conversion returns `Err(NonFinite)`, the same error as for either infinity.
+
+```hulk {id=ignored-conversion}
+let ignored = Int(3.5) in print(1)
+```
+
+This prints `1`. Returning `Err` allows evaluation to continue.
+
+```hulk {id=extract-conversion}
+let n = Int(3.5)! in print(n)
+```
+
+Here `!` stops execution with a runtime error before anything is printed. On success, `!` extracts the integer.
 
 ## Ranges
 
@@ -115,11 +161,20 @@ The block returns the integer `6`. The range supplies the successive values of `
 
 A `for` with body type `T` has type `T | Unit`. It returns the last body value, or `()` for an empty source.
 
+HULK checks the entire upper bound as an `Int` expression.
+
+```hulk {id=exact-bound}
+for (i in range(9007199254740992, 9007199254740992 + 1))
+    print(i)
+```
+
+The upper bound is the exact integer `9007199254740993`. This prints `9007199254740992` once.
+
 ## Ranges with a step
 
 The two-argument form uses a step of one. A third `Int` argument sets the step explicitly. A positive step yields values below the upper bound. A negative step yields values above the final bound. If the starting value already fails the test, the range is empty.
 
-A step of zero is invalid. The three-argument call returns `Result<Range, ZeroStep>`. A successful call holds a range. Use `!` to extract it when failure should stop the program.
+A step of zero is invalid. The three-argument call returns `Result<Range, ZeroStep>`. A nonzero step gives `Ok` with the range. Use `!` to extract it when failure should stop the program.
 
 ```hulk {id=range-shadow}
 let i: Int = 5, odds = range(i, 0, -2)! in {
@@ -166,9 +221,9 @@ for (i in range(1, 4))
 
 HULK evaluates `range(1, i)` once per outer iteration. The first range is empty. The next two yield one and two elements respectively.
 
-## Euclid’s algorithm
+## Integer division and Euclid’s algorithm
 
-To reduce 150:100, find the greatest common divisor. Euclid’s algorithm replaces the pair `(x, y)` with `(y, x % y)` until `y` is zero. The final value of `x` is the divisor.
+To reduce 150:100, repeatedly replace `(x, y)` with `(y, x % y)` until `y` is zero. Then `x` is the greatest common divisor.
 
 ```hulk {id=gcd}
 let mut x: Int = 150, mut y: Int = 100 in {

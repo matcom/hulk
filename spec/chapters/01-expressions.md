@@ -18,7 +18,7 @@ This program writes `{{case.show-average.1.stdout}}` followed by a newline and r
 
 ## Numbers and comparisons
 
-Numeric literals default to `Number`, a double-precision floating-point type. In the average above, both the sum and the quotient have type `Number`. An integer literal can also take an exact integer type from its context.
+Numeric literals default to `Number`, a double-precision floating-point type. In the average above, both the sum and the quotient have type `Number`. An integer literal can take its type from context. A literal with a decimal point or exponent always has type `Number`.
 
 `Number` arithmetic follows IEEE 754. A result may be rounded. Dividing `1` by `0` gives `Infinity`, dividing by `-0` gives `-Infinity`, and `0 / 0` gives `NaN`. All three results have type `Number`.
 
@@ -78,7 +78,7 @@ print(readLine()! @@ (80 + 91) / 2 @ "%");
 
 `readLine()!` returns the line as a `String`, stripping only the line ending. A blank line gives `""`. The call `readLine()` returns an `Option<String>`. It gives `Some(line)` for a line and `None` at end of input. The postfix `!` extracts the line or stops execution with a runtime error on `None`.
 
-HULK evaluates each required operand once, from left to right, before applying the operation. A failure stops evaluation and preserves earlier output. Thus `readLine()! @@ readLine()!` joins two lines in input order.
+HULK evaluates each required operand once, from left to right, before applying the operation. Thus `readLine()! @@ readLine()!` joins two lines in input order. A runtime error stops evaluation and preserves earlier output. Returning `None` alone does not stop evaluation.
 
 ## Inspecting an expression
 
