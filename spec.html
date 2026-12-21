@@ -451,7 +451,7 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <h2><a href="#macros">06</a>Macros and semantic extensions</h2>
 <div class="overview">
 <small>Agreed · declarative patterns and semantic extensions</small>
-<p>Metaprograms written in HULK can extend the type system and semantic analysis at compile time. The resulting program must pass the core type checker.</p>
+<p>Metaprograms written in HULK can extend the type system and semantic analysis at compile time. Modules may opt into local checks. Restrictions attached to a declaration apply wherever it is used. The resulting program must pass the core type checker.</p>
 <p>Declare a macro with <code>def</code>. Match syntax trees at compile time. Use <code>*body</code> for a trailing block, <code>@x</code> for an existing symbol and <code>$x</code> to introduce a caller-named binding.</p>
 <pre><span class="key">def</span> <span class="fn">repeat</span>(n: <span class="key">Number</span>, <span class="bind">*body</span>: <span class="key">Unit</span>) {
     <span class="key">let mut</span> left = n <span class="key">in</span>
@@ -489,6 +489,7 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="rule"><strong>Function decorators.</strong> A decorator is a compile-time macro on a function’s abstract syntax tree. It can return the tree unchanged, rewrite it or report a compilation error.</p>
 <p class="q" id="q6d"><b>6d</b>Once macro syntax is defined, how are decorators and aspects expressed and composed?</p>
 <p class="rule"><strong>Semantic extensions.</strong> HULK programs may define compile-time extensions to the type system and semantic analysis. Extensions may impose additional constraints, reject programs or transform them. After all transformations, the core type checker checks the resulting program using the built-in typing rules. An extension cannot waive a rule or suppress a type error in that program.</p>
+<p class="rule"><strong>Extension scope.</strong> A local extension applies only within a module that enables it. Importing a declaration does not activate the exporting module’s local checks. An extension attached to a type or function imposes its restrictions on every use of that declaration, including uses in other modules. Callers cannot disable those restrictions.</p>
 <p class="q" id="q6e"><b>6e</b>Which analyses, including ownership, can be implemented as extensions? What information must the compiler expose to them?</p>
 </section>
 </main>
