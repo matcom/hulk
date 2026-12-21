@@ -101,7 +101,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <main>
 <aside id="scope" class="overview">
 <small>Scope · agreed</small>
-<p>HULK includes all six areas below. Foreign-language interoperability is out of scope. The standard library provides higher-level collections and file utilities.</p>
+<p>HULK includes all six areas below. Foreign-language interoperability is out of scope. Each compiler ships <code>builtin.hulk</code>, the standard library for I/O, higher-level collections and standard extensions such as exclusive ownership.</p>
 <div class="direction"><strong>One language · inference by default</strong>
 <p>Simple programs and verified concurrent programs follow the same rules. The compiler infers types and lifetimes where possible. Declared guarantees are binding.</p></div>
 <details class="guide" id="recovered"><summary>Earlier definitions · 3 groups closed, 12 narrowed, 11 still open</summary>
@@ -123,6 +123,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p><strong>Programming model.</strong> HULK is statically typed. Inference is the default for types and lifetimes. Annotations, including explicit ownership information, are required when inference cannot establish the necessary facts. Compiler modes cannot change the language rules.</p>
 <p><strong>Verification.</strong> Contracts are optional. A declared contract creates proof obligations. When automatic verification cannot discharge an obligation, the program must supply explicit evidence.</p>
 <p><strong>Modules.</strong> Each source file defines one module. Its path identifies it without a module declaration. Resolve each import relative to the directory of the importing file. Declarations are private by default. Only declarations marked <code>export</code> are available to other modules.</p>
+<p><strong>Standard library.</strong> Each compiler implementation must provide <code>builtin.hulk</code>, including console and file I/O and the standard extensions. The implementer supplies any special compiler support these facilities require and must preserve their specified semantics.</p>
 <details><summary>Example · two files in the same directory</summary>
 <small>app/math.hulk</small>
 <pre><span class="key">export function</span> <span class="fn">square</span>(x: <span class="key">Number</span>) =&gt; x ^ <span class="num">2</span>;</pre>
@@ -175,7 +176,7 @@ extraction ::= expr "!"</pre></details>
 <p class="q" id="q1a"><b>1a</b>Which words are reserved? Which Unicode classes and equivalent spellings count? What is the complete literal grammar?</p>
 <p class="q" id="q1b"><b>1b</b>Where do indexing, <code>is</code> and <code>as</code> bind? How does the parser distinguish Boolean <code>|</code> from a comprehension separator?</p>
 <p class="q" id="q1c"><b>1c</b>Which user-defined values support equality, printing and debugging? How do <code>String</code> methods fit the object model? Is the old <code>F64</code> spelling retained given the absence of type aliases?</p>
-<p class="q" id="q1d"><b>1d</b>How are nested and parent paths written? How are cycles and imported name conflicts handled? Which built-ins can be shadowed?</p>
+<p class="q" id="q1d"><b>1d</b>How are nested and parent paths written? How are cycles and imported name conflicts handled? How is <code>builtin.hulk</code> loaded, and which names can be shadowed?</p>
 </section>
 <section id="control">
 <h2><a href="#control">02</a>Functions and control flow</h2>
@@ -221,13 +222,13 @@ annotation ::= ":" type</pre></details>
 <section id="data">
 <h2><a href="#data">03</a>Data, patterns and ownership</h2>
 <div class="overview">
-<p>Products, sums, generics, pattern matching, error handling, ownership, borrowing and lifetimes. Data values are shallowly immutable.</p>
-<div class="proposal"><strong>Which values require an owner?</strong>
-<p>Keep ordinary values and shared objects simple. Track ownership and borrow lifetimes for resources that require exclusive access or cleanup.</p>
-<details><summary>Provisional syntax</summary>
+<small>Agreed · exclusive ownership</small>
+<p>Data values are shallowly immutable. Objects normally share references. A type author can opt into exclusive ownership through the standard extension in <code>builtin.hulk</code>.</p>
+<details><summary>Provisional syntax · borrowing and error propagation</summary>
 <pre><span class="key">function</span> <span class="fn">inspect</span>(b: <span class="key">borrow</span> <span class="key">Buffer</span>)
-    =&gt; <span class="fn">size</span>(b);</pre><pre><span class="key">let</span> value = <span class="fn">parse</span>(text)? <span class="key">in</span> <span class="fn">Ok</span>(value)</pre></details></div>
+    =&gt; <span class="fn">size</span>(b);</pre><pre><span class="key">let</span> value = <span class="fn">parse</span>(text)? <span class="key">in</span> <span class="fn">Ok</span>(value)</pre></details>
 </div>
+<p class="rule"><strong>Exclusive ownership.</strong> The standard library provides exclusive ownership as a <a href="#macros">semantic extension</a> that can be attached to a type, including a user-defined type. An exclusive value has at most one owner at a time. The restriction applies in every module that uses the type.</p>
 <p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>data</code> or <code>type</code> declaration introduces a distinct nominal type. Both forms support type parameters, explicit interface implementations and contracts. HULK has no type aliases.</p>
 <p class="rule"><strong>Data values.</strong> <code>data</code> declares an immutable product or a closed sum. Values have no instance identity. Data types support pattern matching and do not participate in class inheritance. Define their operations as external functions.</p>
 <p class="rule"><strong>Shallow immutability.</strong> A component cannot be reassigned. It may hold a reference to a mutable object. In a value of type <code>Option&lt;Person&gt;</code>, <code>Some(p)</code> always refers to the same person, even if a method changes that person’s name. A contract cannot infer that the object’s state is unchanged from the enclosing value’s immutability alone.</p>
@@ -490,7 +491,7 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="q" id="q6d"><b>6d</b>Once macro syntax is defined, how are decorators and aspects expressed and composed?</p>
 <p class="rule"><strong>Semantic extensions.</strong> HULK programs may define compile-time extensions to the type system and semantic analysis. Extensions may impose additional constraints, reject programs or transform them. After all transformations, the core type checker checks the resulting program using the built-in typing rules. An extension cannot waive a rule or suppress a type error in that program.</p>
 <p class="rule"><strong>Extension scope.</strong> A local extension applies only within a module that enables it. Importing a declaration does not activate the exporting module’s local checks. An extension attached to a type or function imposes its restrictions on every use of that declaration, including uses in other modules. Callers cannot disable those restrictions.</p>
-<p class="q" id="q6e"><b>6e</b>Which analyses, including ownership, can be implemented as extensions? What information must the compiler expose to them?</p>
+<p class="q" id="q6e"><b>6e</b>What information must the compiler expose to extensions? Which operations of the standard ownership extension need special compiler support?</p>
 </section>
 </main>
 <script>
