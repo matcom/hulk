@@ -7,6 +7,7 @@ code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
   .unit .hl { padding: 1mm 3mm; line-height: 1.3; }
   .unit:has(h1) { margin-bottom: 9mm; }
   #numbers-and-comparisons, #strings { margin-top: 4mm; }
+  .unit:has(#integer-counters), .unit:has(#converting-a-count), .unit:has(#the-for-expression), .unit:has(#displaying-ranges-and-results) { break-before: page; }
   .unit:has(#reading-a-line-and-evaluation-order), .unit:has(#mutable-variables-and-assignment) { break-before: page; }
 }
 @media print { .unit:has(#conditional-expressions) { break-before: page; } }

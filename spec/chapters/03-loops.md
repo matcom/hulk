@@ -17,10 +17,7 @@ let n = 3, mut i = 1, mut total = 0 in
 **Standard error**
 
 ```text {id=sum-loop-1-stderr}
-i <= n = true
-i <= n = true
-i <= n = true
-i <= n = false
+{{case.sum-loop.1.stderr}}
 ```
 
 The body runs three times. The fourth test ends the loop with `i = 4` and `total = 6`.
@@ -43,7 +40,7 @@ let n = 3, mut i = 1, mut total = 0 in {
 }
 ```
 
-This returns `6`. With `n = 0`, the body never runs and the block returns the initial value of `total`, `0`.
+This returns `{{case.sum-total.1.value}}`. With `n = 0`, the body never runs and the block returns the initial value of `total`, `0`.
 
 A runtime error stops the loop. A body of type `T` gives the loop type `T | Unit`.
 
@@ -73,13 +70,30 @@ let mut i: Int = 9007199254740992 in
     i := i + 1
 ```
 
-This returns `9007199254740993`. Unary minus, addition, subtraction and multiplication give exact `Int` results on integers. Binary arithmetic requires two operands of the same type. The operators `/` and `^` require two `Number` operands. For integer division use `div` and for the remainder use `%`.
+This returns `{{case.exact-counter.1.value}}`. Unary minus, addition, subtraction and multiplication give exact `Int` results on integers. Binary arithmetic requires two operands of the same type. The operators `/` and `^` require two `Number` operands. For two `Int` operands, `div` gives the quotient and `%` the remainder. Both return a `Result`, even when the divisor is nonzero.
 
 ```hulk {id=integer-division-rejected}
 let i: Int = 5 in i / 2
 ```
 
 HULK rejects the division before execution. Write `Number(i) / 2` to get `2.5`. Converting an integer to `Number` permits rounding. Converting the updated counter above rounds it back to `9007199254740992`.
+
+The type of the operands determines what `%` returns.
+
+```hulk {id=two-remainders}
+let x: Int = 5 in {
+    print(5 % 3);
+    print(x % 3);
+}
+```
+
+**Output**
+
+```text {id=two-remainders-1-stdout}
+{{case.two-remainders.1.stdout}}
+```
+
+For two `Number` operands, `%` gives the remainder after truncating the quotient toward zero. Both `5 % 3` and `5.0 % 3.0` give `2`. The remainder keeps the sign of the dividend, even for zero. A zero divisor, an infinite dividend or a `NaN` operand gives `NaN`. A finite dividend and an infinite divisor give the dividend.
 
 ## Contextual typing
 
@@ -91,7 +105,7 @@ let n: Int = debug(2 + 2) in n
 
 The annotation reaches both literals through `debug` and the addition. This returns the integer `4` and writes `2 + 2 = 4` to standard error. Adding a trace preserves the type of the expression.
 
-An expected type passes through parentheses and `debug` to the enclosed expression, through a block to its last expression and through a conditional to each branch. An expected `Int` also reaches the operand of unary minus and both operands of `+`, `-` and `*`.
+HULK passes the expected type through parentheses and `debug`. In a block, only the last expression receives it. In a conditional, every branch receives it, including `else`. In a `let`, it reaches the body. HULK checks each initializer separately at its declaration. An expected `Int` also reaches the operand of unary minus and both operands of `+`, `-` and `*`.
 
 When an operation requires matching operands, either operand can supply the type of the other. With `i: Int`, the literals in `i + 1`, `1 + i` and `i != 0` all have type `Int`.
 
@@ -103,25 +117,25 @@ HULK fixes the type of each binding at its declaration. The initializer of `step
 
 ## Converting a count
 
-Converting a `Number` to `Int` gives a `Result<Int, ConversionError>`. A result holds either a success value (`Ok`) or an error (`Err`).
+A range needs integer bounds. To use a count you already have as a `Number`, convert it to `Int`. The conversion returns a `Result<Int, ConversionError>`. A result holds either a success value (`Ok`) or an error (`Err`).
 
 ```hulk {id=convert-count}
 let n = 3.5 in Int(n)
 ```
 
-This returns `Err(Fractional)`. Any finite value with a fractional part gives this error.
+This returns `{{case.convert-count.1.value}}`. Any finite value with a fractional part gives this error.
 
 ```hulk {id=convert-integral}
 Int(3.0)
 ```
 
-This returns `Ok(3)`. The conversion succeeds for every finite integer value. Both calls have the same result type.
+This returns `{{case.convert-integral.1.value}}`. The conversion succeeds for every finite integer value. Both calls have the same result type.
 
 ```hulk {id=convert-nonfinite}
 Int(0 / 0)
 ```
 
-The division gives `NaN`. The conversion returns `Err(NonFinite)`, the same error as for either infinity.
+The division gives `NaN`. The conversion returns `{{case.convert-nonfinite.1.value}}`, the same error as for either infinity.
 
 ```hulk {id=ignored-conversion}
 let ignored = Int(3.5) in print(1)
@@ -133,7 +147,15 @@ This prints `1`. Returning `Err` allows evaluation to continue.
 let n = Int(3.5)! in print(n)
 ```
 
-Here `!` stops execution with a runtime error before anything is printed. On success, `!` extracts the integer.
+On a `Result`, postfix `!` extracts the value inside `Ok` or stops execution with a runtime error on `Err`. Here nothing prints.
+
+HULK determines the type of the operand before applying `!`.
+
+```hulk {id=literal-remainder}
+(5 % 3)!
+```
+
+Both literals default to `Number`, so the remainder is the number `2`. There is nothing to extract. With `let x: Int = 5 in x % 3`, the remainder is `Ok(2)`.
 
 ## Ranges
 
@@ -144,6 +166,12 @@ let n = 4 in range(1, n)
 ```
 
 HULK rejects the `Number` argument before execution. Declare `n: Int = 4` or convert an existing `Number` explicitly with `range(1, Int(n)!)`.
+
+```hulk {id=let-bound}
+range(0, let x = 1 in 2)
+```
+
+The upper bound requires an `Int`, so the body of the `let` supplies the integer `2`. The initializer of `x` still defaults to `Number`. The range yields `0` and `1`.
 
 ## The for expression
 
@@ -157,7 +185,7 @@ let mut total: Int = 0 in {
 }
 ```
 
-The block returns the integer `6`. The range supplies the successive values of `i`, so the only mutable variable is `total`.
+The block returns the integer `{{case.range-sum.1.value}}`. The range supplies the successive values of `i`, so the only mutable variable is `total`.
 
 A `for` with body type `T` has type `T | Unit`. It returns the last body value, or `()` for an empty source.
 
@@ -168,7 +196,7 @@ for (i in range(9007199254740992, 9007199254740992 + 1))
     print(i)
 ```
 
-The upper bound is the exact integer `9007199254740993`. This prints `9007199254740992` once.
+The upper bound is the exact integer `9007199254740993`. This prints `{{case.exact-bound.1.stdout}}` once.
 
 ## Ranges with a step
 
@@ -186,10 +214,7 @@ let i: Int = 5, odds = range(i, 0, -2)! in {
 **Output**
 
 ```text {id=range-shadow-1-stdout}
-5
-3
-1
-5
+{{case.range-shadow.1.stdout}}
 ```
 
 The final `print` uses the outer binding of `i`.
@@ -199,7 +224,24 @@ let a: Int = 3, b: Int = 3, step: Int = 0 in
     range(debug(a), debug(b), debug(step))
 ```
 
-HULK evaluates the arguments once, from left to right, then checks the step. The three traces are `a = 3`, `b = 3` and `step = 0`. The call returns `Err(ZeroStep)` even when the bounds are equal. Without `!`, this error is an ordinary result.
+HULK evaluates the arguments once, from left to right, then checks the step. The three traces are `a = 3`, `b = 3` and `step = 0`. The call returns `{{case.range-validation.1.value}}` even when the bounds are equal. Without `!`, this error is an ordinary result.
+
+## Displaying ranges and results
+
+`print`, `@`, `@@` and `debug` show a range as `Range(start, end, step)`, even when it is empty. They show the three values without traversing the range. A result wraps the printed value in `Ok(...)` or the error name in `Err(...)`.
+
+```hulk {id=show-ranges}
+{
+    debug(range(1, 4));
+    print(range(5, 0, -2) @@ range(1, 4, 0));
+}
+```
+
+The trace is `{{case.show-ranges.1.stderr}}`. The program prints
+
+```text {id=show-ranges-1-stdout}
+{{case.show-ranges.1.stdout}}
+```
 
 ## Nested loops
 
@@ -214,9 +256,7 @@ for (i in range(1, 4))
 **Output**
 
 ```text {id=range-pairs-1-stdout}
-2 1
-3 1
-3 2
+{{case.range-pairs.1.stdout}}
 ```
 
 HULK evaluates `range(1, i)` once per outer iteration. The first range is empty. The next two yield one and two elements respectively.
@@ -239,6 +279,6 @@ let mut x: Int = 150, mut y: Int = 100 in {
 
 For `Int` operands, `div(x, y)` and `x % y` return `Result<Int, DivisionByZero>`. A zero divisor gives `Err(DivisionByZero)`. Otherwise the quotient truncates toward zero. The remainder has the sign of the dividend when nonzero. Here the loop tests `y != 0` before each remainder, so extraction always succeeds.
 
-Each iteration binds `r` to the remainder before overwriting `x`. The successive pairs are `(150, 100)`, `(100, 50)` and `(50, 0)`. The loop returns `0` and the outer block returns `50`, giving the ratio 3:2.
+Each iteration binds `r` to the remainder before overwriting `x`. The successive pairs are `(150, 100)`, `(100, 50)` and `(50, 0)`. The loop returns `0` and the outer block returns `{{case.gcd.1.value}}`, giving the ratio 3:2.
 
 With `y = 0` initially, the block returns `150` without evaluating `x % y`.

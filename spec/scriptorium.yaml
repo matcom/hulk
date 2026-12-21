@@ -9,6 +9,7 @@ files:
   - chapters/preface.md
   - chapters/01-expressions.md
   - chapters/02-variables-and-conditionals.md
+  - chapters/03-loops.md
 outputs:
   print:
     format: pdf
