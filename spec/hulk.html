@@ -280,19 +280,23 @@ definition ::= name formals "=&gt;" expr ";"</pre></details>
 <p>The result is an immutable data value implementing <code>Iterable</code>. Each traversal gets an independent iterator starting at <code>i = start</code>. It yields <code>i</code> while <code>i &lt; end</code> for a positive step or <code>i &gt; end</code> for a negative step, adding the step after each yield. If the first test fails, the range is empty.</p>
 <p id="for"><strong>Iteration macro.</strong> <code>for (x in xs) body</code> evaluates <code>xs</code> once. Its static type selects the traversal. If it satisfies <code>Iterator&lt;T&gt;</code>, use the iterator directly from its current position. Otherwise, if it implements <code>Iterable&lt;T&gt;</code>, call <code>Iterable.iterator(xs)</code> once on the saved value. <code>Iterator</code> takes precedence when both apply. If neither applies, the program is ill-typed.</p>
 <p>Each step calls <code>next()</code> once. Each <code>Some(v)</code> evaluates the body once with a fresh binding of <code>x</code> to <code>v</code>, scoped to the body. The first <code>None</code> ends the loop without evaluating the body again.</p>
-<p><strong>Comprehensions.</strong> In both forms, <code>x</code> binds each source element in the expression to the left of <code>|</code>. Square brackets evaluate the expression for every element in traversal order and materialize the results as a vector. Parentheses create a lazy generator that computes each result on demand.</p>
-<p><strong>Generators.</strong> Creating <code>(e | x in source)</code> evaluates the source exactly once, even if nobody calls <code>next()</code>. A failure during source evaluation prevents creation. The result is a single-pass <code>Iterator&lt;T&gt;</code>, where <code>T</code> is the type of <code>e</code>. Each successful <code>next()</code> evaluates <code>e</code> for the next element. A new traversal of the same generator resumes at its current position. An exhausted generator stays exhausted.</p>
-<pre>[x^<span class="num">2</span> | x <span class="key">in</span> <span class="fn">range</span>(<span class="num">0</span>, <span class="num">10</span>)]
-(x^<span class="num">2</span> | x <span class="key">in</span> <span class="fn">range</span>(<span class="num">0</span>, <span class="num">10</span>))</pre>
+<p><strong>Comprehensions.</strong> Both forms bind each source element to <code>x</code> in the optional guard and the expression <code>e</code> to the left of <code>|</code>. The guard must have type <code>Boolean</code>. Evaluate it once per element visited, before evaluating <code>e</code>. A false guard skips the element without evaluating <code>e</code>. Without a guard, all elements are accepted.</p>
+<p><strong>Vectors.</strong> Square brackets immediately evaluate <code>e</code> for every accepted element in traversal order and materialize the results as a vector.</p>
+<p><strong>Generators.</strong> A parenthesized comprehension evaluates the source exactly once at creation, even if nobody calls <code>next()</code>. A failure during source evaluation prevents creation. The result is a single-pass <code>Iterator&lt;T&gt;</code>, where <code>T</code> is the type of <code>e</code>. Each <code>next()</code> scans on demand for the next accepted element and returns <code>Some(e)</code> for that element, or <code>None</code> on exhaustion. A new traversal resumes at the current position. An exhausted generator stays exhausted.</p>
+<pre>[x^<span class="num">2</span> | x <span class="key">in</span> xs <span class="key">if</span> x &gt; <span class="num">0</span>]
+(x^<span class="num">2</span> | x <span class="key">in</span> xs <span class="key">if</span> x &gt; <span class="num">0</span>)</pre>
 <details><summary>Syntax · vector comprehensions and generators</summary>
 <pre>vectorComp    ::= "[" comprehension "]"
 generatorExpr ::= "(" comprehension ")"
-comprehension ::= expr "|" name "<span class="key">in</span>" expr</pre></details>
+comprehension ::= expr "|" name "<span class="key">in</span>" expr
+                  ("<span class="key">if</span>" expr)?</pre><pre>[x^<span class="num">2</span> | x <span class="key">in</span> <span class="fn">range</span>(<span class="num">0</span>, <span class="num">10</span>)]
+(x^<span class="num">2</span> | x <span class="key">in</span> <span class="fn">range</span>(<span class="num">0</span>, <span class="num">10</span>))</pre>
+</details>
 </div>
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
 <p class="q" id="q4d"><b>4d</b>Which numeric types and limits apply to ranges?</p>
-<p class="q" id="q4e"><b>4e</b>Which collections are built in? How do literals, indexing, updates and iteration order work? Can comprehensions filter elements or bind multiple names?</p>
+<p class="q" id="q4e"><b>4e</b>Which collections are built in? How do literals, indexing, updates and iteration order work? Can a comprehension bind several names from successive sources?</p>
 </section>
 <section id="contracts">
 <h2><a href="#contracts">05</a>Contracts and verification</h2>
