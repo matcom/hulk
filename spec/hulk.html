@@ -30,7 +30,7 @@ nav a{padding:.32rem 0;border-top:1px solid var(--rule)}
 button{color:var(--muted);background:none;cursor:pointer;border:none;padding:.48rem .7rem;border-radius:.32rem}
 button[aria-pressed=true]{color:white;background:var(--accent)}
 section{padding:1.25rem 0 .9rem;border-bottom:1px solid var(--rule)}
-section,.q{scroll-margin-top:4.5rem}
+section,.q,#for{scroll-margin-top:4.5rem}
 h2 a,.q b{font:500 .87rem JBM,monospace;letter-spacing:0;margin-right:.65rem}
 p{margin:.52rem 0}
 strong{font-weight:600}
@@ -276,10 +276,12 @@ definition ::= name formals "=&gt;" expr ";"</pre></details>
     <span class="fn">next</span>(): <span class="key">Option</span>&lt;T&gt;;
 }</pre>
 <p><strong>Iteration.</strong> Both data and object types may implement <code>Iterable&lt;T&gt;</code>. The <code>iterator</code> operation returns a stateful object satisfying <code>Iterator&lt;T&gt;</code>. Each call to <code>next()</code> consumes one remaining element and returns it as <code>Some(value)</code>. If no elements remain, the call returns <code>None</code>. After the first <code>None</code>, every subsequent call on that iterator returns <code>None</code>.</p>
+<p id="for"><strong>Iteration macro.</strong> <code>for (x in xs) body</code> evaluates <code>xs</code> once. For an <code>Iterable&lt;T&gt;</code> source it calls <code>Iterable.iterator(xs)</code> once on that value. For an <code>Iterator&lt;T&gt;</code> source it uses the iterator directly from its current position.</p>
+<p>Each step calls <code>next()</code> once. Each <code>Some(v)</code> evaluates the body once with a fresh binding of <code>x</code> to <code>v</code>, scoped to the body. The first <code>None</code> ends the loop without evaluating the body again.</p>
 </div>
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
-<p class="q" id="q4d"><b>4d</b>Does <code>for</code> accept an iterator directly? How does it evaluate the source and bind elements? How do ranges and generators work?</p>
+<p class="q" id="q4d"><b>4d</b>Which rule applies when the source is both an iterator and an iterable? How do ranges and generators work?</p>
 <p class="q" id="q4e"><b>4e</b>Which collections are built in? How are literals, indexing, updates, iteration order and comprehensions defined?</p>
 </section>
 <section id="contracts">
@@ -292,6 +294,10 @@ definition ::= name formals "=&gt;" expr ";"</pre></details>
 </section>
 <section id="macros">
 <h2><a href="#macros">06</a>Macros and expansion</h2>
+<div class="rule">
+<p><strong>Expansion.</strong> <code>for</code> is a standard macro. Its expansion must preserve the <a href="#for">iteration rules</a>. Only the loop variable binds a name in the supplied body. Generated temporaries must not capture names in the source or body.</p>
+<pre>forMacro ::= "<span class="key">for</span>" "(" name "<span class="key">in</span>" expr ")" expr</pre>
+</div>
 <p class="q" id="q6a"><b>6a</b>How are macros defined and invoked? Which syntax can they inspect, match and generate?</p>
 <p class="q" id="q6b"><b>6b</b>How do generated names avoid accidental capture? How are intentional bindings and repeated arguments expressed?</p>
 <p class="q" id="q6c"><b>6c</b>When does expansion occur relative to name resolution, typing and contract verification? How are recursion and diagnostics handled?</p>
