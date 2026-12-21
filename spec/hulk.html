@@ -267,9 +267,19 @@ implDecl ::= "<span class="key">impl</span>" constraint "<span class="key">for</
              "{" definition* "}"
 definition ::= name formals "=&gt;" expr ";"</pre></details>
 </div>
+<div class="rule">
+<pre><span class="key">interface</span> <span class="key">Iterable</span>&lt;T&gt; {
+    <span class="fn">iterator</span>(<span class="key">Self</span>): <span class="key">Iterator</span>&lt;T&gt;;
+}
+
+<span class="key">protocol</span> <span class="key">Iterator</span>&lt;T&gt; {
+    <span class="fn">next</span>(): <span class="key">Option</span>&lt;T&gt;;
+}</pre>
+<p><strong>Iteration.</strong> Both data and object types may implement <code>Iterable&lt;T&gt;</code>. The <code>iterator</code> operation returns a stateful object satisfying <code>Iterator&lt;T&gt;</code>. Each call to <code>next()</code> consumes one remaining element and returns it as <code>Some(value)</code>. If no elements remain, the call returns <code>None</code>. After the first <code>None</code>, every subsequent call on that iterator returns <code>None</code>.</p>
+</div>
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
-<p class="q" id="q4d"><b>4d</b>What operations define an iterator? How do exhaustion, ranges, generators and the expansion of <code>for</code> work?</p>
+<p class="q" id="q4d"><b>4d</b>Does <code>for</code> accept an iterator directly? How does it evaluate the source and bind elements? How do ranges and generators work?</p>
 <p class="q" id="q4e"><b>4e</b>Which collections are built in? How are literals, indexing, updates, iteration order and comprehensions defined?</p>
 </section>
 <section id="contracts">
