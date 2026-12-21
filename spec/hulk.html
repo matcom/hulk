@@ -276,13 +276,14 @@ definition ::= name formals "=&gt;" expr ";"</pre></details>
     <span class="fn">next</span>(): <span class="key">Option</span>&lt;T&gt;;
 }</pre>
 <p><strong>Iteration.</strong> Both data and object types may implement <code>Iterable&lt;T&gt;</code>. The <code>iterator</code> operation returns a stateful object satisfying <code>Iterator&lt;T&gt;</code>. Each call to <code>next()</code> consumes one remaining element and returns it as <code>Some(value)</code>. If no elements remain, the call returns <code>None</code>. After the first <code>None</code>, every subsequent call on that iterator returns <code>None</code>.</p>
-<p><strong>Ranges.</strong> <code>range(start, end)</code> evaluates both bounds once, left to right, and returns an immutable data value implementing <code>Iterable</code>. Each traversal gets an independent iterator. It starts at <code>start</code>, increments by one and excludes <code>end</code>. The range is empty when <code>start &gt;= end</code>. Advancing or exhausting one iterator leaves the others unchanged.</p>
+<p><strong>Ranges.</strong> <code>range(start, end)</code> and <code>range(start, end, step)</code> evaluate their arguments once, left to right. All arguments must have integer values. The step defaults to <code>1</code>. A step of zero is an error.</p>
+<p>The result is an immutable data value implementing <code>Iterable</code>. Each traversal gets an independent iterator starting at <code>i = start</code>. It yields <code>i</code> while <code>i &lt; end</code> for a positive step or <code>i &gt; end</code> for a negative step, adding the step after each yield. If the first test fails, the range is empty.</p>
 <p id="for"><strong>Iteration macro.</strong> <code>for (x in xs) body</code> evaluates <code>xs</code> once. Its static type selects the traversal. If it satisfies <code>Iterator&lt;T&gt;</code>, use the iterator directly from its current position. Otherwise, if it implements <code>Iterable&lt;T&gt;</code>, call <code>Iterable.iterator(xs)</code> once on the saved value. <code>Iterator</code> takes precedence when both apply. If neither applies, the program is ill-typed.</p>
 <p>Each step calls <code>next()</code> once. Each <code>Some(v)</code> evaluates the body once with a fresh binding of <code>x</code> to <code>v</code>, scoped to the body. The first <code>None</code> ends the loop without evaluating the body again.</p>
 </div>
 <p class="q" id="q4a"><b>4a</b>Which initialization order and access rules apply during construction? Can patterns inspect objects without exposing private state?</p>
 <p class="q" id="q4b"><b>4b</b>Which overrides are valid? How are <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
-<p class="q" id="q4d"><b>4d</b>Which numeric bounds are valid? Should ranges support an explicit step? How do generators work?</p>
+<p class="q" id="q4d"><b>4d</b>How do generators suspend, resume and terminate? Which numeric types and limits apply to ranges?</p>
 <p class="q" id="q4e"><b>4e</b>Which collections are built in? How are literals, indexing, updates, iteration order and comprehensions defined?</p>
 </section>
 <section id="contracts">
