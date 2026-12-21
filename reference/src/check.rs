@@ -3,6 +3,7 @@ use crate::{
     lexer::{Kind, Token},
     parser::{Form, Syntax},
 };
+use num_bigint::BigInt;
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -20,10 +21,15 @@ impl Program {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Type {
     Number,
+    Int,
     String,
     Boolean,
     Unit,
     Line,
+    Range,
+    Conversion,
+    Division,
+    SteppedRange,
     Union(Vec<Type>),
 }
 
@@ -36,6 +42,9 @@ impl Serialize for Type {
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Conversion => f.write_str("Result<Int, ConversionError>"),
+            Self::Division => f.write_str("Result<Int, DivisionByZero>"),
+            Self::SteppedRange => f.write_str("Result<Range, ZeroStep>"),
             Self::Line => f.write_str("Option<String>"),
             Self::Union(types) => {
                 for (i, ty) in types.iter().enumerate() {
@@ -89,9 +98,14 @@ impl Type {
     fn supports(&self, capability: Capability) -> bool {
         use Capability::*;
         match self {
-            Self::Number | Self::String => matches!(capability, Equality | Ordering | Printing),
+            Self::Number | Self::Int | Self::String => {
+                matches!(capability, Equality | Ordering | Printing)
+            }
             Self::Boolean | Self::Unit => matches!(capability, Equality | Printing),
             Self::Line => capability == Equality,
+            Self::Range | Self::Conversion | Self::Division | Self::SteppedRange => {
+                capability == Printing
+            }
             // A mixed pair cannot satisfy the same-type comparison rule.
             Self::Union(types) => {
                 capability == Printing && types.iter().all(|t| t.supports(Printing))
@@ -130,10 +144,21 @@ impl Expected {
     fn for_capability(capability: Capability) -> Self {
         use Type::*;
         Self {
-            types: [Number, String, Boolean, Unit, Line]
-                .into_iter()
-                .filter(|ty| ty.supports(capability))
-                .collect(),
+            types: [
+                Number,
+                Int,
+                String,
+                Boolean,
+                Unit,
+                Line,
+                Range,
+                Conversion,
+                Division,
+                SteppedRange,
+            ]
+            .into_iter()
+            .filter(|ty| ty.supports(capability))
+            .collect(),
             same_type: capability != Capability::Printing,
         }
     }
@@ -156,6 +181,10 @@ pub(crate) enum Op {
     Number {
         #[serde(serialize_with = "serialize_number")]
         value: f64,
+    },
+    Int {
+        #[serde(serialize_with = "serialize_int")]
+        value: BigInt,
     },
     Text {
         value: String,
@@ -182,6 +211,12 @@ pub(crate) enum Op {
     },
     Assign,
     Conditional,
+    While,
+    For {
+        name: String,
+        slot: usize,
+        binding: Span,
+    },
     Not,
     And,
     Or,
@@ -208,6 +243,10 @@ pub(crate) enum Op {
     },
 }
 
+fn serialize_int<S: serde::Serializer>(n: &BigInt, s: S) -> Result<S::Ok, S::Error> {
+    s.collect_str(n)
+}
+
 fn serialize_number<S: serde::Serializer>(n: &f64, s: S) -> Result<S::Ok, S::Error> {
     if n.is_infinite() {
         s.serialize_str("Infinity")
@@ -220,11 +259,20 @@ fn serialize_number<S: serde::Serializer>(n: &f64, s: S) -> Result<S::Ok, S::Err
 #[serde(tag = "name", rename_all = "camelCase")]
 pub(crate) enum Builtin {
     Print,
-    Debug { expression: String },
+    Debug {
+        expression: String,
+    },
     ReadLine,
+    Range,
+    Div,
+    #[serde(rename = "Number")]
+    Number,
+    #[serde(rename = "Int")]
+    Int,
 }
 
-pub fn verify(source: &str, tokens: &[Token], syntax: Syntax) -> Result<Program, Diagnostic> {
+pub fn verify(source: &str, tokens: &[Token], mut syntax: Syntax) -> Result<Program, Diagnostic> {
+    crate::context::constrain(&mut syntax);
     Ok(Program {
         source: source.into(),
         root: Box::new(check(tokens, syntax, &mut Vec::new())?),
@@ -265,10 +313,24 @@ fn check<'a>(
     let mut children = node
         .children
         .into_iter()
-        .map(|child| check(tokens, child, locals))
+        .enumerate()
+        .map(|(index, child)| {
+            if index == 1
+                && let Form::For(name) = node.form
+            {
+                locals.push(Local {
+                    name: name.text,
+                    ty: Type::Int,
+                    mutable: false,
+                });
+            }
+            check(tokens, child, locals)
+        })
         .collect::<Result<Vec<_>, _>>()?;
-    if node.token.text == "let" {
+    if matches!(node.form, Form::For(_)) || node.token.text == "let" {
         locals.truncate(base);
+    }
+    if node.token.text == "let" {
         // Only a later binding in this list can permanently hide a slot.
         // An outer binding must survive the end of a nested let.
         let mut visible = std::collections::HashMap::new();
@@ -284,7 +346,15 @@ fn check<'a>(
             }
         }
     }
-    let (ty, op) = resolve(tokens, node.token, node.form, node.span, &children, locals)?;
+    let (ty, op) = if node.exact_literal {
+        let value = node.token.text.parse::<BigInt>().map_err(|_| {
+            node.span
+                .error("check", "invalid_number", "invalid integer")
+        })?;
+        (Type::Int, Op::Int { value })
+    } else {
+        resolve(tokens, node.token, node.form, node.span, &children, locals)?
+    };
     Ok(Expr {
         span: node.span,
         site: node.token.span,
@@ -292,6 +362,29 @@ fn check<'a>(
         op,
         children,
     })
+}
+
+fn check_condition(condition: &Expr) -> Result<(), Diagnostic> {
+    if condition.ty == Type::Boolean {
+        return Ok(());
+    }
+    Err(require_type(
+        condition,
+        Type::Boolean,
+        "expected a Boolean condition",
+    ))
+}
+
+fn require_type(child: &Expr, ty: Type, message: &str) -> Diagnostic {
+    let mut d = child.span.error("check", "operand_type", message);
+    d.operands = Some(Box::new(OperandError {
+        expected: Expected::exact(ty, 1),
+        actual: vec![Operand {
+            ty: child.ty.clone(),
+            span: child.span,
+        }],
+    }));
+    d
 }
 
 fn resolve<'a>(
@@ -359,6 +452,8 @@ fn resolve<'a>(
             let annotation = match annotation {
                 Some(t) => Some(match t.text {
                     "Number" => Number,
+                    "Int" => Int,
+                    "Range" => Range,
                     "String" => String,
                     "Boolean" => Boolean,
                     "Unit" => Unit,
@@ -393,6 +488,26 @@ fn resolve<'a>(
                     mutable,
                     annotation,
                     replaces: None,
+                },
+            )
+        }
+        Form::For(name) => {
+            let [source, body] = args else {
+                return Err(arity(2));
+            };
+            if source.ty != Range {
+                return Err(require_type(
+                    source,
+                    Range,
+                    "expected a Range as the loop source",
+                ));
+            }
+            (
+                body.ty.join(&Unit),
+                Op::For {
+                    name: name.text.into(),
+                    slot: locals.len(),
+                    binding: name.span,
                 },
             )
         }
@@ -461,6 +576,13 @@ fn resolve<'a>(
                 }
                 (Boolean, if text == "&" { Op::And } else { Op::Or })
             }
+            "while" => {
+                let [condition, body] = args else {
+                    return Err(arity(2));
+                };
+                check_condition(condition)?;
+                (body.ty.join(&Unit), Op::While)
+            }
             "if" => {
                 let Some((fallback, branches)) = args.split_last() else {
                     return Err(arity(3));
@@ -475,21 +597,7 @@ fn resolve<'a>(
                 }
                 let mut ty = fallback.ty.clone();
                 for [condition, body] in pairs {
-                    if condition.ty != Boolean {
-                        let mut d = condition.span.error(
-                            "check",
-                            "operand_type",
-                            "expected a Boolean condition",
-                        );
-                        d.operands = Some(Box::new(OperandError {
-                            expected: Expected::exact(Boolean, 1),
-                            actual: vec![Operand {
-                                ty: condition.ty.clone(),
-                                span: condition.span,
-                            }],
-                        }));
-                        return Err(d);
-                    }
+                    check_condition(condition)?;
                     ty = ty.join(&body.ty);
                 }
                 (ty, Op::Conditional)
@@ -504,23 +612,44 @@ fn resolve<'a>(
                 },
             ),
             "!" => {
-                if unary()?.ty != Line {
-                    return Err(invalid("Option<String>", Expected::exact(Line, 1)));
-                }
+                let ty = match unary()?.ty {
+                    Line => String,
+                    Division | Conversion => Int,
+                    SteppedRange => Range,
+                    _ => {
+                        return Err(invalid(
+                            "an Option or Result",
+                            Expected {
+                                types: vec![Line, Conversion, Division, SteppedRange],
+                                same_type: false,
+                            },
+                        ));
+                    }
+                };
                 (
-                    String,
+                    ty,
                     Op::Extract {
                         expression: spelling(tokens, span),
                     },
                 )
             }
             "+" | "-" | "*" | "/" | "%" | "^" => {
-                if children.iter().any(|e| e.ty != Number) {
+                let number_only = matches!(text, "/" | "^");
+                let ty = if args.iter().all(|e| e.ty == Number) {
+                    Number
+                } else if number_only {
+                    return Err(invalid("Number operands", Expected::exact(Number, 2)));
+                } else if args.iter().all(|e| e.ty == Int) {
+                    if text == "%" { Division } else { Int }
+                } else {
                     return Err(invalid(
-                        "Number operands",
-                        Expected::exact(Number, args.len()),
+                        "matching numeric operands",
+                        Expected {
+                            types: vec![Number, Int],
+                            same_type: args.len() > 1,
+                        },
                     ));
-                }
+                };
                 let op = match text {
                     "+" => Op::Add,
                     "-" if children.len() == 1 => Op::Negate,
@@ -530,7 +659,7 @@ fn resolve<'a>(
                     "%" => Op::Remainder,
                     _ => Op::Power,
                 };
-                (Number, op)
+                (ty, op)
             }
             "@" | "@@" => {
                 if children
@@ -558,7 +687,7 @@ fn resolve<'a>(
                 let (capability, description) = if matches!(text, "==" | "!=") {
                     (Capability::Equality, "equatable operands of the same type")
                 } else {
-                    (Capability::Ordering, "two Numbers or two Strings")
+                    (Capability::Ordering, "two Numbers, two Ints or two Strings")
                 };
                 if left.ty != right.ty || !left.ty.supports(capability) {
                     return Err(invalid(description, Expected::for_capability(capability)));
@@ -580,6 +709,34 @@ fn resolve<'a>(
                 Kind::Text(s) => (String, Op::Text { value: s.clone() }),
                 Kind::Name(name) => {
                     let (ty, builtin) = match *name {
+                        "range" | "div" | "Int" | "Number" => {
+                            let (count, input, result, builtin) = match *name {
+                                "range" => match args.len() {
+                                    2 => (2, Int, Range, Builtin::Range),
+                                    3 => (3, Int, SteppedRange, Builtin::Range),
+                                    _ => {
+                                        return Err(site.error(
+                                            "check",
+                                            "arity",
+                                            "range expects two or three arguments",
+                                        ));
+                                    }
+                                },
+                                "div" => (2, Int, Division, Builtin::Div),
+                                "Int" => (1, Number, Conversion, Builtin::Int),
+                                _ => (1, Int, Number, Builtin::Number),
+                            };
+                            if args.len() != count {
+                                return Err(arity(count));
+                            }
+                            if args.iter().any(|e| e.ty != input) {
+                                return Err(invalid(
+                                    &format!("{input} operands"),
+                                    Expected::exact(input, count),
+                                ));
+                            }
+                            (result, builtin)
+                        }
                         "readLine" => {
                             if !args.is_empty() {
                                 return Err(arity(0));

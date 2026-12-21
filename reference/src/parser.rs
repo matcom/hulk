@@ -6,6 +6,7 @@ use crate::{
 pub enum Form<'a> {
     Plain,
     Variable,
+    For(&'a Token<'a>),
     Not,
     Binding {
         mutable: bool,
@@ -18,6 +19,7 @@ pub struct Syntax<'a> {
     pub token: &'a Token<'a>,
     pub span: Span,
     pub children: Vec<Syntax<'a>>,
+    pub exact_literal: bool,
     height: usize,
 }
 
@@ -52,7 +54,7 @@ fn identifier(token: &Token) -> bool {
     matches!(token.kind, Kind::Name(_))
         && !matches!(
             token.text,
-            "let" | "mut" | "in" | "if" | "elif" | "else" | "true" | "false"
+            "let" | "mut" | "in" | "if" | "elif" | "else" | "while" | "for" | "true" | "false"
         )
 }
 
@@ -139,6 +141,16 @@ impl<'a> Parser<'a> {
                     }
                 }
                 self.require("in")?;
+                children.push(self.expr(0, depth + 1)?);
+            }
+            "while" | "for" => {
+                self.require("(")?;
+                if token.text == "for" {
+                    form = Form::For(self.name()?);
+                    self.require("in")?;
+                }
+                children.push(self.expr(0, depth + 1)?);
+                self.require(")")?;
                 children.push(self.expr(0, depth + 1)?);
             }
             "if" => {
@@ -244,6 +256,7 @@ impl<'a> Parser<'a> {
             token,
             span,
             children,
+            exact_literal: false,
             height,
         })
     }

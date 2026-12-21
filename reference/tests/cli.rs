@@ -262,7 +262,7 @@ fn operand_diagnostics_describe_types_and_spans() -> TestResult {
         assert_eq!(d["code"], "operand_type");
         assert_eq!(
             d["expected"],
-            json!({"types":["Number","String"], "same_type":true})
+            json!({"types":["Number","Int","String"], "same_type":true})
         );
         assert_eq!(d["actual"][0]["type"], "Option<String>");
         assert!(
@@ -291,7 +291,12 @@ fn operand_diagnostics_describe_types_and_spans() -> TestResult {
     let doc = report(Some(b"1!"), 1)?;
     assert_eq!(
         doc["diagnostics"][0]["expected"]["types"],
-        json!(["Option<String>"])
+        json!([
+            "Option<String>",
+            "Result<Int, ConversionError>",
+            "Result<Int, DivisionByZero>",
+            "Result<Range, ZeroStep>"
+        ])
     );
     Ok(())
 }
@@ -322,5 +327,46 @@ fn read_one_complete_document_at_height_limit() -> TestResult {
         }
         assert_eq!(node["value"], 1.0);
     }
+    Ok(())
+}
+
+#[test]
+fn exact_loop_tree_and_cli_effects() -> TestResult {
+    let source = "let n: Int = 9007199254740993 in for (k in range(0, 2)) debug(k + n)";
+    let doc = report(Some(source.as_bytes()), 0)?;
+    let children = &doc["program"]["root"]["children"];
+    let lit = &children[0]["children"][0];
+    assert_eq!(lit["kind"], "int");
+    assert_eq!(lit["value"], "9007199254740993");
+    let node = &children[1];
+    assert_eq!(node["kind"], "for");
+    assert_eq!(node["binding"]["start"]["offset"], 38);
+    assert_eq!(node["slot"], 1);
+    assert_eq!(node["name"], "k");
+    assert_eq!(node["type"], "Int | Unit");
+    assert_eq!(node["children"][0]["type"], "Range");
+    let add = &node["children"][1]["children"][0];
+    assert_eq!(add["type"], "Int");
+    assert_eq!(add["children"][0]["mutable"], false);
+    assert_eq!(add["children"][0]["slot"], 1);
+    assert_eq!(add["children"][1]["slot"], 0);
+    let output = invoke("run", Some(source.as_bytes()), b"")?;
+    assert!(output.status.success() && output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"k + n = 9007199254740993\nk + n = 9007199254740994\n"
+    );
+    let output = invoke(
+        "run",
+        Some(b"{print(readLine()!); for (k in range(0,0)) k := 1}"),
+        b"unread\n",
+    )?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8(output.stderr)?.contains("check[read_only]"));
+    let output = invoke("run", Some(b"{print(1); while (true) div(1,0)!}"), b"")?;
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"1\n");
+    assert!(String::from_utf8(output.stderr)?.contains("runtime[failed_result]"));
     Ok(())
 }
