@@ -149,17 +149,16 @@ extraction ::= expr "!"</pre></details>
 <section id="control">
 <h2><a href="#control">02</a>Functions, control and effects</h2>
 <div class="overview">
-<small>Agreed · inferred purity</small>
-<p>Contract expressions may call only functions the compiler can prove pure. The design of capabilities remains open.</p>
-<div class="proposal"><strong>Should <code>@pure</code> require a proof at the declaration?</strong>
-<p>The optional decorator makes purity a checked guarantee, even for a function never used in a contract.</p>
-<pre><span class="key">@pure</span>
-<span class="key">function</span> <span class="fn">square</span>(x: <span class="key">Number</span>) =&gt; x ^ <span class="num">2</span>;
-
-<span class="key">@pure</span>
-<span class="key">function</span> <span class="fn">traced</span>(x: <span class="key">Number</span>) =&gt;
-    <span class="fn">debug</span>(<span class="fn">square</span>(x));</pre>
-<p><code>square</code> passes. The compiler rejects <code>traced</code> because <code>debug</code> writes to standard error. Any unresolved proof obligation is a compile-time error.</p>
+<small>Agreed · inferred purity and @pure</small>
+<p>Contract expressions may call only provably pure functions. The optional <code>@pure</code> decorator requires proof at the declaration. The design of capabilities remains open.</p>
+<div class="proposal"><strong>Can users define <code>@pure</code> with a declaration macro?</strong>
+<pre><span class="key">macro</span> <span class="fn">pure</span>($f) =&gt;
+    <span class="fn">oblige</span>($f, <span class="fn">Pure</span>($f));</pre>
+<p>In this sketch, <code>$f</code> denotes the function declaration. <code>oblige</code> preserves it and attaches a proposition for the verifier to check on the final expanded, typed function. Only the verifier can accept a proof.</p>
+<p>The verifier supplies <code>Pure</code>. Users can also define propositions, such as <code>Involution(f)</code> for a pure, total function from a type to itself.</p>
+<pre><span class="key">macro</span> <span class="fn">involution</span>($f) =&gt;
+    <span class="fn">oblige</span>($f, <span class="fn">Involution</span>($f));</pre>
+<p><code>@involution</code> then requires a proof that <code>f(f(x)) == x</code> for every input <code>x</code>.</p>
 </div>
 <details><summary>Provisional syntax · closures, mutation and loops</summary>
 <pre><span class="key">let</span> twice = (n: <span class="key">Number</span>) =&gt; n * <span class="num">2</span> <span class="key">in</span>
@@ -174,7 +173,7 @@ extraction ::= expr "!"</pre></details>
              "=" expr "<span class="key">in</span>" expr
 choice   ::= "<span class="key">if</span>" "(" expr ")" expr
              "<span class="key">else</span>" expr
-function ::= "<span class="key">function</span>" name typeParams?
+function ::= "<span class="key">@pure</span>"? "<span class="key">function</span>" name typeParams?
              formals annotation? "=&gt;" expr ";"
 params   ::= param ("," param)*
 param    ::= name annotation?
@@ -186,6 +185,14 @@ annotation ::= ":" type</pre></details>
     s == s.<span class="fn">reversed</span>();</pre>
 <p><strong>Calls.</strong> Functions may refer to themselves and to functions declared later. A call evaluates one argument per parameter, once each, left to right. The body supplies the result. A result annotation follows the parameter list. Otherwise the result type is inferred. Neither a method name alone nor an external call determines a missing parameter type.</p>
 <p><strong>Purity.</strong> HULK has no dedicated syntax for effects. The compiler infers purity. A contract expression may call a function only if its purity is established. An ordinary call requires no such proof. For example, <code>debug(e)</code> is impure because it writes to standard error.</p>
+<p><strong>Checked purity.</strong> The optional standard decorator <code>@pure</code> requires a proof of purity at the function declaration, even if the function is never called. Failure to establish purity is a compile-time error.</p>
+<pre><span class="key">@pure</span>
+<span class="key">function</span> <span class="fn">square</span>(x: <span class="key">Number</span>) =&gt; x ^ <span class="num">2</span>;
+
+<span class="key">@pure</span>
+<span class="key">function</span> <span class="fn">traced</span>(x: <span class="key">Number</span>) =&gt;
+    <span class="fn">debug</span>(<span class="fn">square</span>(x));</pre>
+<p><code>square</code> passes. The compiler rejects <code>traced</code> because <code>debug</code> writes to standard error.</p>
 </div>
 <p class="q" id="q2a"><b>2a</b>How do sequential bindings, shadowing, mutable locations, assignment and blocks work? What does an empty block return?</p>
 <p class="q" id="q2b"><b>2b</b>Keep the earlier loop rule? <code>while</code> and <code>for</code> yield the last body value or <code>()</code> after zero iterations, with inferred type <code>T ∪ Unit</code>.</p>
@@ -434,7 +441,7 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="q" id="q6a"><b>6a</b>Which macro definition syntax can express the binding form <code>for (x in xs) body</code>? What syntax can a macro inspect and generate?</p>
 <p class="q" id="q6b"><b>6b</b>How do generated names avoid accidental capture? How are intentional bindings and repeated arguments expressed?</p>
 <p class="q" id="q6c"><b>6c</b>How can a macro such as <code>for</code> select behavior by static type? When does expansion occur relative to name resolution, typing and contract verification? How are recursion and diagnostics handled?</p>
-<p class="q" id="q6d"><b>6d</b>How do decorators and aspects select declarations, compose and preserve types and contracts?</p>
+<p class="q" id="q6d"><b>6d</b>How do decorators and aspects select declarations, compose and preserve types and contracts? How do they attach proof obligations that survive later expansions?</p>
 </section>
 </main>
 <script>
