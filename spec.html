@@ -104,13 +104,22 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p>HULK includes all six areas below. Foreign-language interoperability is out of scope. Each compiler ships a minimal <code>builtin.hulk</code> for essential operations such as I/O, concurrency and exclusive ownership. Higher-level utilities live in ordinary HULK modules.</p>
 <div class="direction"><strong>One language · inference by default</strong>
 <p>Simple programs and verified concurrent programs follow the same rules. The compiler infers types and lifetimes where possible. Declared guarantees are binding.</p></div>
-<details class="guide" id="recovered"><summary>Earlier definitions · 3 groups closed, 12 narrowed, 11 still open</summary>
+<details class="guide" id="remaining"><summary>Remaining decisions · six sections</summary>
+<p>For each construct, specify its syntax, static checks, evaluation and possible failures. Give an example when two plausible readings would produce different programs.</p>
+<p><strong>01 · Programs.</strong> <a href="#q1a">Tokens</a> · <a href="#q1b">Grammar and precedence</a> · <a href="#q1c">Built-in values</a> · <a href="#q1d">Modules and library</a></p>
+<p><strong>02 · Functions.</strong> <a href="#q2c">Inference and exports</a> · <a href="#q2d">Closures</a></p>
+<p><strong>03 · Data.</strong> <a href="#q3c">Type compatibility and generics</a> · <a href="#q3d">Failures</a> · <a href="#q3f">Ownership</a></p>
+<p><strong>04 · Objects.</strong> <a href="#q4a">Patterns and privacy</a> · <a href="#q4d">Range steps</a> · <a href="#q4f">Tasks and shared state</a></p>
+<p><strong>05 · Verification.</strong> <a href="#q5a">Contract syntax</a> · <a href="#q5b">State</a> · <a href="#q5c">Substitution</a> · <a href="#q5d">Termination</a> · <a href="#q5e">Evidence</a> · <a href="#q5f">Trust</a> · <a href="#q5g">Testing</a></p>
+<p><strong>06 · Metaprogramming.</strong> <a href="#q6a">Patterns</a> · <a href="#q6b">Evaluation</a> · <a href="#q6c">Expansion</a> · <a href="#q6d">Composition</a> · <a href="#q6e">Compiler services</a></p>
+</details>
+<details class="guide" id="recovered"><summary>Earlier definitions · historical comparison</summary>
 <p><strong>Closed.</strong> <a href="#bindings">2a</a> sequential scope, assignment and blocks. <a href="#loops">2b</a> loop results. <a href="#overrides">4b</a> overrides, ancestor calls and nominal casts.</p>
 <p><strong>Partly resolved.</strong> <a href="#programs">1a–1d</a> tokens, operators, numbers and built-ins. <a href="#control">2c–2d</a> inference and callables. <a href="#objects">4a, 4d</a> construction and range bounds. <a href="#contracts">5a, 5e</a> contract duties and explicit checks. <a href="#macros">6a–6b</a> macro parameters and hygiene.</p>
 <p><strong>Still open.</strong> 3c, 3d, 3f, 4f, 5b–5d, 5f–5g, 6c–6d. The Details view lists the remaining questions under their original numbers.</p>
 <p><strong>Sources.</strong> <code>pages/appendix-hulk-syntax.qmd</code>, lines 441–689, 849–909 and 1093–1449. Archived guide <code>ad8aea0</code>, chapters 1–5 and appendices B, C and G. Chapter 14 identifies the contract duties. The December 19 design record, §9, fixes explicit checks. Later outline headings alone establish no rules.</p>
 <p><strong>Compatibility.</strong> Current rules for <code>let mut</code>, aliases, iterators, immutable vectors and data patterns take precedence. The historical <code>repeat</code> guard ran once at zero, so the example uses <code>left &gt; 0</code>.</p></details>
-<p class="guide">All six areas have an agreed scope. Rules lists the decisions. Details lists the remaining questions. Syntax sketches are provisional.</p>
+<p class="guide">The scope is settled. See Rules for agreed semantics and Details for open questions. Syntax sketches are provisional.</p>
 </aside>
 <section id="programs">
 <h2><a href="#programs">01</a>Programs, values and modules</h2>
@@ -174,9 +183,9 @@ extraction ::= expr "!"</pre></details>
 <p><strong>Extraction.</strong> <code>e!</code> evaluates an option once. It returns the payload of <code>Some</code> or fails at runtime on <code>None</code>, reporting the expression and its location. <code>expect(e, message)</code> supplies a custom message.</p>
 </div>
 <p class="q" id="q1a"><b>1a</b>Which words are reserved? Which Unicode classes and equivalent spellings count? What is the complete literal grammar?</p>
-<p class="q" id="q1b"><b>1b</b>Where do indexing, <code>is</code> and <code>as</code> bind? How does the parser distinguish Boolean <code>|</code> from a comprehension separator?</p>
+<p class="q" id="q1b"><b>1b</b>How do the grammar fragments combine into complete expressions, types and declarations? Where do indexing, <code>is</code> and <code>as</code> bind? How is Boolean <code>|</code> distinguished from a comprehension separator?</p>
 <p class="q" id="q1c"><b>1c</b>Which user-defined values support equality, printing and debugging? How do <code>String</code> methods fit the object model? Is the old <code>F64</code> spelling retained given the absence of type aliases?</p>
-<p class="q" id="q1d"><b>1d</b>How are nested and parent paths written? How are cycles and imported name conflicts handled? How is <code>builtin.hulk</code> loaded, and which names can be shadowed?</p>
+<p class="q" id="q1d"><b>1d</b>How are paths, cycles, name conflicts and shadowing resolved? How is <code>builtin.hulk</code> loaded? Which signatures, results and failures must every implementation provide, including for file I/O?</p>
 </section>
 <section id="control">
 <h2><a href="#control">02</a>Functions and control flow</h2>
@@ -298,9 +307,9 @@ field ::= name ":" pattern</pre></details>
 <p class="rule"><strong>Bounds.</strong> For a tuple, vector or array of length <code>n</code>, an index <code>i</code> must satisfy <code>0 ≤ i &lt; n</code>. A statically known violation is a compile-time error. Otherwise, check the index at runtime and raise a runtime failure if it is out of range. The compiler may omit the check for an index proven to be in range.</p>
 <p class="rule"><strong>Record literals.</strong> A literal may name a nominal record type explicitly. If the name is omitted, the expected type can supply it. Otherwise the literal produces an anonymous record. An expected type does not implicitly convert an existing anonymous record to a nominal type.</p>
 <p class="rule"><strong>Field order.</strong> Field order does not affect record type identity. Initializers run from left to right in source order, regardless of declaration order or memory layout. The compiler chooses the layout.</p>
-<p class="q" id="q3c"><b>3c</b>How do multiple bounds, variance of generic types and explicit type arguments work? Are there restrictions on recursive instantiations with changing type arguments?</p>
-<p class="q" id="q3d"><b>3d</b>How do failures propagate through <code>Result</code>? Which operations require explicit handling?</p>
-<p class="q" id="q3f"><b>3f</b>How do moves, shared and exclusive borrows, escaping references and resource lifetimes interact?</p>
+<p class="q" id="q3c"><b>3c</b>When does one type conform to another? How are unions simplified and narrowed? How do multiple bounds, variance, explicit arguments and recursive instantiations work?</p>
+<p class="q" id="q3d"><b>3d</b>Which failures produce a <code>Result</code> and which stop evaluation? How is propagation written and typed? What must a caller handle explicitly?</p>
+<p class="q" id="q3f"><b>3f</b>How are moves and borrows expressed? How do exclusivity and lifetimes propagate through containers, closures and escaping references? When are resources released?</p>
 </section>
 <section id="objects">
 <h2><a href="#objects">04</a>Objects, collections and concurrency</h2>
@@ -418,7 +427,7 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
 <p class="rule"><strong>Structured concurrency.</strong> Library calls create concurrent tasks from callable values. The enclosing operation cannot return or propagate a failure until all its child tasks have finished, including any cancellation and cleanup. The language introduces no task-specific keywords or expressions.</p>
 <p class="q" id="q4a"><b>4a</b>Can object patterns inspect an instance without exposing private state?</p>
 <p class="q" id="q4d"><b>4d</b>Which step types and limits apply to three-argument ranges, especially negative steps with unsigned bounds?</p>
-<p class="q" id="q4f"><b>4f</b>Which concurrency operations must <code>builtin.hulk</code> provide? How do tasks transfer or share values? How do channels, synchronization, failure, cancellation and deadlines work?</p>
+<p class="q" id="q4f"><b>4f</b>Which concurrency operations must <code>builtin.hulk</code> provide? Which values may tasks transfer or share? When are writes visible? How do channels, synchronization, failure, cancellation and deadlines interact?</p>
 </section>
 <section id="contracts">
 <h2><a href="#contracts">05</a>Contracts, dependent types and proofs</h2>
@@ -433,16 +442,17 @@ sourceBind    ::= name "<span class="key">in</span>" expr</pre><pre>[x^<span cla
     =&gt; xs[<span class="num">0</span>];</pre>
 <p>For a vector of length <code>n</code>, the caller proves <code>n &gt; 0</code>. Inside <code>first</code>, this fact and <code>0 ≤ 0</code> establish <code>0 ≤ 0 &lt; n</code>. The body returns the element named in the postcondition.</p></details>
 </div>
-<p class="rule"><strong>Proof checking.</strong> Semantic extensions generate propositions and their assumptions. A single core checker validates evidence against each required proposition in its context, whether it comes from a contract, a refinement or a dependent type.</p>
-<p class="rule"><strong>Automation.</strong> Libraries and users can supply lemmas and tactics. A tactic constructs candidate evidence. The checker validates it by the same rules as a handwritten proof. Property-based tests can expose counterexamples. Passing tests alone cannot discharge a proof obligation.</p>
+<p class="rule"><strong>Obligations.</strong> Each static obligation consists of a proposition and the assumptions available at that program point. Semantic extensions generate obligations for contracts, invariants, refinements and dependent types. The core must check that the final program accounts for every required obligation and that each assumption is justified.</p>
+<p class="rule"><strong>Proof checking.</strong> A single core checker validates evidence against each required proposition in its context. A missing obligation, an unjustified assumption or invalid evidence prevents compilation.</p>
+<p class="rule"><strong>Automation.</strong> Users and libraries may supply lemmas and tactics. A tactic searches for evidence. A solver may supply it too. The checker applies the same rules to generated and handwritten proofs. A solver’s verdict alone is insufficient. Property-based tests can expose counterexamples. Passing tests alone cannot discharge a proof obligation.</p>
 <p class="rule"><strong>Contract expressions.</strong> A contract may call a function only if the compiler can establish that it is pure.</p>
 <p class="rule"><strong>Evidence.</strong> A caller establishes preconditions. On normal return the implementation establishes postconditions. A runtime check for a contract requires an explicit request in the source. An unresolved static obligation blocks compilation. A timeout cannot silently turn it into a runtime check.</p>
 <p class="q" id="q5a"><b>5a</b>How are preconditions, postconditions, results and prior state written?</p>
 <p class="q" id="q5b"><b>5b</b>Which expressions are legal in contracts? How are permitted writes, aliases and object invariants tracked?</p>
 <p class="q" id="q5c"><b>5c</b>What must overrides and protocol methods prove? Which laws must each interface implementation establish?</p>
 <p class="q" id="q5d"><b>5d</b>Which obligations establish loop invariants and termination for loops and recursion?</p>
-<p class="q" id="q5e"><b>5e</b>Which evidence, refinements and proof rules does the verifier accept? How does the author request a runtime check?</p>
-<p class="q" id="q5f"><b>5f</b>How are indexed types, dependent functions and proof terms represented? Which assumptions are trusted? How does the checker detect an omitted obligation or an invalid assumption?</p>
+<p class="q" id="q5e"><b>5e</b>How are refinements, explicit proofs, tactics and runtime checks written? Which proof rules does the core accept?</p>
+<p class="q" id="q5f"><b>5f</b>How are indexed types and dependent functions formed and checked? Which assumptions are trusted? How does the core connect each obligation to the final program and detect omissions?</p>
 <p class="q" id="q5g"><b>5g</b>How are properties tested, counterexamples minimized and failures reproduced?</p>
 </section>
 <section id="macros">
@@ -503,7 +513,7 @@ function show(view){
   document.body.dataset.view=view;
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.show===view));
 }
-for(const link of document.querySelectorAll('#recovered a')){
+for(const link of document.querySelectorAll('#recovered a, #remaining a')){
   link.addEventListener('click',()=>show('all'));
 }
 const next=bar.querySelector('a');
