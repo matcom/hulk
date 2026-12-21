@@ -68,7 +68,7 @@ Lines and Unicode scalar columns start at one. LF starts a new line.
 | `call` | `builtin.name` is `print`, `debug` or `readLine`. The first two take one child. For debug, `builtin.expression` preserves the argument's spelling with comments and whitespace collapsed. |
 | `extract` | One `Option<String>` child yields a String or fails at the operator. `expression` is the normalized source of the extraction. |
 | `let` | Sequential `bind` children followed by the body. The body determines the result. |
-| `bind` | One initializer. The new `name`, `slot`, `mutable` flag and optional `annotation` apply after the initializer. |
+| `bind` | One initializer. The new `name`, `slot`, `mutable` flag and optional `annotation` apply after the initializer. If present, `replaces` identifies the previous slot hidden in this same binding list. Release it after evaluating the initializer. Outer slots remain live. |
 | `variable` | The resolved `name`, lexical `slot` and `mutable` flag. Slots count from zero and can be reused after a scope ends. |
 | `assign` | A writable variable and a value. Returns the stored value with the destination type. |
 | `not`, `and`, `or` | Boolean negation, short-circuit conjunction and disjunction. |

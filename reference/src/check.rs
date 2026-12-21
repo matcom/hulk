@@ -172,6 +172,8 @@ pub(crate) enum Op {
         slot: usize,
         mutable: bool,
         annotation: Option<Type>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        replaces: Option<usize>,
     },
     Variable {
         name: String,
@@ -260,13 +262,27 @@ fn check<'a>(
 ) -> Result<Expr, Diagnostic> {
     // Visit initializers in order. A binding enters scope after its child.
     let base = locals.len();
-    let children = node
+    let mut children = node
         .children
         .into_iter()
         .map(|child| check(tokens, child, locals))
         .collect::<Result<Vec<_>, _>>()?;
     if node.token.text == "let" {
         locals.truncate(base);
+        // Only a later binding in this list can permanently hide a slot.
+        // An outer binding must survive the end of a nested let.
+        let mut visible = std::collections::HashMap::new();
+        for child in &mut children {
+            if let Op::Bind {
+                name,
+                slot,
+                replaces,
+                ..
+            } = &mut child.op
+            {
+                *replaces = visible.insert(name.as_str(), *slot);
+            }
+        }
     }
     let (ty, op) = resolve(tokens, node.token, node.form, node.span, &children, locals)?;
     Ok(Expr {
@@ -376,6 +392,7 @@ fn resolve<'a>(
                     slot,
                     mutable,
                     annotation,
+                    replaces: None,
                 },
             )
         }

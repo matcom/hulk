@@ -265,3 +265,19 @@ fn capability_diagnostics_match_supported_concrete_types() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn same_list_shadowing_preserves_aliases_and_outer_bindings() -> TestResult {
+    let source = r#"let x = "outer" in {
+        let x = x @ "1", alias = x, x = x @ "2" in print(alias @@ x);
+        x
+    }"#;
+    check_run(source, "String", "outer", "outer1 outer12\n")?;
+    let tree = serde_json::to_value(compile(source)?)?;
+    let bindings = &tree["root"]["children"][1]["children"][0]["children"];
+    assert_eq!(bindings[0]["slot"], 1);
+    assert!(bindings[0].get("replaces").is_none());
+    assert_eq!(bindings[2]["replaces"], 1);
+    assert_eq!(bindings[2]["slot"], 3);
+    Ok(())
+}

@@ -109,7 +109,7 @@ pub fn run(
 }
 
 struct Evaluator<'a> {
-    locals: Vec<Value>,
+    locals: Vec<Option<Value>>,
     input: &'a mut dyn BufRead,
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
@@ -138,7 +138,8 @@ impl Evaluator<'_> {
                 };
                 let base = self.locals.len();
                 for binding in bindings {
-                    let (Bind { slot, .. }, [init]) = (&binding.op, binding.children.as_slice())
+                    let (Bind { slot, replaces, .. }, [init]) =
+                        (&binding.op, binding.children.as_slice())
                     else {
                         return Err(invalid());
                     };
@@ -146,7 +147,13 @@ impl Evaluator<'_> {
                         return Err(invalid());
                     }
                     let value = self.eval(init)?;
-                    self.locals.push(value);
+                    if let Some(old) = *replaces {
+                        // The initializer can still use the old slot. Retire it only now.
+                        if old < base || self.locals.get_mut(old).and_then(Option::take).is_none() {
+                            return Err(invalid());
+                        }
+                    }
+                    self.locals.push(Some(value));
                 }
                 let result = self.eval(body);
                 self.locals.truncate(base);
@@ -156,7 +163,11 @@ impl Evaluator<'_> {
                 let [] = e.children.as_slice() else {
                     return Err(invalid());
                 };
-                self.locals.get(*slot).cloned().ok_or_else(invalid)
+                self.locals
+                    .get(*slot)
+                    .and_then(Option::as_ref)
+                    .cloned()
+                    .ok_or_else(invalid)
             }
             Assign => {
                 let [target, rhs] = e.children.as_slice() else {
@@ -171,7 +182,11 @@ impl Evaluator<'_> {
                     return Err(invalid());
                 };
                 let value = self.eval(rhs)?;
-                *self.locals.get_mut(slot).ok_or_else(invalid)? = value.clone();
+                *self
+                    .locals
+                    .get_mut(slot)
+                    .and_then(Option::as_mut)
+                    .ok_or_else(invalid)? = value.clone();
                 Ok(value)
             }
             Not => {

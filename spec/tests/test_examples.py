@@ -76,11 +76,16 @@ class BookAdapter(unittest.TestCase):
             path = Path(temp) / "aliases.hulk"
             for source in (
                 "let x=readLine()!" + ",x=x" * 80 + " in 1",
+                "let mut x=readLine()! in {" + "x:=x@1;" * 64 + "if (x==x) 1 else 0}",
+                "let x=readLine()!" + ",x=x@1" * 64 + " in if (x==x) 1 else 0",
+                "let x=readLine()!, original=x" + ",x=x@1" * 64
+                + " in if (original!=x) 1 else 0",
                 "let x=readLine()" + ",x=x" * 80 + " in 1",
                 "let x=readLine()!, y=(x@x)@(x@(x@x)) in {(y@y)@(y@y);1}",
                 "let x=readLine()!, y=(x@(x@x))@(x@(x@x)) in {(y@y)@(y@y);1}",
                 "let x=readLine()!, y=(x@x)@(x@(x@x)) in {(y@y)@(y@y);(y@y)@(y@y);1}",
                 "let x=readLine()! in " + "{x@x;" * 32 + "1" + "}" * 32,
+                "let x=readLine()! in " + "{x@x;0;" * 32 + "1" + "}" * 32,
             ):
                 path.write_text(source)
                 request = json.dumps({"source": source, "stdin": line})
@@ -107,6 +112,7 @@ class BookAdapter(unittest.TestCase):
             for source, count, size, ending, output in (
                 ("{readLine();1}", 1, 31, b"", b""),
                 ("{readLine();readLine();1}", 2, 31, b"\n", b""),
+                ("{readLine();0;readLine();1}", 2, 31, b"\n", b""),
                 ("let a=readLine(), b=readLine(), c=readLine(), d=readLine() "
                  "in print(a==b & c==d)", 4, 8, b"\n", b"true\n"),
             ):
