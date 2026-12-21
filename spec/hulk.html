@@ -169,10 +169,11 @@ patterns ::= pattern ("," pattern)*</pre></details>
 </div>
 <p class="rule"><strong>Products.</strong> A tuple identifies its components by position. A record identifies its fields by name.</p>
 <p class="rule"><strong>Tuple indexing.</strong> Tuple indices start at zero. <code>pair[0]</code> selects the first component. An in-range index known at compile time yields the selected component’s type. A dynamic index yields the union of all component types. For a pair of type <code>(Number, String)</code>, <code>pair[0]</code> has type <code>Number</code> and <code>pair[i]</code> has type <code>Number ∪ String</code> when <code>i</code> is known only at runtime.</p>
+<p class="rule"><strong>Bounds.</strong> For a tuple or vector of length <code>n</code>, an index <code>i</code> must satisfy <code>0 ≤ i &lt; n</code>. A statically known violation is a compile-time error. Otherwise, check the index at runtime and raise a runtime failure if it is out of range. The compiler may omit the check for an index proven to be in range.</p>
 <p class="rule"><strong>Type identity.</strong> Anonymous types have structural identity. Each <code>type</code> declaration introduces a distinct nominal type, even when two declarations have identical representations. HULK has no type aliases.</p>
 <p class="rule"><strong>Record literals.</strong> A literal may name a nominal record type explicitly. If the name is omitted, the expected type can supply it. Otherwise the literal produces an anonymous record. An expected type does not implicitly convert an existing anonymous record to a nominal type.</p>
 <p class="rule"><strong>Field order.</strong> Field order does not affect record type identity. Initializers run from left to right in source order, regardless of declaration order or memory layout. The compiler chooses the layout.</p>
-<div class="q" id="q3b"><b>3b</b>What happens when the index is out of range? Should we adopt the tuple and record syntax below? What rules govern mutation and value equality?</div>
+<div class="q" id="q3b"><b>3b</b>Should we adopt the tuple and record syntax below? What rules govern mutation and value equality?</div>
 <div class="draft">
 <small>Proposed syntax · tuples</small>
 <dl>
@@ -201,7 +202,7 @@ patterns ::= pattern ("," pattern)*</pre></details>
 <p class="q" id="q4b"><b>4b</b>What does inheritance preserve? How are overriding, dynamic dispatch, <code>base</code>, <code>is</code> and <code>as</code> checked?</p>
 <p class="q" id="q4c"><b>4c</b>What makes a type conform to a protocol? How do signatures, inheritance, variance and generic bounds interact?</p>
 <p class="q" id="q4d"><b>4d</b>What operations define an iterator? How do exhaustion, ranges, generators and the expansion of <code>for</code> work?</p>
-<p class="q" id="q4e"><b>4e</b>Which collections are built in? How are literals, indexing, updates, bounds, iteration order and comprehensions defined?</p>
+<p class="q" id="q4e"><b>4e</b>Which collections are built in? How are literals, indexing, updates, iteration order and comprehensions defined?</p>
 </section>
 <section id="contracts">
 <h2><a href="#contracts">05</a>Contracts and verification</h2>
