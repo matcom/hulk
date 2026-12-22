@@ -46,7 +46,7 @@ body.document { counter-reset: chapter part contents; }
   font-family: var(--heading-font), sans-serif;
 }
 @media print {
-  .toc-entry { margin: .65mm 0; }
+  .toc-entry { margin: .35mm 0; }
   .toc-l2 { margin-left: 9mm; }
   .toc-lead { align-self: center; height: 0; transform: none; }
   .toc-l1 { margin-top: 3mm; }
@@ -80,6 +80,6 @@ body.document { counter-reset: chapter part contents; }
   }
 }
 @media print {
-  .unit:has(#design-principles) { break-before: page; }
+  .unit:has(#handling-a-failed-division), .unit:has(#design-principles) { break-before: page; }
   .unit h3 { margin: 2mm 0 0; }
 }

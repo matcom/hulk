@@ -31,6 +31,12 @@
             "include": "#builtins"
         },
         {
+            "include": "#bindings"
+        },
+        {
+            "include": "#operators_arrow"
+        },
+        {
             "include": "#operators_arithmetic"
         },
         {
@@ -44,9 +50,6 @@
         },
         {
             "include": "#operators_concatenation"
-        },
-        {
-            "include": "#operators_arrow"
         },
         {
             "include": "#macros"
@@ -83,7 +86,7 @@
         },
         "keywords_control": {
             "name": "keyword.control.hulk",
-            "match": "\\b(if|else|elif|while|for|in|let|in|def|match|case|default)\\b",
+            "match": "\\b(if|else|elif|while|for|in|let|mut|def|match|case|default)\\b",
             "patterns": []
         },
         "keywords_declaration": {
@@ -108,7 +111,17 @@
         },
         "builtins": {
             "name": "support.function.hulk",
-            "match": "\\b(print|sin|cos|sqrt|exp|log|rand|range)\\b",
+            "match": "\\b(print|sin|cos|sqrt|exp|log|rand|range|readLine|div|Some|None|Ok|Err)\\b",
+            "patterns": []
+        },
+        "bindings": {
+            "name": "variable.other.pattern.hulk",
+            "match": "\\?[^\\W\\d_]\\w*|\\b_\\b",
+            "patterns": []
+        },
+        "operators_arrow": {
+            "name": "keyword.operator.arrow.hulk",
+            "match": "(=>|->)",
             "patterns": []
         },
         "operators_arithmetic": {
@@ -136,11 +149,6 @@
             "match": "(@|@@)",
             "patterns": []
         },
-        "operators_arrow": {
-            "name": "keyword.operator.arrow.hulk",
-            "match": "(=>|->)",
-            "patterns": []
-        },
         "macros": {
             "name": "variable.other.macro.hulk",
             "match": "(\\*|@|\\$)[a-zA-Z][a-zA-Z0-9_]*",
@@ -148,7 +156,7 @@
         },
         "types": {
             "name": "entity.name.type.hulk",
-            "match": "\\b(Number|String|Boolean|Object)\\b",
+            "match": "\\b(Number|Int|String|Boolean|Object|Option|Result)\\b",
             "patterns": []
         },
         "complex_types": {

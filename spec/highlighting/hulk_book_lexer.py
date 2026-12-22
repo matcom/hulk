@@ -14,6 +14,7 @@ KINDS = {
     "constants": Keyword.Constant,
     "builtins": Name.Builtin,
     "operators": Operator,
+    "bindings": Name.Variable,
     "macros": Name.Variable,
     "types": Keyword.Type,
     "complex_types": Keyword.Type,

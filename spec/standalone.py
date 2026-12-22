@@ -38,6 +38,10 @@ html = (
     + html[end:]
 )
 related = {
+    "the-match-expression": ["reading-a-line-and-evaluation-order"],
+    "names-and-guards": ["scope-and-shadowing"],
+    "exhaustiveness-and-unreachable-arms": ["recursion"],
+    "handling-a-failed-division": ["branch-evaluation-and-types", "integer-division-and-euclids-algorithm"],
     "contextual-typing": ["expression-bodies", "inferring-parameter-types"],
     "expression-bodies": ["contextual-typing", "inferring-parameter-types"],
     "inferring-parameter-types": ["contextual-typing", "expression-bodies"],

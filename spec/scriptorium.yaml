@@ -14,6 +14,7 @@ files:
   - chapters/02-variables-and-conditionals.md
   - chapters/03-loops.md
   - chapters/04-functions.md
+  - chapters/05-pattern-matching.md
 outputs:
   print:
     format: pdf
