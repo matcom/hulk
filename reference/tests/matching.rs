@@ -251,3 +251,61 @@ fn bounded_nesting_in_bodies_and_patterns() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn forward_result_can_supply_a_pattern_independently_of_the_parameter() -> TestResult {
+    let f = "function f(x)=>{match(if(true)x else g()){None=>0;_=>1;};!x};";
+    let g = "function g()=>readLine();";
+    for source in [format!("{f}{g}f(true)"), format!("{g}{f}f(true)")] {
+        check(&source, "", "Boolean", "false", "")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn coverage_constrains_each_unknown_union_member() -> TestResult {
+    let missing = "function f(x)=>match(x){Some(_) if true=>1; None=>0;};f(readLine())";
+    assert_eq!(
+        compile(missing)
+            .err()
+            .ok_or("accepted guarded coverage")?
+            .code,
+        "non_exhaustive_match"
+    );
+    check(
+        "function f(x)=>match(if(true)x else readLine()){Some(_)=>1;None=>2;true=>3;false=>4;};f(false)",
+        "",
+        "Number",
+        "4",
+        "",
+    )?;
+    for alternative in ["readLine()", "g()"] {
+        let prefix = format!("function f(x)=>match(if(true)x else {alternative})");
+        let suffix = ";function g()=>readLine();f(readLine())";
+        check(
+            &format!("{prefix}{{Some(_)=>1;None=>0;}}{suffix}"),
+            "line",
+            "Number",
+            "1",
+            "",
+        )?;
+        for arms in ["None=>0;_=>1;", "Some(?s) if s==\"\"=>0;_=>1;"] {
+            let source = format!("{prefix}{{{arms}}}{suffix}");
+            assert_eq!(
+                compile(&source)
+                    .err()
+                    .ok_or("inferred ambiguous union member")?
+                    .code,
+                "ambiguous_parameter"
+            );
+        }
+    }
+    check(
+        "function f(x)=>match(if(true)x else false){Some(_)=>1;None=>0;_=>2;};f(readLine())",
+        "",
+        "Number",
+        "0",
+        "",
+    )?;
+    Ok(())
+}

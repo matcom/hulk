@@ -4,8 +4,8 @@ use crate::{
     Diagnostic, Type,
     check::{Capability, Expected, annotation},
     lexer::Kind,
-    parser::{Declaration, Form, Module, Syntax},
-    pattern::Tag,
+    parser::{Arm, Declaration, Form, Module, Syntax},
+    pattern::{Coverage, Tag},
 };
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
@@ -163,11 +163,10 @@ impl<'a, 's> Context<'a, 's> {
 
     fn restrict_payloads(&mut self, value: &Term, allowed: &[Type]) {
         for &(slot, tag) in &value.payloads {
-            let subjects: Vec<_> = tag
-                .subjects()
-                .iter()
-                .filter(|ty| tag.payload(ty).is_some_and(|p| allowed.contains(&p)))
-                .cloned()
+            // An unrelated union member never supplies this payload.
+            let subjects: Vec<_> = Type::CONCRETE
+                .into_iter()
+                .filter(|ty| tag.payload(ty).is_none_or(|p| allowed.contains(&p)))
                 .collect();
             self.restrict(&[slot], &subjects);
         }
@@ -180,6 +179,53 @@ impl<'a, 's> Context<'a, 's> {
             let inputs: Vec<_> = allowed.iter().filter_map(remainder_input).collect();
             self.restrict(&value.remainder_params, &inputs);
         }
+    }
+
+    // Wait for the signature worklist to settle. A forward call may
+    // provide a constructor independently of the parameter being inferred.
+    fn constrain_match(&mut self, subject: &Term, arms: &[Arm]) {
+        if self.partial.is_none() || !subject.incomplete() {
+            return;
+        }
+        let sole_unknown =
+            !subject.pending && subject.params.len() + subject.remainder_params.len() == 1;
+        let mut compatible = Vec::new();
+        let mut covered = Vec::new();
+        for candidate in Type::CONCRETE {
+            let mut coverage = Coverage::default();
+            let mut possible = true;
+            for arm in arms {
+                if let Ok(pattern) = arm.pattern.check(&candidate, 0) {
+                    coverage.add(&pattern, arm.guard.is_some());
+                } else if sole_unknown
+                    && subject
+                        .known
+                        .as_ref()
+                        .is_none_or(|ty| arm.pattern.check(ty, 0).is_err())
+                {
+                    // Neither this candidate nor a known alternative can
+                    // supply the pattern, even if the arm has a guard.
+                    possible = false;
+                    break;
+                }
+            }
+            if possible {
+                if coverage.complete(&candidate) {
+                    covered.push(candidate.clone());
+                }
+                compatible.push(candidate);
+            }
+        }
+        // When no candidate is covered, retain what the patterns establish
+        // so the verifier can diagnose missing arms on a known subject.
+        self.constrain(
+            subject,
+            if covered.is_empty() {
+                &compatible
+            } else {
+                &covered
+            },
+        );
     }
 
     fn assignment(&mut self, value: &Term, ty: &Type) {
@@ -265,14 +311,8 @@ impl<'a, 's> Context<'a, 's> {
                 let mut subject = self.visit(&node.children[0])?;
                 subject.default_literals();
                 let mut result = Term::default();
+                self.constrain_match(&subject, arms);
                 for arm in arms {
-                    let choices = arm.pattern.candidates();
-                    if !choices.is_empty() && subject.known.is_none() {
-                        self.constrain(&subject, choices);
-                        if let [ty] = choices {
-                            self.require(&subject, ty);
-                        }
-                    }
                     if let Some((name, ty)) = arm.pattern.bound(subject.known.clone()) {
                         // A whole-value binding refers to the same parameter
                         // constraints. A payload has its own projected type.
@@ -453,7 +493,7 @@ impl<'a, 's> Context<'a, 's> {
                     "+" | "-" | "*" => operands,
                     "%" if operands.known.is_none() && !operands.params.is_empty() => Term {
                         remainder_params: operands.params,
-                        pending: true,
+                        pending: operands.pending,
                         ..Term::default()
                     },
                     "%" => match operands.finish() {

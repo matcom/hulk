@@ -93,6 +93,25 @@ pub(crate) enum Capability {
 }
 
 impl Type {
+    pub(crate) const CONCRETE: [Type; 13] = {
+        use Type::*;
+        [
+            Number,
+            Int,
+            String,
+            Boolean,
+            Unit,
+            Line,
+            Range,
+            Conversion,
+            Division,
+            SteppedRange,
+            ConversionError,
+            DivisionByZero,
+            ZeroStep,
+        ]
+    };
+
     pub(crate) fn accepts(&self, source: &Type) -> bool {
         match (self, source) {
             (_, Self::Union(types)) => types.iter().all(|t| self.accepts(t)),
@@ -171,26 +190,11 @@ impl Expected {
     }
 
     pub(crate) fn for_capability(capability: Capability) -> Self {
-        use Type::*;
         Self {
-            types: [
-                Number,
-                Int,
-                String,
-                Boolean,
-                Unit,
-                Line,
-                Range,
-                Conversion,
-                Division,
-                SteppedRange,
-                ConversionError,
-                DivisionByZero,
-                ZeroStep,
-            ]
-            .into_iter()
-            .filter(|ty| ty.supports(capability))
-            .collect(),
+            types: Type::CONCRETE
+                .into_iter()
+                .filter(|ty| ty.supports(capability))
+                .collect(),
             same_type: capability != Capability::Printing,
         }
     }
