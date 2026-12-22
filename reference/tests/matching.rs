@@ -1313,3 +1313,43 @@ fn mutual_result_extraction_reaches_the_returning_function() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn mutual_remainder_keeps_the_returning_functions_operand() -> TestResult {
+    let g = "function g()=>f(1,true)%1;";
+    for (pattern, operand, result) in [
+        ("Ok(_)", "Int", "Result<Int, DivisionByZero>"),
+        ("Err(_)", "Int", "Result<Int, DivisionByZero>"),
+        ("0.0", "Number", "Number"),
+    ] {
+        let f = format!("function f(x,b:Boolean)=>if(b)x else match(g()){{{pattern}=>x;_=>x;}};");
+        for (decl, index) in [(format!("{f}{g}"), 0), (format!("{g}{f}"), 1)] {
+            let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+            let functions = &tree["functions"];
+            assert_eq!(functions[index]["parameters"][0]["type"], operand);
+            assert_eq!(functions[index]["result"], operand);
+            assert_eq!(functions[1 - index]["result"], result);
+            check(&format!("{decl}f(3,false)"), "", operand, "3", "")?;
+        }
+    }
+    for source in [
+        format!("function f(x,b:Boolean)=>if(b)x else match(g()){{_=>x;}};{g}f(3,false)"),
+        "function f(x,b:Boolean)=>if(b)x else match(g()){Ok(_)=>x;_=>x;};function g()=>div(1,1);f(3,false)".to_owned(),
+    ] {
+        assert_eq!(compile(&source).err().ok_or("specialized from the call")?.code, "ambiguous_parameter");
+    }
+    Ok(())
+}
+
+#[test]
+fn mutual_remainder_can_forward_a_payload_through_another_helper() -> TestResult {
+    for helper in ["g()!", "match(g()){Ok(?v)=>v;_=>();}"] {
+        let decl = format!(
+            "function f(x,b:Boolean)=>if(b)x else match(h()){{0=>x;_=>x;}};\
+             function h()=>{helper};function g()=>f(1,true)%1;"
+        );
+        compile(&format!("{decl}()"))?;
+        check(&format!("{decl}f(3,false)"), "", "Int", "3", "")?;
+    }
+    Ok(())
+}

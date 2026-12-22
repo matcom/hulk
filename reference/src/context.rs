@@ -113,24 +113,31 @@ impl Term {
         result
             .possible
             .extend(self.possible.iter().filter_map(|ty| projection.output(ty)));
-        result.calls.extend(
-            self.calls
-                .iter()
-                .filter_map(|&(index, p)| (p == Projection::Direct).then_some((index, projection))),
-        );
-        result
-            .payloads
-            .extend(self.params.iter().map(|&slot| (slot, projection)));
-        let tag = match projection {
-            Projection::Extract => Tag::Ok,
-            Projection::Payload(tag) => tag,
-            _ => return result,
-        };
-        result.payloads.extend(
-            self.remainder_params
-                .iter()
-                .map(|&slot| (slot, Projection::RemainderPayload(tag))),
-        );
+        for &(index, source) in &self.calls {
+            let output = match source {
+                Projection::Direct => projection,
+                Projection::Remainder => {
+                    let Some(output) = projection.after_remainder() else {
+                        continue;
+                    };
+                    output
+                }
+                _ => continue,
+            };
+            result.calls.insert((index, output));
+        }
+        if projection == Projection::Remainder {
+            result.remainder_params.extend(&self.params);
+        } else {
+            result
+                .payloads
+                .extend(self.params.iter().map(|&slot| (slot, projection)));
+        }
+        if let Some(output) = projection.after_remainder() {
+            result
+                .payloads
+                .extend(self.remainder_params.iter().map(|&slot| (slot, output)));
+        }
         result
     }
 
@@ -234,6 +241,14 @@ enum Projection {
 }
 
 impl Projection {
+    fn after_remainder(self) -> Option<Self> {
+        match self {
+            Self::Extract => Some(Self::RemainderPayload(Tag::Ok)),
+            Self::Payload(tag) => Some(Self::RemainderPayload(tag)),
+            _ => None,
+        }
+    }
+
     fn output(self, input: &Type) -> Option<Type> {
         match self {
             Self::Direct => Some(input.clone()),
@@ -1235,11 +1250,23 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                 }
                 match name {
                     "+" | "-" | "*" => operands,
-                    "%" if operands.known.is_none() && !operands.params.is_empty() => Term {
-                        remainder_params: operands.params,
-                        ..Term::default()
-                    },
                     "%" if operands.known.is_none() && operands.incomplete() => {
+                        // A direct operand selects the overload for both
+                        // operands. Keep its origin across recursive calls.
+                        let calls: BTreeSet<_> = operands
+                            .calls
+                            .iter()
+                            .filter_map(|&(index, p)| {
+                                (p == Projection::Direct).then_some((index, Projection::Remainder))
+                            })
+                            .collect();
+                        if !operands.params.is_empty() || !calls.is_empty() {
+                            return Ok(Term {
+                                remainder_params: operands.params,
+                                calls,
+                                ..Term::default()
+                            });
+                        }
                         // Only the integer overload produces a checked
                         // remainder. A projected value such as Ok(?v)
                         // may rule out Number before its supplier is known.
