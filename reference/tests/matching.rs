@@ -763,3 +763,114 @@ fn cycles_preserve_correlations_between_operand_classes() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn extraction_cannot_supply_a_constructor() -> TestResult {
+    let decl = "function f(x)=>match(if(true)x else x!){Some(_)=>1;_=>0;};";
+    let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+    assert_eq!(
+        tree["functions"][0]["parameters"][0]["type"],
+        "Option<String>"
+    );
+    check(&format!("{decl}f(readLine())"), "Ada\n", "Number", "1", "")?;
+    let independent = decl.replace("x!", "readLine()") + "f(readLine())";
+    assert_eq!(
+        compile(&independent).err().ok_or("specialized x")?.code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}
+
+#[test]
+fn recursive_results_share_their_original_suppliers() -> TestResult {
+    let ty = "Number | Option<String>";
+    for (params, subject, call) in [
+        (
+            "x,b:Boolean",
+            "if(b)x else f(x,true)",
+            "f(readLine(),false)",
+        ),
+        (
+            "x,b:Boolean",
+            "if(!b)f(x,true) else x",
+            "f(readLine(),false)",
+        ),
+        ("x", "if(true)x else f(x)", "f(readLine())"),
+    ] {
+        let decl = format!("function f({params})=>match({subject}){{Some(_)=>x;_=>0;}};");
+        let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+        assert_eq!(
+            tree["functions"][0]["parameters"][0]["type"],
+            "Option<String>"
+        );
+        assert_eq!(tree["functions"][0]["result"], ty);
+        let source = format!("{decl}{call}");
+        check(&source, "Ada\n", ty, r#"Some("Ada")"#, "")?;
+        check(&source, "", ty, "0", "")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cyclic_choices_need_a_joint_witness() -> TestResult {
+    let mut arms = [
+        "match(if(true)c else d){None=>1;Some(_)=>0;()=>2;}",
+        "match(if(true)a else e){None=>1;Some(_)=>0;()=>2;}",
+        "match(if(true)b else if(true)d else e){None=>1;Some(_)=>0;()=>2;}",
+        "match(if(true)a else if(true)b else d){None=>1;Some(_)=>0;()=>2;}",
+        "match(if(true)b else if(true)c else e){None=>1;Some(_)=>0;()=>2;}",
+        "match(if(true)a else if(true)b else c){None=>1;_=>2;}",
+    ];
+    let ambiguous = format!("function f(a,b,c,d,e){{{}}}()", arms[..5].join(";"));
+    assert_eq!(
+        compile(&ambiguous)
+            .err()
+            .ok_or("lost inverse solution")?
+            .code,
+        "ambiguous_parameter"
+    );
+    for _ in 0..2 {
+        let decl = format!("function f(a,b,c,d,e){{{}}}", arms.join(";"));
+        let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+        for i in 0..5 {
+            assert_eq!(
+                tree["functions"][0]["parameters"][i]["type"],
+                if i < 3 { "Option<String>" } else { "Unit" }
+            );
+        }
+        check(
+            &format!("{decl}f(readLine(),readLine(),readLine(),(),())"),
+            "",
+            "Number",
+            "1",
+            "",
+        )?;
+        arms.reverse();
+    }
+    Ok(())
+}
+
+#[test]
+fn mutual_calls_forward_the_original_match_source() -> TestResult {
+    let f = "function f(x)=>match(if(true)x else g()){Some(_)=>x;_=>0;};";
+    let g = "function g()=>f(readLine());";
+    for decl in [format!("{f}{g}"), format!("{g}{f}")] {
+        compile(&format!("{decl}()"))?;
+        check(
+            &format!("{decl}g()"),
+            "Ada\n",
+            "Number | Option<String>",
+            r#"Some("Ada")"#,
+            "",
+        )?;
+        let independent = decl.replace("else g()", "else readLine()");
+        assert_eq!(
+            compile(&format!("{independent}()"))
+                .err()
+                .ok_or("used a call argument to fix x")?
+                .code,
+            "ambiguous_parameter"
+        );
+    }
+    Ok(())
+}

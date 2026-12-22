@@ -37,6 +37,12 @@ struct Term {
     remainder_params: BTreeSet<usize>,
     digits: Vec<usize>,
     pending: bool,
+    // Unresolved return alternatives flow through calls, independently
+    // of their arguments. A cycle can lead back to this body's slots.
+    calls: BTreeSet<usize>,
+    // An extraction with an independent unknown input still has a
+    // bounded set of possible outputs.
+    possible: BTreeSet<Type>,
     defaults: bool,
 }
 
@@ -61,11 +67,17 @@ impl Term {
         self.remainder_params.extend(other.remainder_params);
         self.digits.extend(other.digits);
         self.pending |= other.pending;
+        self.calls.extend(other.calls);
+        self.possible.extend(other.possible);
         self.defaults |= other.defaults;
     }
 
+    fn unresolved_output(&self) -> bool {
+        self.pending || !self.calls.is_empty() || !self.possible.is_empty()
+    }
+
     fn incomplete(&self) -> bool {
-        self.pending
+        self.unresolved_output()
             || !self.params.is_empty()
             || !self.remainder_params.is_empty()
             || !self.payloads.is_empty()
@@ -119,6 +131,7 @@ fn parameter_classes(bounds: &[Bounds]) -> Vec<usize> {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Projection {
     Direct,
+    Extract,
     Remainder,
     Payload(Tag),
     RemainderPayload(Tag),
@@ -128,6 +141,7 @@ impl Projection {
     fn output(self, input: &Type) -> Option<Type> {
         match self {
             Self::Direct => Some(input.clone()),
+            Self::Extract => Tag::Some.payload(input).or_else(|| Tag::Ok.payload(input)),
             Self::Remainder => match input {
                 Type::Int => Some(Type::Division),
                 Type::Number => Some(Type::Number),
@@ -139,6 +153,7 @@ impl Projection {
     }
 }
 
+#[derive(Default)]
 struct MatchConstraint {
     sources: BTreeMap<usize, BTreeSet<Projection>>,
     required: Vec<Vec<Type>>,
@@ -188,6 +203,7 @@ impl MatchConstraint {
                 exact_digits_required = true;
             }
             if !subject.pending
+                && !candidates.iter().any(|ty| subject.possible.contains(ty))
                 && !candidates.is_empty()
                 && candidates.len() != Type::CONCRETE.len()
                 && subject
@@ -292,10 +308,9 @@ impl MatchConstraint {
     }
 }
 
-// Propagation alone can lose correlations around a cycle. Remove leaf
-// classes and matches from the bipartite graph to find the classes that
-// still link unresolved choices. A single wide match needs no trials.
-fn cyclic_classes(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec<usize> {
+// A fixed source cannot couple two matches. Unresolved classes and
+// matches form a bipartite graph, with classes numbered first.
+fn graph(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec<Vec<usize>> {
     let count = domains.len();
     let mut edges = vec![Vec::new(); count + constraints.len()];
     for (i, c) in constraints.iter().enumerate() {
@@ -309,6 +324,14 @@ fn cyclic_classes(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec
             }
         }
     }
+    edges
+}
+
+// Removing leaves reveals whether propagation left any cycles.
+// In a forest each locally supported choice extends to a solution:
+// root the tree there and choose witnesses independently down each edge.
+fn branch_class(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Option<usize> {
+    let edges = graph(domains, constraints);
     let mut degrees: Vec<_> = edges.iter().map(Vec::len).collect();
     let mut leaves: Vec<_> = (0..edges.len()).filter(|&i| degrees[i] == 1).collect();
     while let Some(i) = leaves.pop() {
@@ -322,7 +345,9 @@ fn cyclic_classes(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec
             }
         }
     }
-    (0..count).filter(|&i| degrees[i] > 1).collect()
+    (0..domains.len())
+        .filter(|&i| degrees[i] > 1)
+        .min_by_key(|&i| domains[i].len())
 }
 
 // Every changing pass removes at least one type. None means that a
@@ -339,31 +364,115 @@ fn propagate(domains: &mut [Vec<Type>], constraints: &[MatchConstraint]) -> Opti
     }
 }
 
-fn resolve_cycles(domains: &mut [Vec<Type>], constraints: &[MatchConstraint]) {
-    while propagate(domains, constraints).is_some() {
-        let mut changed = false;
-        for class in cyclic_classes(domains, constraints) {
-            // Condition on one choice at a time. Never recurse into
-            // further trials or enumerate the product of the domains.
-            let mut supported = Vec::new();
-            for ty in &domains[class] {
-                let mut trial = domains.to_vec();
-                trial[class] = vec![ty.clone()];
-                if propagate(&mut trial, constraints).is_some() {
-                    supported.push(ty.clone());
-                }
-            }
-            if supported.is_empty() {
-                return;
-            }
-            if supported.len() != domains[class].len() {
-                domains[class] = supported;
-                changed = true;
-                break;
+// Search only until a consistent assignment exists. Keep a stack of
+// choices, not a copy of every domain at every level of the search.
+fn witness(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Option<Vec<Vec<Type>>> {
+    let mut path = Vec::new();
+    let mut alternatives = Vec::new();
+    let mut trial = domains.to_vec();
+    loop {
+        if propagate(&mut trial, constraints).is_some() {
+            let Some(class) = branch_class(&trial, constraints) else {
+                return Some(trial);
+            };
+            for ty in &trial[class] {
+                alternatives.push((path.len(), class, ty.clone()));
             }
         }
-        if !changed {
-            break;
+        let (depth, class, choice) = alternatives.pop()?;
+        path.truncate(depth);
+        path.push((class, choice));
+        trial.clone_from_slice(domains);
+        for &(slot, ref ty) in &path {
+            trial[slot] = vec![ty.clone()];
+        }
+    }
+}
+
+fn resolve_component(domains: &mut [Vec<Type>], constraints: &[MatchConstraint]) {
+    let Some(mut supported) = witness(domains, constraints) else {
+        return;
+    };
+    // Two witnesses with different types prove ambiguity for that slot.
+    // Exclude the first choice only where uniqueness is still possible.
+    for slot in 0..domains.len() {
+        if domains[slot].len() == 1 || supported[slot].len() != 1 {
+            continue;
+        }
+        let mut trial = domains.to_vec();
+        trial[slot].retain(|ty| !supported[slot].contains(ty));
+        if let Some(other) = witness(&trial, constraints) {
+            for (known, more) in supported.iter_mut().zip(other) {
+                if known.len() == 1 && *known != more {
+                    known.extend(more);
+                }
+            }
+        } else {
+            domains[slot].clone_from(&supported[slot]);
+        }
+    }
+}
+
+fn cyclic_groups(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec<Vec<usize>> {
+    let edges = graph(domains, constraints);
+    let mut groups = Vec::new();
+    let mut visited = vec![false; edges.len()];
+    for start in 0..domains.len() {
+        if visited[start] || edges[start].is_empty() {
+            continue;
+        }
+        let mut stack = vec![start];
+        let mut matches = Vec::new();
+        let mut nodes = 0;
+        let mut degree = 0;
+        while let Some(node) = stack.pop() {
+            if std::mem::replace(&mut visited[node], true) {
+                continue;
+            }
+            nodes += 1;
+            degree += edges[node].len();
+            stack.extend(&edges[node]);
+            if node >= domains.len() {
+                matches.push(node - domains.len());
+            }
+        }
+        // A connected graph with at least as many edges as nodes
+        // contains a cycle. Trees are already solved by propagation.
+        if degree / 2 >= nodes {
+            groups.push(matches);
+        }
+    }
+    groups
+}
+
+fn resolve_cycles(domains: &mut [Vec<Type>], mut constraints: Vec<MatchConstraint>) {
+    if propagate(domains, &constraints).is_none() {
+        return;
+    }
+    for matches in cyclic_groups(domains, &constraints) {
+        // Each match belongs to exactly one component. Renumber its
+        // sources locally so trials never copy or visit unrelated groups.
+        let mut slots = BTreeMap::new();
+        let mut local = Vec::new();
+        let mut group = Vec::new();
+        for index in matches {
+            let mut constraint = std::mem::take(&mut constraints[index]);
+            constraint.sources = constraint
+                .sources
+                .into_iter()
+                .map(|(slot, projections)| {
+                    let index = *slots.entry(slot).or_insert_with(|| {
+                        local.push(domains[slot].clone());
+                        local.len() - 1
+                    });
+                    (index, projections)
+                })
+                .collect();
+            group.push(constraint);
+        }
+        resolve_component(&mut local, &group);
+        for (slot, index) in slots {
+            domains[slot] = std::mem::take(&mut local[index]);
         }
     }
 }
@@ -381,7 +490,7 @@ fn singletons(bounds: Vec<Bounds>, matches: &[(Term, &[Arm])]) -> Vec<(usize, Ty
         .iter()
         .map(|(subject, arms)| MatchConstraint::new(subject, arms, &classes))
         .collect();
-    resolve_cycles(&mut domains, &constraints);
+    resolve_cycles(&mut domains, constraints);
     classes
         .iter()
         .enumerate()
@@ -401,9 +510,9 @@ fn remainder_input(result: &Type) -> Option<Type> {
     }
 }
 
-struct Context<'a, 's> {
+struct Context<'a, 's, 'p> {
     signatures: &'s Signatures<'a>,
-    partial: Option<&'s HashSet<usize>>,
+    partial: Option<&'p HashSet<usize>>,
     params: Vec<Option<Type>>,
     bounds: Vec<Bounds>,
     matches: Vec<(Term, &'s [Arm<'a>])>,
@@ -412,7 +521,7 @@ struct Context<'a, 's> {
     callees: HashSet<usize>,
 }
 
-impl<'a, 's> Context<'a, 's> {
+impl<'a, 's, 'p> Context<'a, 's, 'p> {
     fn new(signatures: &'s Signatures<'a>, params: Vec<Option<Type>>) -> Self {
         Self {
             signatures,
@@ -578,7 +687,7 @@ impl<'a, 's> Context<'a, 's> {
                                 payloads,
                                 // The projection already represents parameter choices.
                                 // Only an independent unknown can supply another type.
-                                pending: subject.pending,
+                                pending: subject.pending || !subject.calls.is_empty(),
                                 ..Term::default()
                             }
                         };
@@ -634,12 +743,16 @@ impl<'a, 's> Context<'a, 's> {
                     self.require(arg, ty);
                 }
             }
-            return Ok(Term {
+            let mut result = Term {
                 known: signature.result.clone(),
-                pending: signature.result.is_none()
-                    || self.partial.is_some_and(|set| set.contains(&index)),
                 ..Term::default()
-            });
+            };
+            if self.partial.is_some_and(|set| set.contains(&index)) {
+                result.calls.insert(index);
+            } else {
+                result.pending = signature.result.is_none();
+            }
+            return Ok(result);
         }
         Ok(match name {
             "(" | "let" => last(&mut args),
@@ -675,21 +788,41 @@ impl<'a, 's> Context<'a, 's> {
                 let value = last(&mut args);
                 let target = last(&mut args);
                 if let Some(ty) = &target.known
-                    && !target.pending
+                    && !target.incomplete()
                 {
                     self.assignment(&value, ty);
                 }
                 target
             }
-            "!" => match last(&mut args).finish() {
-                Some(Conversion | Division) => Term::fixed(Int),
-                Some(SteppedRange) => Term::fixed(Range),
-                Some(Line) => Term::fixed(String),
-                _ => Term {
-                    pending: true,
-                    ..Term::default()
-                },
-            },
+            "!" => {
+                let input = last(&mut args);
+                let mut value = Term::default();
+                if let Some(ty) = &input.known {
+                    value.known = Projection::Extract.output(ty);
+                }
+                if !input.params.is_empty() {
+                    let sums: Vec<_> = Type::CONCRETE
+                        .into_iter()
+                        .filter(|ty| Projection::Extract.output(ty).is_some())
+                        .collect();
+                    self.restrict(&input.params, &sums);
+                    value
+                        .payloads
+                        .extend(input.params.iter().map(|&slot| (slot, Projection::Extract)));
+                }
+                if !input.remainder_params.is_empty() {
+                    self.require(&input, &Division);
+                    value.known = Some(Int);
+                }
+                if input.unresolved_output() || !input.payloads.is_empty() {
+                    value.possible.extend(
+                        Type::CONCRETE
+                            .iter()
+                            .filter_map(|ty| Projection::Extract.output(ty)),
+                    );
+                }
+                value
+            }
             "true" | "false" => Term::fixed(Boolean),
             "readLine" => Term::fixed(Line),
             "&" | "|" | "/" | "^" | "Int" | "Number" | "range" | "div" => {
@@ -733,7 +866,7 @@ impl<'a, 's> Context<'a, 's> {
                     // A reachable payload must come from at least one
                     // supplier. Its possible types constrain the other
                     // operand too, even before we know which source wins.
-                    if !operands.pending
+                    if !operands.unresolved_output()
                         && operands.known.is_none()
                         && !operands.payloads.is_empty()
                     {
@@ -769,8 +902,8 @@ impl<'a, 's> Context<'a, 's> {
                 match name {
                     "+" | "-" | "*" => operands,
                     "%" if operands.known.is_none() && !operands.params.is_empty() => Term {
+                        pending: operands.unresolved_output(),
                         remainder_params: operands.params,
-                        pending: operands.pending,
                         ..Term::default()
                     },
                     "%" => match operands.finish() {
@@ -922,7 +1055,8 @@ fn assignment_choices(
         .filter_map(|(i, s)| s.params.iter().any(Option::is_none).then_some(i))
         .collect();
     let mut partial = HashSet::new();
-    let mut inferred = HashMap::new();
+    let mut results = HashMap::new();
+    let mut constraints = HashMap::new();
     while let Some(i) = queue.pop_front() {
         let decl = &module.functions[i];
         let mut ctx = Context::new(signatures, signatures.entries[i].params.clone());
@@ -932,14 +1066,42 @@ fn assignment_choices(
         if let Some(result) = &decl.result {
             ctx.require(&body, &annotation(result)?);
         }
-        inferred.insert(i, singletons(ctx.bounds, &ctx.matches));
+        constraints.insert(i, (ctx.bounds, ctx.matches));
         if decl.result.is_none() && body.incomplete() && partial.insert(i) {
             queue.extend(&callers[i]);
         }
+        results.insert(i, body);
     }
     let mut choices = Vec::new();
-    for (i, params) in inferred {
-        for (slot, ty) in params {
+    for (i, (bounds, mut matches)) in constraints {
+        // Known alternatives have reached a fixed point. Follow only
+        // missing alternatives. Slots from other declarations are
+        // independent and cannot be constrained by the caller.
+        for (subject, _) in &mut matches {
+            let mut pending = std::mem::take(&mut subject.calls);
+            let mut seen = HashSet::new();
+            while let Some(callee) = pending.pop_first() {
+                if !seen.insert(callee) {
+                    continue;
+                }
+                // Only declarations already in partial can enter calls.
+                let body = &results[&callee];
+                pending.extend(&body.calls);
+                subject.pending |= body.pending;
+                subject.possible.extend(body.possible.iter().cloned());
+                if callee == i {
+                    subject.params.extend(&body.params);
+                    subject.payloads.extend(&body.payloads);
+                    subject.remainder_params.extend(&body.remainder_params);
+                } else if !body.params.is_empty()
+                    || !body.remainder_params.is_empty()
+                    || !body.payloads.is_empty()
+                {
+                    subject.pending = true;
+                }
+            }
+        }
+        for (slot, ty) in singletons(bounds, &matches) {
             if signatures.entries[i].params[slot].is_none() {
                 choices.push((i, slot, ty));
             }
@@ -951,6 +1113,28 @@ fn assignment_choices(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn independent_cycles_have_disjoint_trial_sets() {
+        let mut domains = vec![vec![Type::Number, Type::Int]; 7];
+        domains[6] = vec![Type::Int];
+        let constraints: Vec<_> = [0, 2, 4, 0, 2]
+            .into_iter()
+            .map(|start| MatchConstraint {
+                sources: [start, start + 1, 6]
+                    .into_iter()
+                    .map(|slot| (slot, BTreeSet::from([Projection::Remainder])))
+                    .collect(),
+                required: vec![vec![Type::Number]],
+                covered: vec![Type::Number, Type::Division],
+            })
+            .collect();
+        let mut groups = cyclic_groups(&domains, &constraints);
+        for group in &mut groups {
+            group.sort_unstable();
+        }
+        assert_eq!(groups, [vec![0, 3], vec![1, 4]]);
+    }
 
     #[test]
     fn merging_aliases_preserves_distinct_constraints_once() {
