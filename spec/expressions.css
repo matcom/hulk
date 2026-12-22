@@ -71,11 +71,15 @@ body.document { counter-reset: chapter part contents; }
     font: 600 .95rem var(--heading-font), sans-serif;
   }
   a:hover, a:focus-visible { text-decoration: underline; }
-  h1, h2 { scroll-margin-top: 3rem; }
+  h1, h2, h3 { scroll-margin-top: 3rem; }
   .unit:has(h1) { margin-top: 3rem; }
   @media (max-width: 35rem) {
     .page.titlepage { padding: 1.6rem 1.2rem; background-image: none; }
     .tp-sub { font-size: 1rem; }
     .toc-l2 { margin-left: 1.4rem; }
   }
+}
+@media print {
+  .unit:has(#design-principles) { break-before: page; }
+  .unit h3 { margin: 2mm 0 0; }
 }
