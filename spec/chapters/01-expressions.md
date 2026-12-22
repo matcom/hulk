@@ -1,14 +1,14 @@
 # Expressions
 
-In HULK, a function body, a conditional, a loop or an entire program can be a single expression.
+An *expression* is a computation that produces a value when it finishes normally. In HULK, a function body, a conditional, a loop or an entire program can be a single expression.
 
-An executable program consists of zero or more declarations followed by an *entry expression*. The final semicolon is optional.
+Optional declarations precede the *entry expression* of a program. The final semicolon is optional.
 
 ```hulk {id=average}
 (80 + 90) / 2
 ```
 
-Its value is `{{case.average.1.value}}`. To print it, write
+The expression has value `{{case.average.1.value}}`. A call to `print` displays that value.
 
 ```hulk {id=show-average}
 print((80 + 90) / 2);
@@ -30,7 +30,7 @@ print(-2 ^ 2);
 
 This prints `{{case.power.1.stdout}}`.
 
-Comparisons return a `Boolean` (`true` or `false`). Use `==` and `!=` for equality and inequality. Compare two numbers of the same type or two strings. Strings compare lexicographically by Unicode scalar value, so `"Z" < "a"` is true. Booleans and `Unit` support only equality and inequality. Comparing `1` with `"1"` is a type error. Comparisons cannot be chained.
+Comparisons return a `Boolean` (`true` or `false`). The operators `==` and `!=` test equality and inequality. HULK compares two numbers of the same type or two strings. Strings compare lexicographically by Unicode scalar value, so `"Z" < "a"` is true. Booleans and `Unit` support only equality and inequality. Comparing `1` with `"1"` is a type error. Comparisons cannot be chained.
 
 ```hulk {id=target}
 print((80 + 91) / 2 >= 85.5);
@@ -58,7 +58,7 @@ print("Average:" @@ (80 + 91) / 2 @ "%");
 
 ## Reading a line and evaluation order
 
-To read the label from standard input, replace `"Average:"` with `readLine()!`.
+Here the label comes from standard input.
 
 ```hulk {id=read-label}
 print(readLine()! @@ (80 + 91) / 2 @ "%");
@@ -82,7 +82,7 @@ HULK evaluates each required operand once, from left to right, before applying t
 
 ## Inspecting an expression
 
-Suppose you want to see the sum before dividing it by two.
+Printing the sum changes the value that reaches the division.
 
 ```hulk {id=unit-error}
 print(80 + 91) / 2;
@@ -90,7 +90,7 @@ print(80 + 91) / 2;
 
 The division requires a number, but `print` returns `{{case.show-average.1.type}}`. HULK checks types before execution, so this program never prints the sum.
 
-Use `debug` instead. It evaluates its argument once, writes the expression and its value to standard error, and returns the value.
+The function `debug` preserves the value of the sum. It evaluates its argument once, writes the expression and its value to standard error, and returns the value.
 
 ```hulk {id=inspect-total}
 print("Average:" @@ debug(80 + 91) / 2);
@@ -110,7 +110,7 @@ print("Average:" @@ debug(80 + 91) / 2);
 
 ## Expression blocks
 
-A block evaluates its expressions in order. Enclose them in braces and separate them with semicolons. The last expression determines the block’s type and value, even with a trailing semicolon. An empty block `{}` has type `Unit` and value `()`.
+A block evaluates its expressions in order. Braces delimit the block, and semicolons separate its expressions. The last expression determines the block’s type and value, even with a trailing semicolon. An empty block `{}` has type `Unit` and value `()`.
 
 ```hulk {id=block}
 print({

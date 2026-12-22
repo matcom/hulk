@@ -17,3 +17,14 @@ code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
   .unit .hl pre { font-size: clamp(.78rem, 2.8vw, 1rem); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
 }
+@media print {
+  .unit:has(#argument-order), .unit:has(#inferring-parameter-types), .unit:has(#passing-a-value-with-a-known-type), .unit:has(#mutual-recursion) { break-before: page; }
+  .unit .hl { break-inside: avoid; }
+}
+@media screen {
+  nav summary { cursor: pointer; font-weight: bold; }
+  nav a { display: block; padding: .2rem 0; }
+  nav .level-1 { font-weight: bold; margin-top: .5rem; }
+  nav .level-2 { padding-left: 1.2rem; }
+  aside { font-size: .88em; margin-bottom: .5rem; }
+}

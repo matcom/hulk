@@ -10,6 +10,7 @@ files:
   - chapters/01-expressions.md
   - chapters/02-variables-and-conditionals.md
   - chapters/03-loops.md
+  - chapters/04-functions.md
 outputs:
   print:
     format: pdf

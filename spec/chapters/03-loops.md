@@ -1,10 +1,10 @@
 # Loops
 
-Both `while` and `for` are expressions. They return the last value of the body, or `()` if the body never runs.
+A loop evaluates its body repeatedly. A `while` loop continues as long as its condition is true. A `for` loop evaluates its body once for each element of its source. Both are expressions whose value is the last result of the body, or `()` if the body never runs.
 
 ## The while expression
 
-A `while` condition must have type `Boolean`. HULK tests it before each iteration and stops when it is false. Use `debug` to trace the tests.
+A `while` condition must have type `Boolean`. HULK tests it before each iteration and stops when it is false. Here `debug` records each test.
 
 ```hulk {id=sum-loop}
 let n = 3, mut i = 1, mut total = 0 in
@@ -28,7 +28,7 @@ A loop returns the last value of its body. In the counting loop, `i := i + 1` re
 
 If the first test is false, the loop returns `()`, the only value of type `Unit`.
 
-To return the sum, put the loop in a block and read `total` after the loop.
+A block with `total` as its last expression returns the sum after the loop ends.
 
 ```hulk {id=sum-total}
 let n = 3, mut i = 1, mut total = 0 in {
@@ -63,7 +63,7 @@ An unbraced body is a complete expression. In `while (false) 8 / 2`, the divisio
 
 The counter `i` and the accumulator `total` above have type `Number`. At sufficiently large values, adding one to a floating-point number can leave it unchanged. For example, `9007199254740992 + 1` rounds back to `9007199254740992`.
 
-Use `Int` for an exact counter.
+An `Int` counter remains exact at any magnitude.
 
 ```hulk {id=exact-counter}
 let mut i: Int = 9007199254740992 in
@@ -76,7 +76,7 @@ This returns `{{case.exact-counter.1.value}}`. Unary minus, addition, subtractio
 let i: Int = 5 in i / 2
 ```
 
-HULK rejects the division before execution. Write `Number(i) / 2` to get `2.5`. Converting an integer to `Number` permits rounding. Converting the updated counter above rounds it back to `9007199254740992`.
+HULK rejects the division before execution. The expression `Number(i) / 2` gives `2.5`. Converting an integer to `Number` permits rounding. Converting the updated counter above rounds it back to `9007199254740992`.
 
 The type of the operands determines what `%` returns.
 
@@ -113,11 +113,11 @@ When an operation requires matching operands, either operand can supply the type
 let i: Int = 3, step = 1 in i + step
 ```
 
-HULK fixes the type of each binding at its declaration. The initializer of `step` has no required type, so `step` is a `Number`. The addition is a type error. Write `step: Int = 1` to add two integers.
+HULK fixes the type of each binding at its declaration. The initializer of `step` has no required type, so `step` is a `Number`. The addition is a type error. With `step: Int = 1`, both operands are integers.
 
 ## Converting a count
 
-A range needs integer bounds. To use a count you already have as a `Number`, convert it to `Int`. The conversion returns a `Result<Int, ConversionError>`. A result holds either a success value (`Ok`) or an error (`Err`).
+A range needs integer bounds. A count of type `Number` requires an explicit conversion to `Int`. The conversion returns a `Result<Int, ConversionError>`. A result holds either a success value (`Ok`) or an error (`Err`).
 
 ```hulk {id=convert-count}
 let n = 3.5 in Int(n)
@@ -165,7 +165,7 @@ Both literals default to `Number`, so the remainder is the number `2`. There is 
 let n = 4 in range(1, n)
 ```
 
-HULK rejects the `Number` argument before execution. Declare `n: Int = 4` or convert an existing `Number` explicitly with `range(1, Int(n)!)`.
+HULK rejects the `Number` argument before execution. The declaration `n: Int = 4` gives the bound the required type. For an existing `Number`, `range(1, Int(n)!)` converts the bound explicitly.
 
 ```hulk {id=let-bound}
 range(0, let x = 1 in 2)
@@ -202,7 +202,7 @@ The upper bound is the exact integer `9007199254740993`. This prints `{{case.exa
 
 The two-argument form uses a step of one. A third `Int` argument sets the step explicitly. A positive step yields values below the upper bound. A negative step yields values above the final bound. If the starting value already fails the test, the range is empty.
 
-A step of zero is invalid. The three-argument call returns `Result<Range, ZeroStep>`. A nonzero step gives `Ok` with the range. Use `!` to extract it when failure should stop the program.
+A step of zero is invalid. The three-argument call returns `Result<Range, ZeroStep>`. A nonzero step gives `Ok` with the range. The postfix `!` extracts the range on success and stops execution on failure.
 
 ```hulk {id=range-shadow}
 let i: Int = 5, odds = range(i, 0, -2)! in {
@@ -263,7 +263,7 @@ HULK evaluates `range(1, i)` once per outer iteration. The first range is empty.
 
 ## Integer division and Euclid’s algorithm
 
-To reduce 150:100, repeatedly replace `(x, y)` with `(y, x % y)` until `y` is zero. Then `x` is the greatest common divisor.
+Euclid’s algorithm finds the greatest common divisor of 150 and 100. Each iteration replaces `(x, y)` with `(y, x % y)`. When `y` reaches zero, `x` holds the greatest common divisor.
 
 ```hulk {id=gcd}
 let mut x: Int = 150, mut y: Int = 100 in {

@@ -1,10 +1,10 @@
 # Variables and Conditionals
 
-To print an average and compare it with a target, bind it once with `let`.
+A variable gives a name to a value within a region of the program called its *scope*. A conditional expression selects a branch according to a Boolean condition and returns the value of that branch.
 
 ## Variables
 
-The name `avg` refers to the result of the calculation.
+A `let` expression binds a name to a value. Here `avg` holds the average, which the program displays and compares with a target.
 
 ```hulk {id=name-average}
 let avg = debug((80 + 91) / 2) in
@@ -23,9 +23,9 @@ let avg = debug((80 + 91) / 2) in
 {{case.name-average.1.stdout}}
 ```
 
-Although `avg` appears twice after `in`, you see only one trace. HULK evaluates the *initializer* once, before the body, even if the body never uses the name.
+Although `avg` appears twice after `in`, the trace contains only one line. HULK evaluates the *initializer* once, before the body, even if the body never uses the name.
 
-HULK infers the type of `avg` from its initializer. Use a type annotation to require a particular type.
+HULK infers the type of `avg` from its initializer. A type annotation specifies the required type.
 
 ```hulk {id=typed-average}
 let avg: Number = (80 + 91) / 2 in avg >= 85
@@ -37,7 +37,7 @@ HULK checks the initializer against the annotation before execution. Writing `"8
 
 ## Scope and shadowing
 
-Separate multiple bindings with commas. HULK evaluates them from left to right.
+Commas separate the bindings in a `let` expression. HULK evaluates them from left to right.
 
 ```hulk {id=shadow}
 let x = 2, x = x + 3 in x * x
@@ -45,7 +45,7 @@ let x = 2, x = x + 3 in x * x
 
 A name becomes visible only after its initializer finishes. The addition uses the first `x`, whose value is `2`. The second binding then *shadows* the first, so the multiplication uses `5` twice and returns `{{case.shadow.1.value}}`.
 
-Remove the first binding and the program fails to compile. The `x` in `x + 3` is now out of scope.
+Without the first binding, the program fails to compile because the `x` in `x + 3` has no definition in scope.
 
 A binding is local to its `let`. The two bindings can even have different types.
 
@@ -60,7 +60,7 @@ This prints `two` and then `4`. The inner `let` ends before the second call to `
 
 ## Mutable variables and assignment
 
-The two bindings in `let x = 2, x = x + 3 in x * x` are both read-only. To change the value of a single variable, declare it with `mut` and assign to it with `:=`.
+The two bindings in `let x = 2, x = x + 3 in x * x` are both read-only. The keyword `mut` makes a variable writable. An assignment with `:=` changes its value.
 
 ```hulk {id=update-x}
 let mut x = 2 in {
@@ -88,7 +88,7 @@ An assignment returns the value it stores and has the type of the destination. H
 
 Each `mut` applies only to the name that follows it. Here `step := 4` is an error because `step` is read-only. The initial `2` gives `x` the fixed type `Number`, so `x := "five"` is also an error. HULK rejects both before execution.
 
-Since an assignment returns a value, you can chain assignments. The operator `:=` has the lowest precedence and associates to the right.
+Assignments can form a chain because each assignment returns a value. The operator `:=` has the lowest precedence and associates to the right.
 
 ```hulk {id=chained-assignment}
 let mut x = 0, mut y = 0 in {
@@ -101,7 +101,7 @@ HULK stores `5` in `y`, then in `x`. The sum is `{{case.chained-assignment.1.val
 
 ## Boolean operators
 
-Comparisons cannot be chained. Use `&` (and) to test whether a score lies in a range, or `|` (or) to test whether it lies outside.
+Comparisons cannot be chained. Two comparisons joined by `&` (and) test whether a score lies in a range. The corresponding test for a score outside the range uses `|` (or).
 
 ```hulk {id=valid-score}
 let score = 85 in 0 <= score & score <= 100
@@ -123,7 +123,7 @@ This returns `{{case.skip-right.1.value}}` without a trace. Both operators *shor
 
 ## Conditional expressions
 
-Instead of printing `true` or `false`, report where the average falls relative to the target.
+A conditional expression distinguishes three cases. The average can fall below the target, meet it exactly or exceed it.
 
 ```hulk {id=compare-average}
 let avg = (80 + 91) / 2,
@@ -142,11 +142,11 @@ in print(avg @@ result @@ "target");
 
 An `if` is an expression. Each condition must have type `Boolean`. HULK tests the conditions in order and stops at the first true one. It evaluates only the corresponding branch. If every condition is false, it evaluates the `else` branch.
 
-You can write any number of `elif` branches. The final `else` is required. In a nested conditional, each `else` belongs to the nearest unfinished `if`.
+A conditional can have any number of `elif` branches. The final `else` is required. In a nested conditional, each `else` belongs to the nearest unfinished `if`.
 
-In `if (true) 10 else 4 + 2`, the addition belongs to the final branch. The result is `10`. Write `(if (true) 10 else 4) + 2` to get `12`.
+In `if (true) 10 else 4 + 2`, the addition belongs to the final branch. The result is `10`. In `(if (true) 10 else 4) + 2`, the addition applies to the whole conditional and gives `12`.
 
-In the average program, change `91` to `90` and the program prints `85 at target`. With `89` it prints `84.5 below target`.
+With `90` in place of `91`, the program prints `85 at target`. With `89` it prints `84.5 below target`.
 
 ## Branch evaluation and types
 
@@ -178,4 +178,4 @@ The value is the number `{{case.union-result.1.value}}`. HULK infers the *union*
 let x = if (true) 1 else "error" in x / 2
 ```
 
-Here `x` holds one value at a time. Before execution, HULK checks the division for both possible types. Division requires a number, so the `String` alternative makes this a type error. Add `: Number` to the binding and HULK flags `x` at its declaration. Every branch of the initializer must now supply a number, and `"error"` is a string.
+Here `x` holds one value at a time. Before execution, HULK checks the division for both possible types. Division requires a number, so the `String` alternative makes this a type error. With the annotation `: Number`, HULK flags `x` at its declaration. Every branch of the initializer must now supply a number, and `"error"` is a string.
