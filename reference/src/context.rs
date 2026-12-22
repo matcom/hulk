@@ -7,7 +7,7 @@ use crate::{
     parser::{Arm, Declaration, Form, Module, Syntax},
     pattern::{Coverage, Tag},
 };
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 #[derive(PartialEq, Clone)]
 pub struct Signature {
@@ -111,22 +111,158 @@ fn parameter_classes(bounds: &[Bounds]) -> Vec<usize> {
     classes
 }
 
-// Intersect all uses of matching operands before resolving any member.
-fn singletons(bounds: Vec<Bounds>, classes: &[usize]) -> Vec<(usize, Type)> {
-    let mut common: Vec<Option<Vec<Type>>> = vec![None; bounds.len()];
-    for (bound, &class) in bounds.into_iter().zip(classes) {
-        if let Some(types) = bound.allowed {
-            match &mut common[class] {
-                Some(allowed) => allowed.retain(|ty| types.contains(ty)),
-                slot => *slot = Some(types),
+// An operand class may contribute several alternatives to a subject,
+// for example both x and x%y in a conditional.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Projection {
+    Direct,
+    Remainder,
+    Payload(Tag),
+}
+
+impl Projection {
+    fn output(self, input: &Type) -> Option<Type> {
+        match self {
+            Self::Direct => Some(input.clone()),
+            Self::Remainder => match input {
+                Type::Int => Some(Type::Division),
+                Type::Number => Some(Type::Number),
+                _ => None,
+            },
+            Self::Payload(tag) => tag.payload(input),
+        }
+    }
+}
+
+struct MatchConstraint {
+    sources: BTreeMap<usize, BTreeSet<Projection>>,
+    required: BTreeSet<Vec<Type>>,
+    covered: Vec<Type>,
+}
+
+impl MatchConstraint {
+    fn new(subject: &Term, arms: &[Arm], classes: &[usize]) -> Self {
+        let mut sources = BTreeMap::<usize, BTreeSet<Projection>>::new();
+        for &slot in &subject.params {
+            sources
+                .entry(classes[slot])
+                .or_default()
+                .insert(Projection::Direct);
+        }
+        for &slot in &subject.remainder_params {
+            sources
+                .entry(classes[slot])
+                .or_default()
+                .insert(Projection::Remainder);
+        }
+        for &(slot, tag) in &subject.payloads {
+            sources
+                .entry(classes[slot])
+                .or_default()
+                .insert(Projection::Payload(tag));
+        }
+
+        // Types that can supply an arm and types covered by all arms
+        // answer different questions. A guarded arm only contributes
+        // to the first. Known or pending branches may supply it directly.
+        let mut coverage = Coverage::default();
+        let mut required = BTreeSet::new();
+        for arm in arms {
+            let mut candidates = Vec::new();
+            for ty in Type::CONCRETE {
+                if let Ok(pattern) = arm.pattern.check(&ty, 0) {
+                    coverage.add(&pattern, arm.guard.is_some());
+                    candidates.push(ty);
+                }
             }
+            if !subject.pending
+                && !candidates.is_empty()
+                && candidates.len() != Type::CONCRETE.len()
+                && subject
+                    .known
+                    .as_ref()
+                    .is_none_or(|known| !candidates.iter().any(|ty| known.accepts(ty)))
+            {
+                required.insert(candidates);
+            }
+        }
+        let covered = Type::CONCRETE
+            .into_iter()
+            .filter(|ty| coverage.complete(ty))
+            .collect();
+        Self {
+            sources,
+            required,
+            covered,
+        }
+    }
+
+    fn narrow(&self, domains: &mut [Vec<Type>]) -> bool {
+        let mut changed = false;
+        for required in &self.required {
+            let supplies = |projections: &BTreeSet<Projection>, input: &Type| {
+                projections
+                    .iter()
+                    .any(|p| p.output(input).is_some_and(|ty| required.contains(&ty)))
+            };
+            let mut possible = self.sources.iter().filter(|(class, projections)| {
+                domains[**class].iter().any(|ty| supplies(projections, ty))
+            });
+            if let (Some((&class, projections)), None) = (possible.next(), possible.next()) {
+                let domain = &mut domains[class];
+                let before = domain.len();
+                domain.retain(|ty| supplies(projections, ty));
+                changed |= before != domain.len();
+            }
+        }
+        for (&class, projections) in &self.sources {
+            let domain = &mut domains[class];
+            let covered = |input: &Type| {
+                projections
+                    .iter()
+                    .all(|p| p.output(input).is_none_or(|ty| self.covered.contains(&ty)))
+            };
+            // Keep a known but uncovered subject for the verifier to
+            // diagnose at the match rather than at its parameter.
+            if domain.iter().any(&covered) {
+                let before = domain.len();
+                domain.retain(covered);
+                changed |= before != domain.len();
+            }
+        }
+        changed
+    }
+}
+
+// Intersect all uses of matching operands before resolving any member.
+fn singletons(bounds: Vec<Bounds>, matches: &[(Term, &[Arm])]) -> Vec<(usize, Type)> {
+    let classes = parameter_classes(&bounds);
+    let mut domains = vec![Type::CONCRETE.to_vec(); bounds.len()];
+    for (bound, &class) in bounds.into_iter().zip(&classes) {
+        if let Some(types) = bound.allowed {
+            domains[class].retain(|ty| types.contains(ty));
+        }
+    }
+    let constraints: Vec<_> = matches
+        .iter()
+        .map(|(subject, arms)| MatchConstraint::new(subject, arms, &classes))
+        .collect();
+    // Removing a candidate can leave a unique supplier in another
+    // arm or match. Every changing pass removes at least one type.
+    loop {
+        let mut changed = false;
+        for constraint in &constraints {
+            changed |= constraint.narrow(&mut domains);
+        }
+        if !changed {
+            break;
         }
     }
     classes
         .iter()
         .enumerate()
-        .filter_map(|(slot, &class)| match common[class].as_deref() {
-            Some([ty]) => Some((slot, ty.clone())),
+        .filter_map(|(slot, &class)| match domains[class].as_slice() {
+            [ty] => Some((slot, ty.clone())),
             _ => None,
         })
         .collect()
@@ -197,70 +333,6 @@ impl<'a, 's> Context<'a, 's> {
         if !value.remainder_params.is_empty() {
             let inputs: Vec<_> = allowed.iter().filter_map(remainder_input).collect();
             self.restrict(&value.remainder_params, &inputs);
-        }
-    }
-
-    // Wait for the signature worklist to settle. A forward call may
-    // provide a constructor independently of the parameter being inferred.
-    fn constrain_match(&mut self, subject: &Term, arms: &[Arm], classes: &[usize]) {
-        // A pattern can constrain all the operands of one overload,
-        // but an independent alternative can supply the pattern instead.
-        let mut slots = subject.params.iter().chain(&subject.remainder_params);
-        let sole_unknown = !subject.pending
-            && slots
-                .next()
-                .is_some_and(|&first| slots.all(|&slot| classes[slot] == classes[first]));
-        let mixed =
-            sole_unknown && !subject.params.is_empty() && !subject.remainder_params.is_empty();
-        let mut compatible = Vec::new();
-        let mut covered = Vec::new();
-        for candidate in Type::CONCRETE {
-            // In "if (b) x else x%y", trying the checked remainder
-            // also fixes the other alternative to its operand type.
-            let projected = if mixed {
-                let Some(input) = remainder_input(&candidate) else {
-                    continue;
-                };
-                candidate.join(&input)
-            } else {
-                candidate.clone()
-            };
-            let mut coverage = Coverage::default();
-            let mut possible = true;
-            for arm in arms {
-                if let Ok(pattern) = arm.pattern.check(&projected, 0) {
-                    coverage.add(&pattern, arm.guard.is_some());
-                } else if sole_unknown
-                    && subject
-                        .known
-                        .as_ref()
-                        .is_none_or(|ty| arm.pattern.check(ty, 0).is_err())
-                {
-                    // Neither this candidate nor a known alternative can
-                    // supply the pattern, even if the arm has a guard.
-                    possible = false;
-                    break;
-                }
-            }
-            if possible {
-                if coverage.complete(&projected) {
-                    covered.push(candidate.clone());
-                }
-                compatible.push(candidate);
-            }
-        }
-        // When no candidate is covered, retain what the patterns establish
-        // so the verifier can diagnose missing arms on a known subject.
-        let allowed = if covered.is_empty() {
-            &compatible
-        } else {
-            &covered
-        };
-        if mixed {
-            let inputs: Vec<_> = allowed.iter().filter_map(remainder_input).collect();
-            self.restrict(&subject.params, &inputs);
-        } else {
-            self.constrain(subject, allowed);
         }
     }
 
@@ -694,11 +766,7 @@ fn assignment_choices(
         if let Some(result) = &decl.result {
             ctx.require(&body, &annotation(result)?);
         }
-        let classes = parameter_classes(&ctx.bounds);
-        for (subject, arms) in std::mem::take(&mut ctx.matches) {
-            ctx.constrain_match(&subject, arms, &classes);
-        }
-        inferred.insert(i, singletons(ctx.bounds, &classes));
+        inferred.insert(i, singletons(ctx.bounds, &ctx.matches));
         if decl.result.is_none() && body.incomplete() && partial.insert(i) {
             queue.extend(&callers[i]);
         }

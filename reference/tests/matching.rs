@@ -369,3 +369,104 @@ fn one_operand_class_can_supply_two_subject_types() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn separate_alternatives_can_each_supply_a_required_pattern() -> TestResult {
+    for (expr, pat, input, subject, second) in [
+        (
+            "y%1",
+            "Ok(_)",
+            "Int",
+            "Option<String> | Result<Int, DivisionByZero>",
+            "2",
+        ),
+        ("y+1", "0.0", "Number", "Number | Option<String>", "0"),
+    ] {
+        for (cond, expected) in [("true", "1"), ("false", second)] {
+            // The first requirement has two possible suppliers until Some fixes x.
+            for arms in [
+                format!("{pat}=>2;Some(_)=>1;"),
+                format!("Some(_)=>1;{pat}=>2;"),
+            ] {
+                let decl =
+                    format!("function f(x,y)=>match(if({cond})x else {expr}){{{arms}_=>0;}};");
+                let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+                let f = &tree["functions"][0];
+                assert_eq!(f["parameters"][0]["type"], "Option<String>");
+                assert_eq!(f["parameters"][1]["type"], input);
+                assert_eq!(f["body"]["children"][0]["type"], subject);
+                assert_eq!(f["result"], "Number");
+                check(
+                    &format!("{decl}f(readLine(),2)"),
+                    "Ada\n",
+                    "Number",
+                    expected,
+                    "",
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn supplier_constraints_propagate_between_matches_but_do_not_guess() -> TestResult {
+    let a = "match(if(true)x else y%1){Ok(_)=>1;_=>0;}";
+    let b = "match(if(true)x else z+1){Some(_)=>1;0.0=>2;_=>0;}";
+    for body in [format!("{a};{b}"), format!("{b};{a}")] {
+        compile(&format!("function f(x,y,z){{{body}}}()"))?;
+    }
+    for source in [
+        "function f(x,y)=>match(if(true)x else y){Some(_)=>1;Ok(_)=>2;_=>0;};()",
+        "function f(x,y)=>match(if(true)x else y%1){Ok(_)=>1;_=>0;};()",
+        "function f(x,y)=>match(if(true)x else y){0.0=>1;_=>0;};()",
+    ] {
+        assert_eq!(
+            compile(source).err().ok_or("guessed a supplier")?.code,
+            "ambiguous_parameter",
+            "{source}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn built_in_sums_agree_on_coverage_payload_types_and_runtime_tags() -> TestResult {
+    for (subject, input, pattern, payload, expected) in [
+        ("readLine()", "Ada\n", "Some(?v)", "String", "Ada"),
+        ("readLine()", "", "None", "Unit", "()"),
+        ("Int(3)", "", "Ok(?v)", "Int", "3"),
+        ("Int(0.5)", "", "Err(?v)", "ConversionError", "Fractional"),
+        ("div(4,2)", "", "Ok(?v)", "Int", "2"),
+        (
+            "div(4,0)",
+            "",
+            "Err(?v)",
+            "DivisionByZero",
+            "DivisionByZero",
+        ),
+        ("range(0,2,1)", "", "Ok(?v)", "Range", "Range(0, 2, 1)"),
+        ("range(0,2,0)", "", "Err(?v)", "ZeroStep", "ZeroStep"),
+    ] {
+        let other = match pattern {
+            "Some(?v)" => "None",
+            "None" => "Some(_)",
+            "Ok(?v)" => "Err(_)",
+            _ => "Ok(_)",
+        };
+        let body = if pattern == "None" { "()" } else { "v" };
+        let source = format!("match({subject}){{{pattern}=>{body};{other}=>false;}}");
+        let p = compile(&source)?;
+        let tree = serde_json::to_value(&p)?;
+        let arm = &tree["root"]["arms"][0];
+        assert_eq!(arm["body"]["type"], payload, "{source}");
+        if pattern == "None" {
+            assert!(arm["pattern"]["argument"].is_null());
+        } else {
+            assert_eq!(arm["pattern"]["argument"]["type"], payload, "{source}");
+        }
+        let result = run(&p, &mut input.as_bytes(), &mut Vec::new(), &mut Vec::new())?;
+        assert_eq!(result.to_string(), expected, "{source}");
+    }
+    Ok(())
+}
