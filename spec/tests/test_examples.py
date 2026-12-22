@@ -70,21 +70,32 @@ class BookAdapter(unittest.TestCase):
         cli = binaries / "hulk"
         adapter = binaries / "examples/book-example"
 
-        def match_slots(slots):
+        def match_slots(slots, arms="Some(_)=>1;None=>2;_=>0;"):
             subject = " else ".join([f"if(true){v}" for v in slots[:-1]] + [slots[-1]])
-            return f"match({subject}){{Some(_)=>1;None=>2;_=>0;}}"
+            return f"match({subject}){{{arms}}}"
 
         names = ["x0", "y0", "x1", "y1", "x2", "y2"]
         pairs = [match_slots(names[i:i + 2]) for i in range(0, 6, 2)]
         triangle = [match_slots(edge) for edge in ("ab", "bc", "ca")]
         extra = match_slots(names + ["a"])
+        cases = [(names + list("abc"), body) for body in
+                 (pairs + [extra] + triangle, pairs + triangle + [extra])]
+        wide = [match_slots("defghia", arms) for arms in
+                ("()=>1;true=>2;_=>0;", '""=>1;0.0=>2;_=>0;')]
+        xs = [f"x{i}" for i in range(5)]
+        ys = [f"y{i}" for i in range(5)]
+        sides = [match_slots(pair) for pair in zip(xs, ys)]
+        sides += [match_slots(side + ["a"], "()=>1;true=>2;_=>0;") for side in (xs, ys)]
+        for params, matches in [(list("defghi"), wide), (xs + ys, sides)]:
+            for order in [params + list("abc"), list("abc") + params]:
+                cases.append((order, matches + triangle))
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "case.hulk"
-            for body in (pairs + [extra] + triangle, pairs + triangle + [extra]):
-                source = "function f(" + ",".join(names) + ",a,b,c){" + ";".join(body) + "}()"
+            for params, body in cases:
+                source = "function z(" + ",".join(params) + "){" + ";".join(body) + "}()"
                 path.write_text(source)
                 for mode in ("compile", "run", "adapter"):
-                    with self.subTest(mode=mode, last=body[-1] == extra):
+                    with self.subTest(mode=mode, params=params, last=body[-1] == extra):
                         command = [adapter] if mode == "adapter" else [cli, mode, path]
                         request = json.dumps(dict(source=source, stdin="")) if mode == "adapter" else ""
                         result = subprocess.run(command, input=request, capture_output=True,

@@ -190,6 +190,9 @@ struct MatchConstraint {
     sources: BTreeMap<usize, BTreeSet<Projection>>,
     required: Vec<Vec<Type>>,
     covered: Vec<Type>,
+    // Matching operands must agree on one of the covered output types.
+    // Their source sums can still differ.
+    same_output: bool,
 }
 
 impl MatchConstraint {
@@ -255,6 +258,7 @@ impl MatchConstraint {
             sources,
             required: required.into_iter().collect(),
             covered,
+            same_output: false,
         }
     }
 
@@ -267,6 +271,9 @@ impl MatchConstraint {
     // Coverage has already filtered each domain. Only requirements
     // sharing a possible supplier constrain each other's choices.
     fn split(self, domains: &[Vec<Type>]) -> Vec<Self> {
+        if self.same_output {
+            return vec![self];
+        }
         let mut groups: Vec<Self> = Vec::new();
         for required in self.required {
             let supplies = |projections: &BTreeSet<Projection>, input: &Type| {
@@ -308,6 +315,7 @@ impl MatchConstraint {
                 sources,
                 required: requirements,
                 covered: self.covered.clone(),
+                same_output: false,
             });
         }
         groups
@@ -368,7 +376,43 @@ impl MatchConstraint {
         Some(changed)
     }
 
+    // A union alternative that does not supply a binding places no
+    // restriction on its output. Every actual supplier must agree.
+    fn compatible(projections: &BTreeSet<Projection>, input: &Type, output: &Type) -> bool {
+        projections
+            .iter()
+            .all(|p| p.output(input).is_none_or(|ty| ty == *output))
+    }
+
+    fn narrow_outputs(&self, domains: &mut [Vec<Type>]) -> Option<bool> {
+        let mut outputs = self.covered.clone();
+        for (&slot, projections) in &self.sources {
+            outputs.retain(|ty| {
+                domains[slot]
+                    .iter()
+                    .any(|input| Self::compatible(projections, input, ty))
+            });
+        }
+        if outputs.is_empty() {
+            return None;
+        }
+        let mut changed = false;
+        for (&slot, projections) in &self.sources {
+            let before = domains[slot].len();
+            domains[slot].retain(|input| {
+                outputs
+                    .iter()
+                    .any(|ty| Self::compatible(projections, input, ty))
+            });
+            changed |= before != domains[slot].len();
+        }
+        Some(changed)
+    }
+
     fn narrow(&self, domains: &mut [Vec<Type>]) -> Option<bool> {
+        if self.same_output {
+            return self.narrow_outputs(domains);
+        }
         let mut changed = self.narrow_suppliers(domains)?;
         for (&class, projections) in &self.sources {
             let domain = &mut domains[class];
@@ -396,7 +440,7 @@ fn graph(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec<Vec<usiz
     let count = domains.len();
     let mut edges = vec![Vec::new(); count + constraints.len()];
     for (i, c) in constraints.iter().enumerate() {
-        if c.required.is_empty() {
+        if !c.same_output && c.required.is_empty() {
             continue;
         }
         for &slot in c.sources.keys() {
@@ -412,7 +456,10 @@ fn graph(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec<Vec<usiz
 // Removing leaves reveals whether propagation left any cycles.
 // In a forest each locally supported choice extends to a solution:
 // root the tree there and choose witnesses independently down each edge.
-fn branch_class(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Option<usize> {
+fn branch_class(
+    domains: &[Vec<Type>],
+    constraints: &[MatchConstraint],
+) -> Option<(usize, Vec<Type>)> {
     let edges = graph(domains, constraints);
     let mut degrees: Vec<_> = edges.iter().map(Vec::len).collect();
     let mut leaves: Vec<_> = (0..edges.len()).filter(|&i| degrees[i] == 1).collect();
@@ -427,9 +474,17 @@ fn branch_class(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Optio
             }
         }
     }
+    // Rank choices by their effect on the remaining constraints. For
+    // example, a test for None distinguishes only two kinds of input.
     (0..domains.len())
         .filter(|&i| degrees[i] > 1)
-        .min_by_key(|&i| domains[i].len())
+        .map(|i| {
+            let related = edges[i]
+                .iter()
+                .map(|&node| &constraints[node - domains.len()]);
+            (i, representatives(i, &domains[i], related))
+        })
+        .min_by_key(|(_, choices)| choices.len())
 }
 
 // Every changing pass removes at least one type. None means that a
@@ -449,13 +504,25 @@ fn propagate(domains: &mut [Vec<Type>], constraints: &[MatchConstraint]) -> Opti
 // Once coverage has filtered the domains, types satisfying exactly the
 // same requirements are interchangeable for finding a witness. Keep the
 // original domain for the later check that a choice is unique.
-fn representatives(class: usize, domain: &[Type], constraints: &[MatchConstraint]) -> Vec<Type> {
+fn representatives<'a>(
+    class: usize,
+    domain: &[Type],
+    constraints: impl Iterator<Item = &'a MatchConstraint> + Clone,
+) -> Vec<Type> {
     let mut seen = BTreeSet::new();
     let mut choices = Vec::new();
     for ty in domain {
         let mut supplied = Vec::new();
-        for constraint in constraints {
+        for constraint in constraints.clone() {
             if let Some(projections) = constraint.sources.get(&class) {
+                if constraint.same_output {
+                    supplied.extend(
+                        constraint
+                            .covered
+                            .iter()
+                            .map(|output| MatchConstraint::compatible(projections, ty, output)),
+                    );
+                }
                 supplied.extend(
                     constraint
                         .required
@@ -479,10 +546,10 @@ fn witness(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Option<Vec
     let mut trial = domains.to_vec();
     loop {
         if propagate(&mut trial, constraints).is_some() {
-            let Some(class) = branch_class(&trial, constraints) else {
+            let Some((class, choices)) = branch_class(&trial, constraints) else {
                 return Some(trial);
             };
-            for ty in representatives(class, &trial[class], constraints) {
+            for ty in choices {
                 alternatives.push((path.len(), class, ty));
             }
         }
@@ -630,7 +697,11 @@ fn resolve_cycles(domains: &mut [Vec<Type>], mut constraints: Vec<MatchConstrain
 }
 
 // Intersect all uses of matching operands before resolving any member.
-fn singletons(bounds: Vec<Bounds>, matches: &[(Term, &[Arm])]) -> Vec<(usize, Type)> {
+fn singletons(
+    bounds: Vec<Bounds>,
+    matches: &[(Term, &[Arm])],
+    comparisons: Vec<MatchConstraint>,
+) -> Vec<(usize, Type)> {
     let classes = parameter_classes(&bounds);
     let mut domains = vec![Type::CONCRETE.to_vec(); bounds.len()];
     for (bound, &class) in bounds.into_iter().zip(&classes) {
@@ -638,10 +709,20 @@ fn singletons(bounds: Vec<Bounds>, matches: &[(Term, &[Arm])]) -> Vec<(usize, Ty
             domains[class].retain(|ty| types.contains(ty));
         }
     }
-    let constraints: Vec<_> = matches
+    let mut constraints: Vec<_> = matches
         .iter()
         .map(|(subject, arms)| MatchConstraint::new(subject, arms, &classes))
         .collect();
+    for mut comparison in comparisons {
+        for (slot, projections) in std::mem::take(&mut comparison.sources) {
+            comparison
+                .sources
+                .entry(classes[slot])
+                .or_default()
+                .extend(projections);
+        }
+        constraints.push(comparison);
+    }
     resolve_cycles(&mut domains, constraints);
     classes
         .iter()
@@ -667,6 +748,7 @@ struct Context<'a, 's, 'p> {
     partial: Option<&'p HashSet<usize>>,
     params: Vec<Option<Type>>,
     bounds: Vec<Bounds>,
+    comparisons: Vec<MatchConstraint>,
     matches: Vec<(Term, &'s [Arm<'a>])>,
     locals: Vec<(&'a str, Term)>,
     exact: HashSet<usize>,
@@ -679,6 +761,7 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
             signatures,
             partial: None,
             bounds: Vec::new(),
+            comparisons: Vec::new(),
             matches: Vec::new(),
             params,
             locals: Vec::new(),
@@ -1044,6 +1127,30 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                         self.restrict_payloads(arg, &allowed);
                         self.restrict(&arg.params, &allowed);
                     }
+                    if allowed.len() > 1 && args.iter().any(|arg| !arg.payloads.is_empty()) {
+                        let mut comparison = MatchConstraint {
+                            same_output: true,
+                            covered: allowed,
+                            ..MatchConstraint::default()
+                        };
+                        for arg in &args {
+                            for &slot in &arg.params {
+                                comparison
+                                    .sources
+                                    .entry(slot)
+                                    .or_default()
+                                    .insert(Projection::Direct);
+                            }
+                            for &(slot, projection) in &arg.payloads {
+                                comparison
+                                    .sources
+                                    .entry(slot)
+                                    .or_default()
+                                    .insert(projection);
+                            }
+                        }
+                        self.comparisons.push(comparison);
+                    }
                 }
                 let mut operands = Term::default();
                 for arg in args {
@@ -1244,14 +1351,14 @@ fn assignment_choices(
         if let Some(result) = &decl.result {
             ctx.require(&body, &annotation(result)?);
         }
-        constraints.insert(i, (ctx.bounds, ctx.matches));
+        constraints.insert(i, (ctx.bounds, ctx.matches, ctx.comparisons));
         if decl.result.is_none() && body.incomplete() && partial.insert(i) {
             queue.extend(&callers[i]);
         }
         results.insert(i, body);
     }
     let mut choices = Vec::new();
-    for (i, (bounds, mut matches)) in constraints {
+    for (i, (bounds, mut matches, comparisons)) in constraints {
         // Known alternatives have reached a fixed point. Follow only
         // missing alternatives. Slots from other declarations are
         // independent and cannot be constrained by the caller.
@@ -1276,7 +1383,7 @@ fn assignment_choices(
                 }
             }
         }
-        for (slot, ty) in singletons(bounds, &matches) {
+        for (slot, ty) in singletons(bounds, &matches, comparisons) {
             if signatures.entries[i].params[slot].is_none() {
                 choices.push((i, slot, ty));
             }
@@ -1317,6 +1424,7 @@ mod tests {
                     .collect(),
                 required: vec![vec![Type::Number], vec![Type::Division]],
                 covered: Type::CONCRETE.to_vec(),
+                same_output: false,
             })
             .collect();
         let mut groups = cyclic_groups(&domains, &mut constraints);
@@ -1352,6 +1460,7 @@ mod tests {
                     vec![Type::Number],
                 ],
                 covered: Type::CONCRETE.to_vec(),
+                same_output: false,
             })
             .collect();
         let groups = cyclic_groups(&domains, &mut constraints);
@@ -1391,6 +1500,7 @@ mod tests {
                     .collect(),
             ],
             covered: Type::CONCRETE.to_vec(),
+            same_output: false,
         };
         let mut constraints = vec![
             pair(&[0, 1, 2, 3, 4, 5, 6]),
@@ -1409,7 +1519,7 @@ mod tests {
             .flat_map(|&i| constraints[i].sources.keys().copied())
             .collect();
         assert_eq!(slots, BTreeSet::from([6, 7, 8]));
-        let choices = representatives(6, &domains[6], &constraints);
+        let choices = representatives(6, &domains[6], constraints.iter());
         assert_eq!(choices.len(), 2);
         assert!(choices.contains(&Type::Line));
     }

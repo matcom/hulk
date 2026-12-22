@@ -1092,3 +1092,84 @@ fn projected_operands_must_agree_in_guards_and_bodies() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn matching_extractions_constrain_both_source_parameters() -> TestResult {
+    for (arm, ty, equal, unequal, eof) in [
+        (
+            "None=>false;_=>x! == y!;",
+            "Boolean",
+            "true",
+            "false",
+            "false",
+        ),
+        (
+            "None=>false;_=>x! != y!;",
+            "Boolean",
+            "false",
+            "true",
+            "false",
+        ),
+        (
+            "None=>false;_=>x! < y!;",
+            "Boolean",
+            "false",
+            "true",
+            "false",
+        ),
+        ("Some(_) if x! == y! =>1;_=>0;", "Number", "1", "0", "0"),
+        ("Some(_) if y! == x! =>1;_=>0;", "Number", "1", "0", "0"),
+    ] {
+        let decl = format!("function f(x,y)=>match(if(true)x else y){{{arm}}};");
+        let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+        let f = &tree["functions"][0];
+        for i in 0..2 {
+            assert_eq!(f["parameters"][i]["type"], "Option<String>");
+        }
+        let arms = &f["body"]["arms"];
+        let cmp = if ty == "Boolean" {
+            &arms[1]["body"]
+        } else {
+            &arms[0]["guard"]
+        };
+        for i in 0..2 {
+            assert_eq!(cmp["children"][i]["type"], "String");
+        }
+        let source = format!("{decl}f(readLine(),readLine())");
+        check(&source, "Ada\nAda\n", ty, equal, "")?;
+        check(&source, "Ada\nBen\n", ty, unequal, "")?;
+        check(&source, "", ty, eof, "")?;
+        let error = run(
+            &compile(&source)?,
+            &mut &b"Ada\n"[..],
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+        .err()
+        .ok_or("missing extraction failure")?;
+        assert_eq!(error.code, "empty_option");
+    }
+    let control = "function f(x,y)=>match(if(true)x else y){Some(_) if true =>1;_=>0;};f(readLine(),readLine())";
+    assert_eq!(
+        compile(control)
+            .err()
+            .ok_or("specialized a constant guard")?
+            .code,
+        "ambiguous_parameter"
+    );
+    let distinct = "function f(x,y){
+        match(x){Err(?e)=>let a:ConversionError=e in ();Ok(_)=>();};
+        match(y){Err(?e)=>let b:DivisionByZero=e in ();Ok(_)=>();};
+        x! == y!
+    } f(Int(2),div(4,2))";
+    check(distinct, "", "Boolean", "true", "")?;
+    let ambiguous = "function f(x,y)=>x! == y!;f(Int(2),div(4,2))";
+    assert_eq!(
+        compile(ambiguous)
+            .err()
+            .ok_or("specialized from the call")?
+            .code,
+        "ambiguous_parameter"
+    );
+    check("Int(2)! == div(4,2)!", "", "Boolean", "true", "")
+}
