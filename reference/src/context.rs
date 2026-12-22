@@ -90,29 +90,46 @@ struct Bounds {
     peers: Vec<usize>,
 }
 
-// Matching operands form equivalence classes. Visit each class once and
-// intersect every member's constraints before resolving any member.
-fn singletons(mut bounds: Vec<Bounds>) -> Vec<(usize, Type)> {
-    let mut choices = Vec::new();
+// A later operator can tie parameters used by an earlier match. Label
+// each connected component once, after visiting the complete body.
+fn parameter_classes(bounds: &[Bounds]) -> Vec<usize> {
+    let mut classes: Vec<_> = (0..bounds.len()).collect();
     for start in 0..bounds.len() {
-        let Some(mut common) = bounds[start].allowed.take() else {
+        if classes[start] != start {
             continue;
-        };
-        let mut members = vec![start];
-        let mut pending = std::mem::take(&mut bounds[start].peers);
-        while let Some(slot) = pending.pop() {
-            let Some(types) = bounds[slot].allowed.take() else {
-                continue;
-            };
-            common.retain(|ty| types.contains(ty));
-            members.push(slot);
-            pending.append(&mut bounds[slot].peers);
         }
-        if let [ty] = common.as_slice() {
-            choices.extend(members.into_iter().map(|slot| (slot, ty.clone())));
+        let mut pending = vec![start];
+        while let Some(slot) = pending.pop() {
+            for &peer in &bounds[slot].peers {
+                if classes[peer] != start {
+                    classes[peer] = start;
+                    pending.push(peer);
+                }
+            }
         }
     }
-    choices
+    classes
+}
+
+// Intersect all uses of matching operands before resolving any member.
+fn singletons(bounds: Vec<Bounds>, classes: &[usize]) -> Vec<(usize, Type)> {
+    let mut common: Vec<Option<Vec<Type>>> = vec![None; bounds.len()];
+    for (bound, &class) in bounds.into_iter().zip(classes) {
+        if let Some(types) = bound.allowed {
+            match &mut common[class] {
+                Some(allowed) => allowed.retain(|ty| types.contains(ty)),
+                slot => *slot = Some(types),
+            }
+        }
+    }
+    classes
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, &class)| match common[class].as_deref() {
+            Some([ty]) => Some((slot, ty.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 // Both operands of % must have the type selected by its result.
@@ -129,6 +146,7 @@ struct Context<'a, 's> {
     partial: Option<&'s HashSet<usize>>,
     params: Vec<Option<Type>>,
     bounds: Vec<Bounds>,
+    matches: Vec<(Term, &'s [Arm<'a>])>,
     locals: Vec<(&'a str, Term)>,
     exact: HashSet<usize>,
     callees: HashSet<usize>,
@@ -140,6 +158,7 @@ impl<'a, 's> Context<'a, 's> {
             signatures,
             partial: None,
             bounds: Vec::new(),
+            matches: Vec::new(),
             params,
             locals: Vec::new(),
             exact: HashSet::new(),
@@ -183,19 +202,33 @@ impl<'a, 's> Context<'a, 's> {
 
     // Wait for the signature worklist to settle. A forward call may
     // provide a constructor independently of the parameter being inferred.
-    fn constrain_match(&mut self, subject: &Term, arms: &[Arm]) {
-        if self.partial.is_none() || !subject.incomplete() {
-            return;
-        }
-        let sole_unknown =
-            !subject.pending && subject.params.len() + subject.remainder_params.len() == 1;
+    fn constrain_match(&mut self, subject: &Term, arms: &[Arm], classes: &[usize]) {
+        // A pattern can constrain all the operands of one overload,
+        // but an independent alternative can supply the pattern instead.
+        let mut slots = subject.params.iter().chain(&subject.remainder_params);
+        let sole_unknown = !subject.pending
+            && slots
+                .next()
+                .is_some_and(|&first| slots.all(|&slot| classes[slot] == classes[first]));
+        let mixed =
+            sole_unknown && !subject.params.is_empty() && !subject.remainder_params.is_empty();
         let mut compatible = Vec::new();
         let mut covered = Vec::new();
         for candidate in Type::CONCRETE {
+            // In "if (b) x else x%y", trying the checked remainder
+            // also fixes the other alternative to its operand type.
+            let projected = if mixed {
+                let Some(input) = remainder_input(&candidate) else {
+                    continue;
+                };
+                candidate.join(&input)
+            } else {
+                candidate.clone()
+            };
             let mut coverage = Coverage::default();
             let mut possible = true;
             for arm in arms {
-                if let Ok(pattern) = arm.pattern.check(&candidate, 0) {
+                if let Ok(pattern) = arm.pattern.check(&projected, 0) {
                     coverage.add(&pattern, arm.guard.is_some());
                 } else if sole_unknown
                     && subject
@@ -210,7 +243,7 @@ impl<'a, 's> Context<'a, 's> {
                 }
             }
             if possible {
-                if coverage.complete(&candidate) {
+                if coverage.complete(&projected) {
                     covered.push(candidate.clone());
                 }
                 compatible.push(candidate);
@@ -218,14 +251,17 @@ impl<'a, 's> Context<'a, 's> {
         }
         // When no candidate is covered, retain what the patterns establish
         // so the verifier can diagnose missing arms on a known subject.
-        self.constrain(
-            subject,
-            if covered.is_empty() {
-                &compatible
-            } else {
-                &covered
-            },
-        );
+        let allowed = if covered.is_empty() {
+            &compatible
+        } else {
+            &covered
+        };
+        if mixed {
+            let inputs: Vec<_> = allowed.iter().filter_map(remainder_input).collect();
+            self.restrict(&subject.params, &inputs);
+        } else {
+            self.constrain(subject, allowed);
+        }
     }
 
     fn assignment(&mut self, value: &Term, ty: &Type) {
@@ -254,13 +290,13 @@ impl<'a, 's> Context<'a, 's> {
         }
     }
 
-    fn body(&mut self, decl: &Declaration<'a>) -> Result<Term, Diagnostic> {
+    fn body(&mut self, decl: &'s Declaration<'a>) -> Result<Term, Diagnostic> {
         self.locals
             .extend(decl.params.iter().map(|p| (p.name.text, Term::default())));
         self.visit(&decl.body)
     }
 
-    fn visit(&mut self, node: &Syntax<'a>) -> Result<Term, Diagnostic> {
+    fn visit(&mut self, node: &'s Syntax<'a>) -> Result<Term, Diagnostic> {
         use Type::*;
         let name = node.token.text;
         let base = self.locals.len();
@@ -311,7 +347,7 @@ impl<'a, 's> Context<'a, 's> {
                 let mut subject = self.visit(&node.children[0])?;
                 subject.default_literals();
                 let mut result = Term::default();
-                self.constrain_match(&subject, arms);
+
                 for arm in arms {
                     if let Some((name, ty)) = arm.pattern.bound(subject.known.clone()) {
                         // A whole-value binding refers to the same parameter
@@ -340,6 +376,9 @@ impl<'a, 's> Context<'a, 's> {
                     }
                     result.merge(self.visit(&arm.body)?);
                     self.locals.truncate(base);
+                }
+                if self.partial.is_some() && subject.incomplete() {
+                    self.matches.push((subject, arms));
                 }
                 return Ok(result);
             }
@@ -645,7 +684,7 @@ fn assignment_choices(
         .filter_map(|(i, s)| s.params.iter().any(Option::is_none).then_some(i))
         .collect();
     let mut partial = HashSet::new();
-    let mut bounds = HashMap::new();
+    let mut inferred = HashMap::new();
     while let Some(i) = queue.pop_front() {
         let decl = &module.functions[i];
         let mut ctx = Context::new(signatures, signatures.entries[i].params.clone());
@@ -655,14 +694,18 @@ fn assignment_choices(
         if let Some(result) = &decl.result {
             ctx.require(&body, &annotation(result)?);
         }
-        bounds.insert(i, ctx.bounds);
+        let classes = parameter_classes(&ctx.bounds);
+        for (subject, arms) in std::mem::take(&mut ctx.matches) {
+            ctx.constrain_match(&subject, arms, &classes);
+        }
+        inferred.insert(i, singletons(ctx.bounds, &classes));
         if decl.result.is_none() && body.incomplete() && partial.insert(i) {
             queue.extend(&callers[i]);
         }
     }
     let mut choices = Vec::new();
-    for (i, params) in bounds {
-        for (slot, ty) in singletons(params) {
+    for (i, params) in inferred {
+        for (slot, ty) in params {
             if signatures.entries[i].params[slot].is_none() {
                 choices.push((i, slot, ty));
             }

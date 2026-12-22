@@ -309,3 +309,63 @@ fn coverage_constrains_each_unknown_union_member() -> TestResult {
     )?;
     Ok(())
 }
+
+#[test]
+fn patterns_constrain_one_overload_across_all_operands() -> TestResult {
+    let division = "Result<Int, DivisionByZero>";
+    for (expr, pattern, parameter, subject, y, expected) in [
+        ("x%y", "Ok(_)", "Int", division, 1, "1"),
+        ("x%y", "Ok(_)", "Int", division, 0, "0"),
+        ("x%y", "Err(_)", "Int", division, 1, "0"),
+        ("x%y", "Err(_)", "Int", division, 0, "1"),
+        ("x+y", "0.0", "Number", "Number", 1, "0"),
+        ("x+y", "0.0", "Number", "Number", -2, "1"),
+        ("(x+y)%y", "Ok(_)", "Int", division, 1, "1"),
+    ] {
+        let src = format!("function f(x,y)=>match({expr}){{{pattern}=>1;_=>0;}};f(2,{y})");
+        let tree = serde_json::to_value(compile(&src)?)?;
+        let f = &tree["functions"][0];
+        assert_eq!(f["parameters"][0]["type"], parameter, "{src}");
+        assert_eq!(f["parameters"][1]["type"], parameter, "{src}");
+        assert_eq!(f["body"]["children"][0]["type"], subject, "{src}");
+        check(&src, "", "Number", expected, "")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn only_equivalent_alternatives_share_a_pattern_constraint() -> TestResult {
+    let choose = "match(if(true)x else y){0.0=>1;_=>0;}";
+    for body in [format!("x+y;{choose}"), format!("{choose};x+y")] {
+        check(
+            &format!("function f(x,y){{{body}}}f(0,1)"),
+            "",
+            "Number",
+            "1",
+            "",
+        )?;
+    }
+    for source in [
+        format!("function f(x,y)=>{choose};f(0,1)"),
+        "function f(x,y)=>match(if(true)x+y else 0.0){0.0=>1;_=>0;};f(0,1)".to_owned(),
+        "function f(x,y)=>match(if(true)x%y else g()){Ok(_)=>1;_=>0;};function g()=>div(1,1);f(0,1)".to_owned(),
+    ] {
+        assert_eq!(compile(&source).err().ok_or("specialized an independent alternative")?.code,"ambiguous_parameter","{source}");
+    }
+    Ok(())
+}
+
+#[test]
+fn one_operand_class_can_supply_two_subject_types() -> TestResult {
+    for (selected, value) in [("true", "0"), ("false", "1")] {
+        let src =
+            format!("function f(x,y)=>match(if({selected})x else x%y){{Ok(_)=>1;_=>0;}};f(2,1)");
+        check(&src, "", "Number", value, "")?;
+        let tree = serde_json::to_value(compile(&src)?)?;
+        assert_eq!(
+            tree["functions"][0]["body"]["children"][0]["type"],
+            "Int | Result<Int, DivisionByZero>"
+        );
+    }
+    Ok(())
+}
