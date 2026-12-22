@@ -65,6 +65,42 @@ class BookAdapter(unittest.TestCase):
         )
         return cwd / "target/debug"
 
+    def test_redundant_match_preserves_prompt_rejection(self):
+        binaries = self.build_binaries()
+        cli = binaries / "hulk"
+        adapter = binaries / "examples/book-example"
+
+        def match_slots(slots):
+            subject = " else ".join([f"if(true){v}" for v in slots[:-1]] + [slots[-1]])
+            return f"match({subject}){{Some(_)=>1;None=>2;_=>0;}}"
+
+        names = ["x0", "y0", "x1", "y1", "x2", "y2"]
+        pairs = [match_slots(names[i:i + 2]) for i in range(0, 6, 2)]
+        triangle = [match_slots(edge) for edge in ("ab", "bc", "ca")]
+        extra = match_slots(names + ["a"])
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "case.hulk"
+            for body in (pairs + [extra] + triangle, pairs + triangle + [extra]):
+                source = "function f(" + ",".join(names) + ",a,b,c){" + ";".join(body) + "}()"
+                path.write_text(source)
+                for mode in ("compile", "run", "adapter"):
+                    with self.subTest(mode=mode, last=body[-1] == extra):
+                        command = [adapter] if mode == "adapter" else [cli, mode, path]
+                        request = json.dumps(dict(source=source, stdin="")) if mode == "adapter" else ""
+                        result = subprocess.run(command, input=request, capture_output=True,
+                                                text=True, timeout=1)
+                        self.assertEqual(result.returncode, 0 if mode == "adapter" else 1)
+                        if mode == "run":
+                            self.assertIn("check[ambiguous_parameter]", result.stderr)
+                        elif mode == "compile":
+                            doc = json.loads(result.stdout)
+                            self.assertFalse(doc["ok"])
+                            self.assertEqual(doc["diagnostics"][0]["code"], "ambiguous_parameter")
+                        else:
+                            doc = json.loads(result.stdout)
+                            self.assertEqual(doc["status"], "rejected")
+                            self.assertEqual(doc["error"], "ambiguous_parameter")
+
     @unittest.skipUnless(sys.platform == "linux", "requires Linux RLIMIT_AS")
     def test_inference_through_repeated_match_bindings(self):
         import resource

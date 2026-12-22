@@ -446,6 +446,31 @@ fn propagate(domains: &mut [Vec<Type>], constraints: &[MatchConstraint]) -> Opti
     }
 }
 
+// Once coverage has filtered the domains, types satisfying exactly the
+// same requirements are interchangeable for finding a witness. Keep the
+// original domain for the later check that a choice is unique.
+fn representatives(class: usize, domain: &[Type], constraints: &[MatchConstraint]) -> Vec<Type> {
+    let mut seen = BTreeSet::new();
+    let mut choices = Vec::new();
+    for ty in domain {
+        let mut supplied = Vec::new();
+        for constraint in constraints {
+            if let Some(projections) = constraint.sources.get(&class) {
+                supplied.extend(
+                    constraint
+                        .required
+                        .iter()
+                        .map(|required| MatchConstraint::supplies(projections, ty, required)),
+                );
+            }
+        }
+        if seen.insert(supplied) {
+            choices.push(ty.clone());
+        }
+    }
+    choices
+}
+
 // Search only until a consistent assignment exists. Keep a stack of
 // choices, not a copy of every domain at every level of the search.
 fn witness(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Option<Vec<Vec<Type>>> {
@@ -457,8 +482,8 @@ fn witness(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Option<Vec
             let Some(class) = branch_class(&trial, constraints) else {
                 return Some(trial);
             };
-            for ty in &trial[class] {
-                alternatives.push((path.len(), class, ty.clone()));
+            for ty in representatives(class, &trial[class], constraints) {
+                alternatives.push((path.len(), class, ty));
             }
         }
         let (depth, class, choice) = alternatives.pop()?;
@@ -492,6 +517,46 @@ fn resolve_component(domains: &mut [Vec<Type>], constraints: &[MatchConstraint])
         } else {
             domains[slot].clone_from(&supported[slot]);
         }
+    }
+}
+
+// After propagation each requirement is a disjunction of (class, type)
+// choices. Meeting a smaller disjunction also meets every superset.
+// Process shorter ones first so the result is independent of source order.
+fn remove_implied(domains: &[Vec<Type>], constraints: &mut [MatchConstraint]) {
+    let mut clauses = Vec::new();
+    for (index, constraint) in constraints.iter_mut().enumerate() {
+        for required in std::mem::take(&mut constraint.required) {
+            let mut suppliers = BTreeSet::new();
+            for (&slot, projections) in &constraint.sources {
+                for ty in &domains[slot] {
+                    if MatchConstraint::supplies(projections, ty, &required) {
+                        suppliers.insert((slot, ty));
+                    }
+                }
+            }
+            clauses.push((suppliers, index, required));
+        }
+    }
+    clauses.sort_by_key(|(suppliers, ..)| suppliers.len());
+    // A subset must contain its index key. Look up only clauses that
+    // share a supplier, keeping one representative of equal clauses.
+    let mut by_supplier = BTreeMap::<_, Vec<BTreeSet<_>>>::new();
+    for (suppliers, index, required) in clauses {
+        if suppliers.iter().any(|key| {
+            by_supplier
+                .get(key)
+                .is_some_and(|earlier| earlier.iter().any(|subset| subset.is_subset(&suppliers)))
+        }) {
+            continue;
+        }
+        if let Some(&key) = suppliers
+            .iter()
+            .min_by_key(|key| by_supplier.get(*key).map_or(0, Vec::len))
+        {
+            by_supplier.entry(key).or_default().push(suppliers);
+        }
+        constraints[index].required.push(required);
     }
 }
 
@@ -535,6 +600,7 @@ fn resolve_cycles(domains: &mut [Vec<Type>], mut constraints: Vec<MatchConstrain
     if propagate(domains, &constraints).is_none() {
         return;
     }
+    remove_implied(domains, &mut constraints);
     for matches in cyclic_groups(domains, &mut constraints) {
         // Each group belongs to exactly one component. Renumber its
         // sources locally so trials never copy or visit unrelated groups.
@@ -959,34 +1025,31 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                 let exact_operand = args
                     .iter()
                     .any(|arg| arg.known == Some(Int) && !arg.defaults);
+                // Each operand must admit the same type. Alternatives
+                // within a single operand may have different suppliers.
+                if self.partial.is_some()
+                    && args
+                        .iter()
+                        .any(|arg| !arg.params.is_empty() || !arg.payloads.is_empty())
+                {
+                    let mut allowed = match name {
+                        _ if args.iter().any(|arg| arg.known == Some(Int)) => vec![Int],
+                        "+" | "-" | "*" | "%" => vec![Int, Number],
+                        _ if args.iter().any(|arg| !arg.digits.is_empty()) => vec![Int, Number],
+                        "==" | "!=" => Expected::for_capability(Capability::Equality).types,
+                        _ => Expected::for_capability(Capability::Ordering).types,
+                    };
+                    allowed.retain(|ty| args.iter().all(|arg| arg.admits_operand(ty)));
+                    for arg in &args {
+                        self.restrict_payloads(arg, &allowed);
+                        self.restrict(&arg.params, &allowed);
+                    }
+                }
                 let mut operands = Term::default();
                 for arg in args {
                     operands.merge(arg);
                 }
-                // Unlike separate conditional branches, matching operands
-                // depend on one another before literal defaulting.
-                if self.partial.is_some()
-                    && (!operands.params.is_empty() || !operands.payloads.is_empty())
-                {
-                    let mut allowed = match name {
-                        // A known Int branch rules out Number for matching
-                        // parameters. Revisit the literals once they resolve.
-                        _ if operands.known == Some(Int) => vec![Int],
-                        "+" | "-" | "*" | "%" => vec![Int, Number],
-                        _ if !operands.digits.is_empty() => vec![Int, Number],
-                        "==" | "!=" => Expected::for_capability(Capability::Equality).types,
-                        _ => Expected::for_capability(Capability::Ordering).types,
-                    };
-                    // A reachable payload must come from at least one
-                    // supplier. Its possible types constrain the other
-                    // operand too, even before we know which source wins.
-                    if operands.known.is_none() {
-                        allowed.retain(|ty| operands.admits_operand(ty));
-                    }
-                    self.restrict_payloads(&operands, &allowed);
-                    self.restrict(&operands.params, &allowed);
-                    self.tie_operands(&operands.params);
-                }
+                self.tie_operands(&operands.params);
                 // Checked integer remainders support neither arithmetic
                 // nor comparison, including equality.
                 if !operands.remainder_params.is_empty() {
@@ -1310,6 +1373,45 @@ mod tests {
                 BTreeSet::from([7, 8])
             ]
         );
+    }
+
+    #[test]
+    fn implied_match_does_not_connect_pairs_to_a_triangle() {
+        let domains = vec![Type::CONCRETE.to_vec(); 9];
+        let pair = |slots: &[usize]| MatchConstraint {
+            sources: slots
+                .iter()
+                .map(|&slot| (slot, BTreeSet::from([Projection::Direct])))
+                .collect(),
+            required: vec![
+                vec![Type::Line],
+                Type::CONCRETE
+                    .into_iter()
+                    .filter(|ty| *ty != Type::Line)
+                    .collect(),
+            ],
+            covered: Type::CONCRETE.to_vec(),
+        };
+        let mut constraints = vec![
+            pair(&[0, 1, 2, 3, 4, 5, 6]),
+            pair(&[0, 1]),
+            pair(&[2, 3]),
+            pair(&[4, 5]),
+            pair(&[6, 7]),
+            pair(&[7, 8]),
+            pair(&[8, 6]),
+        ];
+        remove_implied(&domains, &mut constraints);
+        let groups = cyclic_groups(&domains, &mut constraints);
+        assert_eq!(groups.len(), 1);
+        let slots: BTreeSet<_> = groups[0]
+            .iter()
+            .flat_map(|&i| constraints[i].sources.keys().copied())
+            .collect();
+        assert_eq!(slots, BTreeSet::from([6, 7, 8]));
+        let choices = representatives(6, &domains[6], &constraints);
+        assert_eq!(choices.len(), 2);
+        assert!(choices.contains(&Type::Line));
     }
 
     #[test]

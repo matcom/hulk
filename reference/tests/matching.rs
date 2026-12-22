@@ -1045,3 +1045,50 @@ fn projected_remainder_cannot_supply_a_floating_pattern() -> TestResult {
         "",
     )
 }
+
+#[test]
+fn projected_operands_must_agree_in_guards_and_bodies() -> TestResult {
+    for equality in ["v==y!", "y! ==v"] {
+        for (arms, result, success, failure) in [
+            (
+                format!("None=>();Ok(?v)=>{equality};Err(?e)=>let a:DivisionByZero=e in ();_=>();"),
+                "Boolean | Unit",
+                "true",
+                "()",
+            ),
+            (
+                format!(
+                    "None=>1;Ok(?v) if {equality} =>2;Err(?e)=>let a:DivisionByZero=e in 3;_=>0;"
+                ),
+                "Number",
+                "2",
+                "3",
+            ),
+        ] {
+            let decl = format!("function f(x,y)=>match(if(false)x else y){{{arms}}};");
+            let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+            let f = &tree["functions"][0];
+            assert_eq!(f["parameters"][0]["type"], "Option<String>");
+            assert_eq!(f["parameters"][1]["type"], "Result<Int, DivisionByZero>");
+            assert_eq!(f["result"], result);
+            for (divisor, value) in [(1, success), (0, failure)] {
+                check(
+                    &format!("{decl}f(readLine(),div(2,{divisor}))"),
+                    "",
+                    result,
+                    value,
+                    "",
+                )?;
+            }
+            let control = decl.replace(equality, "true") + "f(readLine(),div(2,1))";
+            assert_eq!(
+                compile(&control)
+                    .err()
+                    .ok_or("specialized a permutation")?
+                    .code,
+                "ambiguous_parameter"
+            );
+        }
+    }
+    Ok(())
+}
