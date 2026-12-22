@@ -181,8 +181,11 @@ Boolean, Unit, Range, Option<String>, the three concrete Result types
 below and their error types. The compiler infers unions. It resolves integer
 literal contexts before checking the tree. It reads exact digits from the
 source token. A later use cannot change a binding's inferred type.
-The postfix extraction operator leaves its operand's type unchanged
-during inference. It reports `failed_result` on an Err at runtime.
+Postfix extraction requires one concrete Option or Result type for its
+operand. When a branch fixes that type, every other branch must have the
+same type. For example, in `match(b){true=>x;false=>readLine();}!`,
+`x` must be `Option<String>` and the extraction yields a String. An Err
+stops execution with `failed_result`.
 
 The exact integer operations use arbitrary precision. A range stores three
 integers and each traversal keeps its own current value. The evaluator

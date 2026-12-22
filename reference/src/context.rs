@@ -83,6 +83,24 @@ impl Term {
             || !self.payloads.is_empty()
     }
 
+    // A local initializer or a different declaration fixes its own
+    // slots. Keep the possible outputs without forwarding constraints
+    // from the use site back into those slots.
+    fn include_independent_slots(&mut self, source: &Term) {
+        if !source.params.is_empty() {
+            self.pending = true;
+            return;
+        }
+        let mut projections: BTreeSet<_> = source.payloads.iter().map(|&(_, p)| p).collect();
+        if !source.remainder_params.is_empty() {
+            projections.insert(Projection::Remainder);
+        }
+        for projection in projections {
+            self.possible
+                .extend(Type::CONCRETE.iter().filter_map(|ty| projection.output(ty)));
+        }
+    }
+
     // Only independent integer literals default. In particular x + 1
     // cannot supply Number as evidence about x.
     fn default_literals(&mut self) {
@@ -226,6 +244,32 @@ impl MatchConstraint {
         }
     }
 
+    fn supplies(projections: &BTreeSet<Projection>, input: &Type, required: &[Type]) -> bool {
+        projections
+            .iter()
+            .any(|p| p.output(input).is_some_and(|ty| required.contains(&ty)))
+    }
+
+    // Coverage has already filtered every domain. A requirement
+    // guaranteed by one source cannot couple choices, and sources
+    // unable to supply any remaining requirement are independent.
+    fn prune(&mut self, domains: &[Vec<Type>]) {
+        self.required.retain(|required| {
+            !self.sources.iter().any(|(&slot, projections)| {
+                domains[slot]
+                    .iter()
+                    .all(|input| Self::supplies(projections, input, required))
+            })
+        });
+        self.sources.retain(|&slot, projections| {
+            self.required.iter().any(|required| {
+                domains[slot]
+                    .iter()
+                    .any(|input| Self::supplies(projections, input, required))
+            })
+        });
+    }
+
     // A class chooses one input type for all its projections. Track
     // which distinct pattern requirements remain after each choice.
     // Identical sets of unmet requirements share a state, regardless of how many parameter
@@ -239,12 +283,7 @@ impl MatchConstraint {
             missing
                 .iter()
                 .copied()
-                .filter(|&i| {
-                    !projections.iter().any(|p| {
-                        p.output(input)
-                            .is_some_and(|ty| self.required[i].contains(&ty))
-                    })
-                })
+                .filter(|&i| !Self::supplies(projections, input, &self.required[i]))
                 .collect::<Vec<_>>()
         };
         let mut reachable = BTreeSet::from([(0..self.required.len()).collect::<Vec<_>>()]);
@@ -413,7 +452,10 @@ fn resolve_component(domains: &mut [Vec<Type>], constraints: &[MatchConstraint])
     }
 }
 
-fn cyclic_groups(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec<Vec<usize>> {
+fn cyclic_groups(domains: &[Vec<Type>], constraints: &mut [MatchConstraint]) -> Vec<Vec<usize>> {
+    for constraint in constraints.iter_mut() {
+        constraint.prune(domains);
+    }
     let edges = graph(domains, constraints);
     let mut groups = Vec::new();
     let mut visited = vec![false; edges.len()];
@@ -449,7 +491,7 @@ fn resolve_cycles(domains: &mut [Vec<Type>], mut constraints: Vec<MatchConstrain
     if propagate(domains, &constraints).is_none() {
         return;
     }
-    for matches in cyclic_groups(domains, &constraints) {
+    for matches in cyclic_groups(domains, &mut constraints) {
         // Each match belongs to exactly one component. Renumber its
         // sources locally so trials never copy or visit unrelated groups.
         let mut slots = BTreeMap::new();
@@ -549,6 +591,17 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
         }
     }
 
+    fn tie_operands(&mut self, slots: &BTreeSet<usize>) {
+        if self.partial.is_some()
+            && let Some(&first) = slots.first()
+        {
+            for &peer in slots.iter().skip(1) {
+                self.bounds[first].peers.push(peer);
+                self.bounds[peer].peers.push(first);
+            }
+        }
+    }
+
     fn restrict_payloads(&mut self, value: &Term, allowed: &[Type]) {
         if self.partial.is_none() {
             return;
@@ -633,22 +686,21 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                 ..
             } => {
                 let init = self.visit(&node.children[0])?;
-                let (ty, pending) = if let Some(token) = hint {
+                let binding = if let Some(token) = hint {
                     let ty = annotation(token)?;
                     self.require(&init, &ty);
-                    (Some(ty), false)
+                    Term::fixed(ty)
                 } else {
-                    let pending = init.incomplete();
-                    (init.finish(), pending)
-                };
-                self.locals.push((
-                    name,
-                    Term {
-                        known: ty,
-                        pending,
+                    let mut binding = Term {
+                        pending: init.pending || !init.calls.is_empty(),
+                        possible: init.possible.clone(),
                         ..Term::default()
-                    },
-                ));
+                    };
+                    binding.include_independent_slots(&init);
+                    binding.known = init.finish();
+                    binding
+                };
+                self.locals.push((name, binding));
                 return Ok(Term::default());
             }
             Form::Match(ref arms) => {
@@ -668,7 +720,20 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                             Term::fixed(fixed)
                         } else {
                             let mut payloads = BTreeSet::new();
+                            let mut possible = BTreeSet::new();
                             if let Some(tag) = Tag::named(arm.pattern.token.text) {
+                                // Even an unknown recursive supplier can
+                                // only contribute payloads of this tag.
+                                possible.extend(
+                                    tag.subjects()
+                                        .iter()
+                                        .filter(|ty| {
+                                            subject.pending
+                                                || !subject.calls.is_empty()
+                                                || subject.possible.contains(ty)
+                                        })
+                                        .filter_map(|ty| tag.payload(ty)),
+                                );
                                 payloads.extend(
                                     subject
                                         .params
@@ -685,9 +750,7 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                             Term {
                                 known: ty,
                                 payloads,
-                                // The projection already represents parameter choices.
-                                // Only an independent unknown can supply another type.
-                                pending: subject.pending || !subject.calls.is_empty(),
+                                possible,
                                 ..Term::default()
                             }
                         };
@@ -803,9 +866,15 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                 if !input.params.is_empty() {
                     let sums: Vec<_> = Type::CONCRETE
                         .into_iter()
-                        .filter(|ty| Projection::Extract.output(ty).is_some())
+                        .filter(|ty| {
+                            Projection::Extract.output(ty).is_some()
+                                && input.known.as_ref().is_none_or(|known| known == ty)
+                        })
                         .collect();
+                    // Extraction requires one concrete sum across every
+                    // branch, even for sums with the same success type.
                     self.restrict(&input.params, &sums);
+                    self.tie_operands(&input.params);
                     value
                         .payloads
                         .extend(input.params.iter().map(|&slot| (slot, Projection::Extract)));
@@ -880,12 +949,7 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                     }
                     self.restrict_payloads(&operands, &allowed);
                     self.restrict(&operands.params, &allowed);
-                    if let Some(&first) = operands.params.first() {
-                        for &peer in operands.params.iter().skip(1) {
-                            self.bounds[first].peers.push(peer);
-                            self.bounds[peer].peers.push(first);
-                        }
-                    }
+                    self.tie_operands(&operands.params);
                 }
                 // Checked integer remainders support neither arithmetic
                 // nor comparison, including equality.
@@ -1093,11 +1157,8 @@ fn assignment_choices(
                     subject.params.extend(&body.params);
                     subject.payloads.extend(&body.payloads);
                     subject.remainder_params.extend(&body.remainder_params);
-                } else if !body.params.is_empty()
-                    || !body.remainder_params.is_empty()
-                    || !body.payloads.is_empty()
-                {
-                    subject.pending = true;
+                } else {
+                    subject.include_independent_slots(body);
                 }
             }
         }
@@ -1116,20 +1177,35 @@ mod tests {
 
     #[test]
     fn independent_cycles_have_disjoint_trial_sets() {
-        let mut domains = vec![vec![Type::Number, Type::Int]; 7];
-        domains[6] = vec![Type::Int];
-        let constraints: Vec<_> = [0, 2, 4, 0, 2]
+        let mut domains = vec![vec![Type::Number, Type::Int]; 8];
+        domains[6] = vec![Type::Line];
+        domains[7] = vec![
+            Type::Line,
+            Type::Division,
+            Type::Conversion,
+            Type::SteppedRange,
+        ];
+        let mut constraints: Vec<_> = [0, 2, 4, 0, 2]
             .into_iter()
             .map(|start| MatchConstraint {
-                sources: [start, start + 1, 6]
+                sources: [start, start + 1, 6, 7]
                     .into_iter()
-                    .map(|slot| (slot, BTreeSet::from([Projection::Remainder])))
+                    .map(|slot| {
+                        (
+                            slot,
+                            BTreeSet::from([if slot >= 6 {
+                                Projection::Extract
+                            } else {
+                                Projection::Remainder
+                            }]),
+                        )
+                    })
                     .collect(),
-                required: vec![vec![Type::Number]],
-                covered: vec![Type::Number, Type::Division],
+                required: vec![vec![Type::Number], vec![Type::Division]],
+                covered: Type::CONCRETE.to_vec(),
             })
             .collect();
-        let mut groups = cyclic_groups(&domains, &constraints);
+        let mut groups = cyclic_groups(&domains, &mut constraints);
         for group in &mut groups {
             group.sort_unstable();
         }

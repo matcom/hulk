@@ -874,3 +874,119 @@ fn mutual_calls_forward_the_original_match_source() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn let_preserves_extraction_outputs_without_specializing_the_initializer() -> TestResult {
+    let decl = "function f(x)=>match(if(true)x else (let a=x! in a)){Some(_)=>1;_=>0;};";
+    let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+    assert_eq!(
+        tree["functions"][0]["parameters"][0]["type"],
+        "Option<String>"
+    );
+    let call = format!("{decl}f(readLine())");
+    check(&call, "Ada\n", "Number", "1", "")?;
+    check(&call, "", "Number", "0", "")?;
+    let other = call.replace("true", "false");
+    check(&other, "Ada\n", "Number", "0", "")?;
+    empty_option(&other)?;
+    for src in [
+        call.replace("x!", "readLine()"),
+        "function f(x)=>let a=x! in a==\"\";()".into(),
+    ] {
+        assert_eq!(
+            compile(&src).err().ok_or("specialized initializer")?.code,
+            "ambiguous_parameter"
+        );
+    }
+    Ok(())
+}
+
+fn empty_option(source: &str) -> TestResult {
+    let program = compile(source)?;
+    let error = run(&program, &mut &b""[..], &mut Vec::new(), &mut Vec::new())
+        .err()
+        .ok_or("extraction succeeded at EOF")?;
+    assert_eq!(error.code, "empty_option");
+    Ok(())
+}
+
+#[test]
+fn recursive_payloads_only_supply_their_possible_types() -> TestResult {
+    let result = "Option<String> | Result<Int, ConversionError>";
+    for tag in ["Ok", "Err"] {
+        let decl = format!(
+            "function f(x)=>match(if(true)x else match(f(x)){{{tag}(?v)=>v;_=>();}}){{Some(_)=>x;_=>Int(1);}};"
+        );
+        let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+        assert_eq!(
+            tree["functions"][0]["parameters"][0]["type"],
+            "Option<String>"
+        );
+        assert_eq!(tree["functions"][0]["result"], result);
+        let call = format!("{decl}f(readLine())");
+        check(&call, "Ada\n", result, r#"Some("Ada")"#, "")?;
+        check(&call, "", result, "Ok(1)", "")?;
+        let independent = call.replace("_=>();", "_=>readLine();");
+        assert_eq!(
+            compile(&independent)
+                .err()
+                .ok_or("ignored independent Option")?
+                .code,
+            "ambiguous_parameter"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn extraction_requires_the_same_concrete_sum_across_arms() -> TestResult {
+    for (known, input, arg, result, value) in [
+        (
+            "readLine()",
+            "Option<String>",
+            "readLine()",
+            "String",
+            "Ada",
+        ),
+        (
+            "div(1,1)",
+            "Result<Int, DivisionByZero>",
+            "div(9,3)",
+            "Int",
+            "3",
+        ),
+    ] {
+        for arms in [
+            format!("true=>x;false=>{known};"),
+            format!("false=>{known};true=>x;"),
+        ] {
+            let decl = format!("function f(x)=>match(true){{{arms}}}!;");
+            let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+            assert_eq!(tree["functions"][0]["parameters"][0]["type"], input);
+            let call = format!("{decl}f({arg})");
+            check(&call, "Ada\n", result, value, "")?;
+            if known == "readLine()" {
+                empty_option(&call)?;
+            }
+        }
+    }
+    let linked = "function f(x,y){match(x){Some(_)=>1;_=>0;};match(false){true=>x;false=>y;}!}f(readLine(),readLine())";
+    check(linked, "first\nsecond\n", "String", "second", "")?;
+    let mixed = "match(true){true=>div(1,1);false=>Int(1);}!";
+    assert_eq!(
+        compile(mixed)
+            .err()
+            .ok_or("extracted a union of distinct results")?
+            .code,
+        "operand_type"
+    );
+    let ambiguous = "function f(x,y)=>match(true){true=>x;false=>y;}!;f(readLine(),readLine())";
+    assert_eq!(
+        compile(ambiguous)
+            .err()
+            .ok_or("specialized extraction from arguments")?
+            .code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}

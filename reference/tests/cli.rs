@@ -409,3 +409,22 @@ fn function_documents_and_failures() -> TestResult {
     assert!(String::from_utf8(output.stderr)?.contains("1:30: runtime[empty_option]"));
     Ok(())
 }
+
+#[test]
+fn shared_extraction_does_not_hide_an_inconsistent_triangle() -> TestResult {
+    let pair = |u: &str, v: &str| {
+        format!("match(if(true)z! else if(true){u}%1 else {v}%1){{Ok(_)=>1;0.0=>2;_=>0;}}")
+    };
+    let mut params = String::from("z,a,b,c");
+    let mut pairs = Vec::new();
+    for i in 0..10 {
+        params.push_str(&format!(",x{i},y{i}"));
+        pairs.push(pair(&format!("x{i}"), &format!("y{i}")));
+    }
+    let pairs = pairs.join(";");
+    let triangle = [pair("a", "b"), pair("b", "c"), pair("c", "a")].join(";");
+    let source = format!("function f({params}){{{pairs};{triangle};{pairs}}}()");
+    let doc = report(Some(source.as_bytes()), 1)?;
+    assert_eq!(doc["diagnostics"][0]["code"], "ambiguous_parameter");
+    Ok(())
+}
