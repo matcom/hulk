@@ -215,9 +215,9 @@ impl MatchConstraint {
     // Identical sets of unmet requirements share a state, regardless of how many parameter
     // assignments led there. The built-in patterns have a fixed number
     // of distinct candidate lists, independent of the number of arms.
-    fn narrow_suppliers(&self, domains: &mut [Vec<Type>]) -> bool {
+    fn narrow_suppliers(&self, domains: &mut [Vec<Type>]) -> Option<bool> {
         if self.required.is_empty() {
-            return false;
+            return Some(false);
         }
         let remaining = |missing: &[usize], projections: &BTreeSet<Projection>, input: &Type| {
             missing
@@ -246,7 +246,7 @@ impl MatchConstraint {
         // Keep only transitions on a path that satisfies every arm.
         // Leave inconsistent programs to the verifier for diagnostics.
         if !reachable.contains(&Vec::new()) {
-            return false;
+            return None;
         }
         let mut viable = BTreeSet::from([Vec::new()]);
         let mut changed = false;
@@ -267,11 +267,11 @@ impl MatchConstraint {
             changed |= before != domain.len();
             viable = previous;
         }
-        changed
+        Some(changed)
     }
 
-    fn narrow(&self, domains: &mut [Vec<Type>]) -> bool {
-        let mut changed = self.narrow_suppliers(domains);
+    fn narrow(&self, domains: &mut [Vec<Type>]) -> Option<bool> {
+        let mut changed = self.narrow_suppliers(domains)?;
         for (&class, projections) in &self.sources {
             let domain = &mut domains[class];
             let covered = |input: &Type| {
@@ -281,13 +281,90 @@ impl MatchConstraint {
             };
             // Keep a known but uncovered subject for the verifier to
             // diagnose at the match rather than at its parameter.
-            if domain.iter().any(&covered) {
-                let before = domain.len();
-                domain.retain(covered);
-                changed |= before != domain.len();
+            if !domain.iter().any(&covered) {
+                return None;
+            }
+            let before = domain.len();
+            domain.retain(covered);
+            changed |= before != domain.len();
+        }
+        Some(changed)
+    }
+}
+
+// Propagation alone can lose correlations around a cycle. Remove leaf
+// classes and matches from the bipartite graph to find the classes that
+// still link unresolved choices. A single wide match needs no trials.
+fn cyclic_classes(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec<usize> {
+    let count = domains.len();
+    let mut edges = vec![Vec::new(); count + constraints.len()];
+    for (i, c) in constraints.iter().enumerate() {
+        if c.required.is_empty() {
+            continue;
+        }
+        for &slot in c.sources.keys() {
+            if domains[slot].len() > 1 {
+                edges[slot].push(count + i);
+                edges[count + i].push(slot);
             }
         }
-        changed
+    }
+    let mut degrees: Vec<_> = edges.iter().map(Vec::len).collect();
+    let mut leaves: Vec<_> = (0..edges.len()).filter(|&i| degrees[i] == 1).collect();
+    while let Some(i) = leaves.pop() {
+        degrees[i] = 0;
+        for &other in &edges[i] {
+            if degrees[other] > 0 {
+                degrees[other] -= 1;
+                if degrees[other] == 1 {
+                    leaves.push(other);
+                }
+            }
+        }
+    }
+    (0..count).filter(|&i| degrees[i] > 1).collect()
+}
+
+// Every changing pass removes at least one type. None means that a
+// required pattern has no possible supplier under these choices.
+fn propagate(domains: &mut [Vec<Type>], constraints: &[MatchConstraint]) -> Option<()> {
+    loop {
+        let mut changed = false;
+        for constraint in constraints {
+            changed |= constraint.narrow(domains)?;
+        }
+        if !changed {
+            return Some(());
+        }
+    }
+}
+
+fn resolve_cycles(domains: &mut [Vec<Type>], constraints: &[MatchConstraint]) {
+    while propagate(domains, constraints).is_some() {
+        let mut changed = false;
+        for class in cyclic_classes(domains, constraints) {
+            // Condition on one choice at a time. Never recurse into
+            // further trials or enumerate the product of the domains.
+            let mut supported = Vec::new();
+            for ty in &domains[class] {
+                let mut trial = domains.to_vec();
+                trial[class] = vec![ty.clone()];
+                if propagate(&mut trial, constraints).is_some() {
+                    supported.push(ty.clone());
+                }
+            }
+            if supported.is_empty() {
+                return;
+            }
+            if supported.len() != domains[class].len() {
+                domains[class] = supported;
+                changed = true;
+                break;
+            }
+        }
+        if !changed {
+            break;
+        }
     }
 }
 
@@ -304,17 +381,7 @@ fn singletons(bounds: Vec<Bounds>, matches: &[(Term, &[Arm])]) -> Vec<(usize, Ty
         .iter()
         .map(|(subject, arms)| MatchConstraint::new(subject, arms, &classes))
         .collect();
-    // Removing a candidate can leave a unique supplier in another
-    // arm or match. Every changing pass removes at least one type.
-    loop {
-        let mut changed = false;
-        for constraint in &constraints {
-            changed |= constraint.narrow(&mut domains);
-        }
-        if !changed {
-            break;
-        }
-    }
+    resolve_cycles(&mut domains, &constraints);
     classes
         .iter()
         .enumerate()
@@ -654,7 +721,7 @@ impl<'a, 's> Context<'a, 's> {
                 if self.partial.is_some()
                     && (!operands.params.is_empty() || !operands.payloads.is_empty())
                 {
-                    let allowed = match name {
+                    let mut allowed = match name {
                         // A known Int branch rules out Number for matching
                         // parameters. Revisit the literals once they resolve.
                         _ if operands.known == Some(Int) => vec![Int],
@@ -663,6 +730,21 @@ impl<'a, 's> Context<'a, 's> {
                         "==" | "!=" => Expected::for_capability(Capability::Equality).types,
                         _ => Expected::for_capability(Capability::Ordering).types,
                     };
+                    // A reachable payload must come from at least one
+                    // supplier. Its possible types constrain the other
+                    // operand too, even before we know which source wins.
+                    if !operands.pending
+                        && operands.known.is_none()
+                        && !operands.payloads.is_empty()
+                    {
+                        allowed.retain(|ty| {
+                            operands.payloads.iter().any(|(_, projection)| {
+                                Type::CONCRETE
+                                    .iter()
+                                    .any(|input| projection.output(input).as_ref() == Some(ty))
+                            })
+                        });
+                    }
                     self.restrict_payloads(&operands, &allowed);
                     self.restrict(&operands.params, &allowed);
                     if let Some(&first) = operands.params.first() {

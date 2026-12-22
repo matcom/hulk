@@ -708,3 +708,58 @@ fn blocks_check_each_alias_use_and_forward_only_the_last_term() -> TestResult {
     );
     check(source, "", "Int", "2", "")
 }
+
+#[test]
+fn matching_operands_constrain_all_ok_suppliers() -> TestResult {
+    for (left, first) in [("x%1", "f(2,2)"), ("x", "f(0,2)")] {
+        for equality in ["v==y", "y==v"] {
+            for (cond, call, value) in [("true", first, "2"), ("false", "f(2,0)", "1")] {
+                let decl = format!(
+                    "function f(x,y)=>match(if({cond}){left} else y%1){{Ok(?v) if {equality}=>1;0.0=>2;_=>0;}};"
+                );
+                let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+                let f = &tree["functions"][0];
+                assert_eq!(f["parameters"][0]["type"], "Number");
+                assert_eq!(f["parameters"][1]["type"], "Int");
+                assert_eq!(f["body"]["arms"][0]["pattern"]["argument"]["type"], "Int");
+                check(&format!("{decl}{call}"), "", "Number", value, "")?;
+                let ambiguous = decl.replace(equality, "true") + call;
+                assert_eq!(
+                    compile(&ambiguous)
+                        .err()
+                        .ok_or("specialized a constant guard")?
+                        .code,
+                    "ambiguous_parameter"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn cycles_preserve_correlations_between_operand_classes() -> TestResult {
+    let a = "match(if(true)x%1 else y%1){Ok(_)=>1;0.0=>2;_=>0;}";
+    let b = "match(if(true)y%1 else z%1){Ok(_)=>1;0.0=>2;_=>0;}";
+    let c = "match(if(true)x%1 else z%1){Ok(_)=>1;_=>0;}";
+    for (first, second, last, expected) in [(a, b, c, "1"), (c, b, a, "1"), (a, c, b, "2")] {
+        let decl = format!("function f(x,y,z){{{first};{second};{last}}}");
+        let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+        let params = &tree["functions"][0]["parameters"];
+        for (slot, ty) in ["Int", "Number", "Int"].into_iter().enumerate() {
+            assert_eq!(params[slot]["type"], ty);
+        }
+        check(&format!("{decl}f(2,2,2)"), "", "Number", expected, "")?;
+    }
+    for body in [format!("{a};{b}"), format!("{a};{b};{a}")] {
+        let ambiguous = format!("function f(x,y,z){{{body}}}f(2,2,2)");
+        assert_eq!(
+            compile(&ambiguous)
+                .err()
+                .ok_or("guessed a cyclic solution")?
+                .code,
+            "ambiguous_parameter"
+        );
+    }
+    Ok(())
+}
