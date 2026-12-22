@@ -72,11 +72,42 @@ impl Term {
     }
 }
 
+#[derive(Default)]
+struct Bounds {
+    allowed: Option<Vec<Type>>,
+    peers: Vec<usize>,
+}
+
+// Matching operands form equivalence classes. Visit each class once and
+// intersect every member's constraints before resolving any member.
+fn singletons(mut bounds: Vec<Bounds>) -> Vec<(usize, Type)> {
+    let mut choices = Vec::new();
+    for start in 0..bounds.len() {
+        let Some(mut common) = bounds[start].allowed.take() else {
+            continue;
+        };
+        let mut members = vec![start];
+        let mut pending = std::mem::take(&mut bounds[start].peers);
+        while let Some(slot) = pending.pop() {
+            let Some(types) = bounds[slot].allowed.take() else {
+                continue;
+            };
+            common.retain(|ty| types.contains(ty));
+            members.push(slot);
+            pending.append(&mut bounds[slot].peers);
+        }
+        if let [ty] = common.as_slice() {
+            choices.extend(members.into_iter().map(|slot| (slot, ty.clone())));
+        }
+    }
+    choices
+}
+
 struct Context<'a, 's> {
     signatures: &'s Signatures<'a>,
     partial: Option<&'s HashSet<usize>>,
     params: Vec<Option<Type>>,
-    bounds: Vec<Option<Vec<Type>>>,
+    bounds: Vec<Bounds>,
     locals: Vec<(&'a str, Option<Type>, bool)>,
     exact: HashSet<usize>,
     callees: HashSet<usize>,
@@ -102,7 +133,7 @@ impl<'a, 's> Context<'a, 's> {
             return;
         }
         for &slot in slots {
-            match &mut self.bounds[slot] {
+            match &mut self.bounds[slot].allowed {
                 Some(types) => types.retain(|ty| allowed.contains(ty)),
                 bound => *bound = Some(allowed.to_vec()),
             }
@@ -232,7 +263,20 @@ impl<'a, 's> Context<'a, 's> {
             });
         }
         Ok(match name {
-            "(" | "debug" | "{" | "let" => last(&mut args),
+            "(" | "{" | "let" => last(&mut args),
+            "print" | "debug" | "@" | "@@" => {
+                if self.partial.is_some() {
+                    let allowed = Expected::for_capability(Capability::Printing).types;
+                    for arg in &args {
+                        self.restrict(&arg.params, &allowed);
+                    }
+                }
+                match name {
+                    "debug" => last(&mut args),
+                    "print" => Term::fixed(Unit),
+                    _ => Term::fixed(String),
+                }
+            }
             "if" => {
                 let mut result = last(&mut args);
                 for (i, term) in args.into_iter().enumerate() {
@@ -269,8 +313,6 @@ impl<'a, 's> Context<'a, 's> {
             },
             "true" | "false" => Term::fixed(Boolean),
             "readLine" => Term::fixed(Line),
-            "print" => Term::fixed(Unit),
-            "@" | "@@" => Term::fixed(String),
             "&" | "|" | "/" | "^" | "Int" | "Number" | "range" | "div" => {
                 let (input, output) = match name {
                     "&" | "|" => (Boolean, Boolean),
@@ -305,6 +347,10 @@ impl<'a, 's> Context<'a, 's> {
                         _ => Expected::for_capability(Capability::Ordering).types,
                     };
                     self.restrict(&operands.params, &allowed);
+                    for pair in operands.params.windows(2) {
+                        self.bounds[pair[0]].peers.push(pair[1]);
+                        self.bounds[pair[1]].peers.push(pair[0]);
+                    }
                 }
                 // Checked integer remainders support neither arithmetic
                 // nor comparison, including equality.
@@ -478,7 +524,7 @@ fn assignment_choices(
         let decl = &module.functions[i];
         let mut ctx = Context::new(signatures, signatures.entries[i].params.clone());
         ctx.partial = Some(&partial);
-        ctx.bounds.resize(ctx.params.len(), None);
+        ctx.bounds.resize_with(ctx.params.len(), Bounds::default);
         let body = ctx.body(decl)?;
         bounds.insert(i, ctx.bounds);
         if decl.result.is_none() && body.incomplete() && partial.insert(i) {
@@ -487,11 +533,9 @@ fn assignment_choices(
     }
     let mut choices = Vec::new();
     for (i, params) in bounds {
-        for (slot, bound) in params.into_iter().enumerate() {
-            if signatures.entries[i].params[slot].is_none()
-                && let Some([ty]) = bound.as_deref()
-            {
-                choices.push((i, slot, ty.clone()));
+        for (slot, ty) in singletons(params) {
+            if signatures.entries[i].params[slot].is_none() {
+                choices.push((i, slot, ty));
             }
         }
     }

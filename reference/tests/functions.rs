@@ -331,3 +331,78 @@ fn only_floating_remainders_support_equality() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn matching_operands_share_all_their_bounds() -> TestResult {
+    let head =
+        r#"function f(x,y) => let mut a=if(true) 1 else "", mut b=if(true) 1 else false in "#;
+    for body in [
+        "{a:=x; b:=y; x==y}",
+        "{b:=y; a:=x; y==x}",
+        "{x==y; b:=y; a:=x; x==y}",
+    ] {
+        let declaration = format!("{head}{body};");
+        let tree = serde_json::to_value(compile(&format!("{declaration} 0"))?)?;
+        for slot in 0..2 {
+            assert_eq!(tree["functions"][0]["parameters"][slot]["type"], "Number");
+        }
+        check(&format!("{declaration} f(4,4)"), "Boolean", "true", "")?;
+    }
+    check(
+        &format!(
+            "{}{{y==z; a:=x; x==y; b:=z; z!=x}}; f(4,4,5)",
+            head.replace("x,y", "x,y,z")
+        ),
+        "Boolean",
+        "true",
+        "",
+    )?;
+    for decl in [
+        "function f(x,y) => x==y".to_string(),
+        format!("{}{{a:=x; b:=y; x==y}}", head.replace("false", "\"\"")),
+    ] {
+        assert_eq!(
+            compile(&format!("{decl}; f(4,4)"))
+                .err()
+                .ok_or("specialized comparison")?
+                .code,
+            "ambiguous_parameter"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn printability_filters_each_operand_independently() -> TestResult {
+    for (expr, ty, value, out, err) in [
+        ("print(x)", "Unit", "()", "4\n", ""),
+        ("x @ \"\"", "String", "4", "", ""),
+        ("\"\" @@ x", "String", " 4", "", ""),
+        ("debug(x)", "Number", "4", "", "x = 4\n"),
+    ] {
+        let source = format!(
+            "function f(x) => let mut a=if(true) 1 else readLine() in {{a:=x; {expr}}}; f(4)"
+        );
+        let program = compile(&source)?;
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let actual = run(&program, &mut &b""[..], &mut stdout, &mut stderr)?;
+        assert_eq!(program.result_type().to_string(), ty);
+        assert_eq!(actual.to_string(), value);
+        assert_eq!(stdout, out.as_bytes());
+        assert_eq!(stderr, err.as_bytes());
+        assert_eq!(
+            compile(&source.replace("readLine()", "\"\""))
+                .err()
+                .ok_or("selected one printable type")?
+                .code,
+            "ambiguous_parameter"
+        );
+    }
+    check(
+        "function f(x,y) => let mut a=if(true) 1 else readLine(), mut b=if(true) false else readLine() in {a:=x; b:=y; x @@ y}; f(4,false)",
+        "String",
+        "4 false",
+        "",
+    )
+}
