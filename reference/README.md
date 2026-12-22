@@ -59,7 +59,7 @@ its `name`, name `site`, `type` and zero-based frame `slot`. Local slots
 follow those read-only parameter slots. A recursive call refers to an array
 index, so even cyclic programs have finite JSON documents.
 
-The runtime walks this same tree. Every node has a full expression `span`,
+The runtime walks this same tree. Every expression has a full expression `span`,
 the principal token's `site` (for example the postfix `!`), a static `type`,
 a resolved `kind` and an array of `children` in source order. Some children are skipped at runtime. Ranges
 include the start and exclude the end. UTF-8 byte offsets start at zero.
@@ -82,13 +82,22 @@ Lines and Unicode scalar columns start at one. LF starts a new line.
 | `assign` | A writable variable and a value. Returns the stored value with the destination type. |
 | `not`, `and`, `or` | Boolean negation, short-circuit conjunction and disjunction. |
 | `conditional` | Alternating conditions and branch bodies followed by the fallback. Stop at the first true condition. |
+| `match` | One subject child, then an `arms` array in source order. Each arm has a `pattern`, an optional Boolean `guard` (null when absent), the `arrow` span and a `body` expression. |
 | `while` | A Boolean condition followed by the body. Test before each iteration. |
 | `for` | The Range source followed by the body. Evaluate the source once before introducing the read-only Int `name` at `slot`. The `binding` span locates the name. |
+
+Patterns have a full `span`, token `site`, matched `type` and `kind`.
+A `constructor` has a `name` and an `argument` pattern (null for `None`).
+A `wildcard` ignores its value. A `binding` records the read-only local
+`name`, name span `binding` and frame `slot`. Literal kinds use the expression
+encodings, including decimal strings for exact integers. Signed numeric
+patterns include the sign in the span. Negative overflow is `"-Infinity"`.
 
 The checker visits every branch. Inferred unions are flat, with duplicates
 removed. The JSON type string lists their members in the order Number,
 Int, String, Boolean, Unit, Option<String>, Range, then checked results for
-conversion, division and stepped ranges, separated by ` | `. A variable can
+conversion, division and stepped ranges, then ConversionError, DivisionByZero
+and ZeroStep, separated by ` | `. A variable can
 receive a value only if its type admits every possible source type.
 A comparison requires a valid comparison for every possible operand pair.
 
@@ -131,8 +140,8 @@ are `Unit` at byte range [0, 8) and `Number` at [11, 12).
 | --- | --- |
 | `file` | `read_file` for inaccessible or invalid UTF-8 files, located at the start |
 | `lex` | `invalid_number`, `invalid_escape`, `unterminated_string`, `unexpected_character` |
-| `parse` | `expected_token`, `expected_name`, `expected_expression`, `chained_comparison`, `nesting_limit` |
-| `check` | `unknown_function`, `unknown_variable`, `unknown_type`, `arity`, `operand_type`, `read_only`, `invalid_target`, `duplicate_function`, `duplicate_parameter`, `ambiguous_parameter`, `unknown_result` |
+| `parse` | `expected_token`, `expected_name`, `expected_expression`, `expected_pattern`, `chained_comparison`, `nesting_limit` |
+| `check` | `unknown_function`, `unknown_variable`, `unknown_type`, `arity`, `operand_type`, `read_only`, `invalid_target`, `duplicate_function`, `duplicate_parameter`, `ambiguous_parameter`, `unknown_result`, `unknown_constructor`, `pattern_type`, `non_exhaustive_match`, `unreachable_arm` |
 
 ## Scope and verification
 
@@ -166,8 +175,9 @@ support ordering. Extract the line with `!` before printing, debugging or
 concatenating it. Extraction uses Rust Option directly and reports
 `empty_option` at EOF.
 
-Local, parameter and result annotations support Number, Int, String, Boolean, Unit and Range.
-The compiler infers option, result and union types. It resolves integer
+Local, parameter and result annotations support Number, Int, String,
+Boolean, Unit, Range, Option<String>, the three concrete Result types
+below and their error types. The compiler infers unions. It resolves integer
 literal contexts before checking the tree. It reads exact digits from the
 source token. A later use cannot change a binding's inferred type.
 The postfix extraction operator leaves its operand's type unchanged
@@ -186,10 +196,26 @@ using `Arc<String>`. Reads share the payload, and reassignment replaces only
 the destination slot. Moving an input line or concatenation result into
 shared storage retains its existing string buffer.
 
+[Pattern matching](../spec/chapters/05-pattern-matching.md) evaluates
+the subject once. Each arm ends with a semicolon. Only a successful
+pattern introduces its bindings, which last through the guard and body.
+A false guard discards those bindings and preserves other effects. The
+first successful arm supplies the value. The expected type reaches every
+body. Without one, the result joins all body types.
+
+Only unguarded arms contribute to coverage. The checker requires coverage
+of each union member, both constructors of each sum and their payloads,
+both Booleans and the single Unit value. Other types require a wildcard
+or binding for complete coverage. A fully covered pattern is unreachable
+even with a guard. A digit pattern uses Int for an Int subject and
+defaults to Number when both numeric types occur in the subject.
+Error payloads can be bound and displayed by name. Their individual
+error names are outside the four supported constructor patterns.
+
 The [functions chapter](../spec/chapters/04-functions.md) covers the supported
 declarations. Documentation lines beginning with `>`, other declarations,
 closures, first-class functions, general generics, user-defined sums,
-explicit constructors, pattern matching, other builtins and code generation
+constructor expressions, propagation syntax, other builtins and code generation
 are outside this slice. The proposed `@safe` check is future work.
 
 Each nested expression adds a JSON object and a children array. With the

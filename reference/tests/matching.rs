@@ -1,0 +1,253 @@
+use hulk_reference::{compile, run};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn check(source: &str, input: &str, ty: &str, value: &str, output: &str) -> TestResult {
+    let program = compile(source)?;
+    assert_eq!(program.result_type().to_string(), ty, "{source}");
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let result = run(&program, &mut input.as_bytes(), &mut out, &mut err)?;
+    assert_eq!(result.to_string(), value, "{source}");
+    assert_eq!(out, output.as_bytes(), "{source}");
+    assert!(err.is_empty());
+    Ok(())
+}
+
+#[test]
+fn guards_keep_effects_but_release_their_names() -> TestResult {
+    check(
+        r#"let mut n = 0, x = "outside" in {
+        print(match ({ print("subject"); readLine() }) {
+            None if {print("skipped");true} => "eof";
+            Some(?x) if {print(x); n:=n+1; false} => readLine()!;
+            Some(?x) if n==1 => x @@ readLine()!;
+            _ => readLine()!;
+        });
+        x
+    }"#,
+        "Ada\nLin\n",
+        "String",
+        "outside",
+        "subject\nAda\nAda Lin\n",
+    )?;
+    check(
+        r#"let mut s = "start" in match(s) {
+        ?old if {s:="changed";false} => old;
+        "start" => s;
+        _ => "wrong";
+    }"#,
+        "",
+        "String",
+        "changed",
+        "",
+    )
+}
+
+#[test]
+fn guard_failure_stops_the_search() -> TestResult {
+    let p = compile(
+        r#"match(true) {
+        ?b if {print(b); div(1,0)! == 1} => print(1);
+        _ => print(2);
+    }"#,
+    )?;
+    let mut out = Vec::new();
+    let error = run(&p, &mut &b""[..], &mut out, &mut Vec::new())
+        .err()
+        .ok_or("expected failure")?;
+    assert_eq!(error.code, "failed_result");
+    assert_eq!(out, b"true\n");
+    Ok(())
+}
+
+#[test]
+fn payloads_have_precise_types() -> TestResult {
+    for (source, ty, value) in [
+        (
+            "match(Int(0.5)){Err(?e)=>e;Ok(?n)=>n;}",
+            "Int | ConversionError",
+            "Fractional",
+        ),
+        (
+            "match(div(1,0)){Ok(?n)=>n;Err(?e)=>e;}",
+            "Int | DivisionByZero",
+            "DivisionByZero",
+        ),
+        (
+            "match(range(0,1,0)){Ok(?r)=>r;Err(?e)=>e;}",
+            "Range | ZeroStep",
+            "ZeroStep",
+        ),
+        (
+            "match(range(0,3,1)){Ok(?r)=>for(i in r) i;Err(_)=>();}",
+            "Int | Unit",
+            "2",
+        ),
+        (
+            "match(div(-9007199254740993,1)){Ok(-9007199254740993)=>true;_=>false;}",
+            "Boolean",
+            "true",
+        ),
+        ("match(-1.25){-1.25=>true;_=>false;}", "Boolean", "true"),
+        ("match(()){()=>1;}", "Number", "1"),
+        (
+            "match(if(true) readLine() else false){true=>1;false=>2;None=>3;Some(_)=>4;}",
+            "Number",
+            "3",
+        ),
+        (
+            "match(if(false) Int(1) else range(0,1,1)){Ok(?v)=>v;Err(_)=>();}",
+            "Int | Unit | Range",
+            "Range(0, 1, 1)",
+        ),
+    ] {
+        check(source, "", ty, value, "")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn constraints_cross_arms_and_recursive_calls() -> TestResult {
+    check(
+        "function f(x)=>match(x%2){Ok(?v)=>v;Err(_)=>0;};f(3)",
+        "",
+        "Number | Int",
+        "1",
+        "",
+    )?;
+    check(
+        "function f(x)=>match(x){Ok(?r)=>for(i in r) i;Err(_)=>();};f(range(0,1,1))",
+        "",
+        "Int | Unit",
+        "0",
+        "",
+    )?;
+    check(
+        "function f(x):ZeroStep=>match(x){Err(?e)=>e;Ok(_)=>f(range(0,1,0));};f(range(0,1,1))",
+        "",
+        "ZeroStep",
+        "ZeroStep",
+        "",
+    )?;
+    for source in [
+        "function f(x):Int=>match(x){?a=>a+1;};f(9007199254740992)",
+        "function f(b):Int=>match(b){true=>9007199254740993;false=>0;};f(true)",
+        "function f(n:Int)=>match(n){0=>n;_=>f(n-1)+9007199254740993;};f(1)",
+        "let x:Int=match(true){true=>9007199254740993;false=>1; } in x",
+        "function f(n:Int)=>n; f(match(true){true=>9007199254740993;_=>1;})",
+    ] {
+        check(source, "", "Int", "9007199254740993", "")?;
+    }
+    check(
+        r#"function f(line) => match(line){Some(?s)=>s;None=>"EOF";};
+        let l:Option<String>=readLine() in f(l)"#,
+        "hello",
+        "String",
+        "hello",
+        "",
+    )?;
+    check(
+        "function q():Result<Int, DivisionByZero>=>div(3,2);
+        match(q()){Ok(?n)=>n;Err(_)=>false;}",
+        "",
+        "Int | Boolean",
+        "1",
+        "",
+    )
+}
+
+#[test]
+fn check_every_arm_and_reject_missing_or_redundant_cases() -> TestResult {
+    for (source, code) in [
+        (
+            r#"match(readLine()){Some(?s) if s==""=>1;Some(?s) if s!=""=>2;None=>0;}"#,
+            "non_exhaustive_match",
+        ),
+        ("match(true){_ if true=>1;}", "non_exhaustive_match"),
+        (
+            "match(div(2,1)){Ok(2)=>1;Err(_)=>0;}",
+            "non_exhaustive_match",
+        ),
+        ("match(true){}", "non_exhaustive_match"),
+        ("match(true){true=>1;false=>2;_=>3;}", "unreachable_arm"),
+        (
+            r#"match(readLine()){Some(_)=>1;Some("") if false=>2;None=>0;}"#,
+            "unreachable_arm",
+        ),
+        (
+            "match(div(1,2)){Ok(_)=>1;Err(_)=>2;?v=>3;}",
+            "unreachable_arm",
+        ),
+        ("match(0){-0=>1;0.0=>2;_=>3;}", "unreachable_arm"),
+        (r#"match("a"){"a"=>1;"\u{61}"=>2;_=>3;}"#, "unreachable_arm"),
+        ("match(true){true=>1;false=>print(1)/2;}", "operand_type"),
+        ("match(true){true=>1;false if 1=>2;_=>3;}", "operand_type"),
+        (
+            "function f():Int=>match(true){true=>1;false=>false;}; f()",
+            "operand_type",
+        ),
+        ("match(true){?n=>n:=false;}", "read_only"),
+        ("{match(true){?n=>n;};n}", "unknown_variable"),
+        (
+            "match(readLine()){Some(?s)=>s;None if s=>1;_=>0;}",
+            "unknown_variable",
+        ),
+        ("match(readLine()){Some(s)=>1;_=>0;}", "unknown_constructor"),
+        ("match(readLine()){Some(1)=>1;_=>0;}", "pattern_type"),
+        ("match(readLine()){Ok(_)=>1;_=>0;}", "pattern_type"),
+        ("match(readLine()){None(_)=>1;_=>0;}", "arity"),
+        ("match(readLine()){Some=>1;_=>0;}", "arity"),
+    ] {
+        let d = compile(source)
+            .err()
+            .ok_or_else(|| format!("accepted {source}"))?;
+        assert_eq!((d.phase, d.code), ("check", code), "{source}");
+    }
+    Ok(())
+}
+
+#[test]
+fn verified_arms_preserve_sites_and_slots() -> TestResult {
+    let src = "match(readLine()){Some(?ñ) if ñ!=\"\"=>ñ;_=>false;}";
+    let root = serde_json::to_value(compile(src)?)?;
+    let node = &root["root"];
+    assert_eq!(node["kind"], "match");
+    assert_eq!(node["children"][0]["type"], "Option<String>");
+    let arm = &node["arms"][0];
+    assert_eq!(arm["pattern"]["name"], "Some");
+    let arg = &arm["pattern"]["argument"];
+    assert_eq!(
+        arg["binding"]["start"]["offset"],
+        src.find('ñ').ok_or("missing name")?
+    );
+    assert_eq!(
+        arg["binding"]["end"]["offset"],
+        src.find('ñ').ok_or("missing name")? + 2
+    );
+    assert_eq!(arg["type"], "String");
+    assert_eq!(arg["slot"], 0);
+    assert_eq!(arm["guard"]["children"][0]["slot"], 0);
+    assert_eq!(arm["body"]["slot"], 0);
+    assert_eq!(
+        arm["arrow"]["start"]["offset"],
+        src.find("=>").ok_or("missing arrow")?
+    );
+    assert_eq!(node["type"], "String | Boolean");
+    Ok(())
+}
+
+#[test]
+fn bounded_nesting_in_bodies_and_patterns() -> TestResult {
+    let nested = |n| "match(true){_=>".repeat(n) + "1" + &";}".repeat(n);
+    check(&nested(95), "", "Number", "1", "")?;
+    for src in [
+        nested(96),
+        format!("match(true){{{}", "Some(".repeat(20000)),
+    ] {
+        assert_eq!(
+            compile(&src).err().ok_or("expected limit")?.code,
+            "nesting_limit"
+        );
+    }
+    Ok(())
+}

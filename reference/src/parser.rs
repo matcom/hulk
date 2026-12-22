@@ -5,13 +5,35 @@ use crate::{
 
 pub enum Form<'a> {
     Plain,
+    Match(Vec<Arm<'a>>),
     Variable,
     For(&'a Token<'a>),
     Not,
     Binding {
         mutable: bool,
-        annotation: Option<&'a Token<'a>>,
+        annotation: Option<Annotation<'a>>,
     },
+}
+
+pub struct Annotation<'a> {
+    pub name: &'a str,
+    pub arguments: Vec<&'a str>,
+    pub span: Span,
+}
+
+pub struct Arm<'a> {
+    pub pattern: Pattern<'a>,
+    pub arrow: Span,
+    pub guard: Option<Syntax<'a>>,
+    pub body: Syntax<'a>,
+}
+
+pub struct Pattern<'a> {
+    pub token: &'a Token<'a>,
+    pub span: Span,
+    pub inner: Option<Box<Pattern<'a>>>,
+    pub binding: Option<&'a Token<'a>>,
+    pub negative: bool,
 }
 
 pub struct Syntax<'a> {
@@ -54,6 +76,7 @@ fn identifier(token: &Token) -> bool {
         && !matches!(
             token.text,
             "function"
+                | "match"
                 | "let"
                 | "mut"
                 | "in"
@@ -76,13 +99,13 @@ pub struct Declaration<'a> {
     pub span: Span,
     pub name: &'a Token<'a>,
     pub params: Vec<Parameter<'a>>,
-    pub result: Option<&'a Token<'a>>,
+    pub result: Option<Annotation<'a>>,
     pub body: Syntax<'a>,
 }
 
 pub struct Parameter<'a> {
     pub name: &'a Token<'a>,
-    pub annotation: Option<&'a Token<'a>>,
+    pub annotation: Option<Annotation<'a>>,
 }
 
 pub fn parse<'a>(tokens: &'a [Token<'a>]) -> Result<Module<'a>, Diagnostic> {
@@ -134,8 +157,29 @@ impl<'a> Parser<'a> {
         Ok(token)
     }
 
-    fn annotation(&mut self) -> Result<Option<&'a Token<'a>>, Diagnostic> {
-        self.accept(":").then(|| self.name()).transpose()
+    fn annotation(&mut self) -> Result<Option<Annotation<'a>>, Diagnostic> {
+        if !self.accept(":") {
+            return Ok(None);
+        }
+        let token = self.name()?;
+        let mut arguments = Vec::new();
+        if matches!(token.text, "Option" | "Result") && self.accept("<") {
+            loop {
+                arguments.push(self.name()?.text);
+                if !self.accept(",") {
+                    break;
+                }
+            }
+            self.require(">")?;
+        }
+        Ok(Some(Annotation {
+            name: token.text,
+            arguments,
+            span: Span {
+                start: token.span.start,
+                end: self.tokens[self.index - 1].span.end,
+            },
+        }))
     }
 
     fn declaration(&mut self) -> Result<Declaration<'a>, Diagnostic> {
@@ -207,6 +251,84 @@ impl<'a> Parser<'a> {
         Ok(node)
     }
 
+    fn pattern(&mut self, depth: usize) -> Result<Pattern<'a>, Diagnostic> {
+        let start = self.peek().span.start;
+        if depth >= LIMIT {
+            return Err(self.peek().span.error(
+                "parse",
+                "nesting_limit",
+                "pattern too deeply nested",
+            ));
+        }
+        let negative = self.accept("-");
+        let token = self.peek();
+        let mut binding = None;
+        let mut inner = None;
+        match token.text {
+            _ if matches!(token.kind, Kind::Number(_)) => self.index += 1,
+            _ if negative => {
+                return Err(token
+                    .span
+                    .error("parse", "expected_pattern", "expected a number"));
+            }
+            "_" | "true" | "false" => self.index += 1,
+            "?" => {
+                self.index += 1;
+                binding = Some(self.name()?);
+            }
+            "(" => {
+                self.index += 1;
+                self.require(")")?;
+            }
+            _ if matches!(token.kind, Kind::Text(_)) => self.index += 1,
+            _ if identifier(token) => {
+                self.index += 1;
+                if self.accept("(") {
+                    inner = Some(Box::new(self.pattern(depth + 1)?));
+                    self.require(")")?;
+                }
+            }
+            _ => {
+                return Err(token
+                    .span
+                    .error("parse", "expected_pattern", "expected a pattern"));
+            }
+        }
+        Ok(Pattern {
+            token,
+            negative,
+            binding,
+            inner,
+            span: Span {
+                start,
+                end: self.tokens[self.index - 1].span.end,
+            },
+        })
+    }
+
+    fn arms(&mut self, depth: usize) -> Result<Vec<Arm<'a>>, Diagnostic> {
+        self.require("{")?;
+        let mut arms = Vec::new();
+        while !self.accept("}") {
+            let pattern = self.pattern(depth + 1)?;
+            let guard = self
+                .accept("if")
+                .then(|| self.expr(0, depth + 1))
+                .transpose()?;
+            let arrow = self.peek().span;
+            self.require("=>")?;
+            let body = self.expr(0, depth + 1)?;
+            self.require(";")?;
+            arms.push(Arm {
+                pattern,
+                guard,
+                arrow,
+                body,
+            });
+        }
+        Ok(arms)
+    }
+
     fn expr(&mut self, min: u8, depth: usize) -> Result<Syntax<'a>, Diagnostic> {
         let token = self.peek();
         if depth >= LIMIT {
@@ -218,6 +340,12 @@ impl<'a> Parser<'a> {
         let mut children = Vec::new();
         let mut form = Form::Plain;
         match token.text {
+            "match" => {
+                self.require("(")?;
+                children.push(self.expr(0, depth + 1)?);
+                self.require(")")?;
+                form = Form::Match(self.arms(depth)?);
+            }
             "let" => {
                 loop {
                     children.push(self.binding(depth + 1)?);
@@ -289,6 +417,21 @@ impl<'a> Parser<'a> {
             },
         }
         let mut left = self.node(token, token.span, children)?;
+        if let Form::Match(arms) = &form {
+            for arm in arms {
+                left.height = left
+                    .height
+                    .max(1 + arm.body.height)
+                    .max(1 + arm.guard.as_ref().map_or(0, |g| g.height));
+            }
+            if left.height > LIMIT {
+                return Err(left.span.error(
+                    "parse",
+                    "nesting_limit",
+                    "expression too deeply nested",
+                ));
+            }
+        }
         left.form = form;
         loop {
             let op = self.peek();

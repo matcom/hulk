@@ -120,7 +120,8 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
         rest: source,
         pos: Position::START,
     };
-    let mut tokens = Vec::new();
+    let mut in_sum = false;
+    let mut tokens: Vec<Token> = Vec::new();
     while let Some(c) = l.peek() {
         let start = l.pos;
         l.bump();
@@ -160,6 +161,17 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                 });
                 Kind::Name(&source[start.offset..l.pos.offset])
             }
+            // In a sum annotation the closing > can touch = or =>.
+            '<' if matches!(tokens.as_slice(), [.., colon, name]
+                if colon.text==":" && matches!(name.text, "Option"|"Result")) =>
+            {
+                in_sum = true;
+                Kind::Symbol
+            }
+            '>' if in_sum => {
+                in_sum = false;
+                Kind::Symbol
+            }
             ':' | '=' | '!' | '<' | '>' if l.peek() == Some('=') => {
                 l.bump();
                 Kind::Symbol
@@ -173,7 +185,7 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                 Kind::Symbol
             }
             '(' | ')' | '{' | '}' | ',' | ';' | '+' | '-' | '*' | '/' | '%' | '^' | '@' | '!'
-            | '<' | '>' | '=' | ':' | '&' | '|' => Kind::Symbol,
+            | '<' | '>' | '=' | ':' | '?' | '_' | '&' | '|' => Kind::Symbol,
             _ => {
                 return Err(l.span(start).error(
                     "lex",

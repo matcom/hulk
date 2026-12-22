@@ -5,6 +5,7 @@ use crate::{
     check::{Capability, Expected, annotation},
     lexer::Kind,
     parser::{Declaration, Form, Module, Syntax},
+    pattern::Tag,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -23,10 +24,12 @@ pub struct Signatures<'a> {
 
 // A value can carry both known alternatives and unresolved contextual
 // operands. Only value positions forward the latter to an enclosing context.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Term {
     known: Option<Type>,
     params: Vec<usize>,
+    // A requirement on an arm binding can disambiguate its subject.
+    payloads: Vec<(usize, Tag)>,
     // A numeric context selects floating remainder. Integer remainder
     // produces a checked result, never an Int.
     remainder_params: Vec<usize>,
@@ -52,6 +55,7 @@ impl Term {
             );
         }
         self.params.extend(other.params);
+        self.payloads.extend(other.payloads);
         self.remainder_params.extend(other.remainder_params);
         self.digits.extend(other.digits);
         self.pending |= other.pending;
@@ -123,7 +127,7 @@ struct Context<'a, 's> {
     partial: Option<&'s HashSet<usize>>,
     params: Vec<Option<Type>>,
     bounds: Vec<Bounds>,
-    locals: Vec<(&'a str, Option<Type>, bool)>,
+    locals: Vec<(&'a str, Term)>,
     exact: HashSet<usize>,
     callees: HashSet<usize>,
 }
@@ -155,23 +159,40 @@ impl<'a, 's> Context<'a, 's> {
         }
     }
 
+    fn restrict_payloads(&mut self, value: &Term, allowed: &[Type]) {
+        for &(slot, tag) in &value.payloads {
+            let subjects: Vec<_> = tag
+                .subjects()
+                .iter()
+                .filter(|ty| tag.payload(ty).is_some_and(|p| allowed.contains(&p)))
+                .cloned()
+                .collect();
+            self.restrict(&[slot], &subjects);
+        }
+    }
+
+    fn constrain(&mut self, value: &Term, allowed: &[Type]) {
+        self.restrict_payloads(value, allowed);
+        self.restrict(&value.params, allowed);
+        if !value.remainder_params.is_empty() {
+            let inputs: Vec<_> = allowed.iter().filter_map(remainder_input).collect();
+            self.restrict(&value.remainder_params, &inputs);
+        }
+    }
+
     fn assignment(&mut self, value: &Term, ty: &Type) {
         let allowed = match ty {
             Type::Union(types) => types.as_slice(),
             ty => std::slice::from_ref(ty),
         };
-        self.restrict(&value.params, allowed);
-        // Remainder has distinct result and operand types.
-        if !value.remainder_params.is_empty() {
-            let inputs: Vec<_> = allowed.iter().filter_map(remainder_input).collect();
-            self.restrict(&value.remainder_params, &inputs);
-        }
+        self.constrain(value, allowed);
         if *ty == Type::Int {
             self.exact.extend(&value.digits);
         }
     }
 
     fn require(&mut self, term: &Term, ty: &Type) {
+        self.restrict_payloads(term, std::slice::from_ref(ty));
         for &slot in &term.params {
             self.params[slot].get_or_insert_with(|| ty.clone());
         }
@@ -187,7 +208,7 @@ impl<'a, 's> Context<'a, 's> {
 
     fn body(&mut self, decl: &Declaration<'a>) -> Result<Term, Diagnostic> {
         self.locals
-            .extend(decl.params.iter().map(|p| (p.name.text, None, true)));
+            .extend(decl.params.iter().map(|p| (p.name.text, Term::default())));
         self.visit(&decl.body)
     }
 
@@ -213,15 +234,11 @@ impl<'a, 's> Context<'a, 's> {
                         Term::fixed,
                     ));
                 }
-                let (_, ty, pending) = &self.locals[slot];
-                return Ok(Term {
-                    known: ty.clone(),
-                    pending: *pending,
-                    ..Term::default()
-                });
+                return Ok(self.locals[slot].1.clone());
             }
             Form::Binding {
-                annotation: hint, ..
+                annotation: ref hint,
+                ..
             } => {
                 let init = self.visit(&node.children[0])?;
                 let (ty, pending) = if let Some(token) = hint {
@@ -232,13 +249,62 @@ impl<'a, 's> Context<'a, 's> {
                     let pending = init.incomplete();
                     (init.finish(), pending)
                 };
-                self.locals.push((name, ty, pending));
+                self.locals.push((
+                    name,
+                    Term {
+                        known: ty,
+                        pending,
+                        ..Term::default()
+                    },
+                ));
                 return Ok(Term::default());
+            }
+            Form::Match(ref arms) => {
+                let mut subject = self.visit(&node.children[0])?;
+                subject.default_literals();
+                let mut result = Term::default();
+                for arm in arms {
+                    let choices = arm.pattern.candidates();
+                    if !choices.is_empty() && subject.known.is_none() {
+                        self.constrain(&subject, choices);
+                        if let [ty] = choices {
+                            self.require(&subject, ty);
+                        }
+                    }
+                    if let Some((name, ty)) = arm.pattern.bound(subject.known.clone()) {
+                        // A whole-value binding refers to the same parameter
+                        // constraints. A payload has its own projected type.
+                        let term = if arm.pattern.binding.is_some() {
+                            subject.clone()
+                        } else {
+                            let mut payloads = Vec::new();
+                            if self.partial.is_some()
+                                && let Some(tag) = Tag::named(arm.pattern.token.text)
+                            {
+                                payloads.extend(subject.params.iter().map(|&slot| (slot, tag)));
+                            }
+                            Term {
+                                known: ty,
+                                payloads,
+                                pending: subject.incomplete(),
+                                ..Term::default()
+                            }
+                        };
+                        self.locals.push((name, term));
+                    }
+                    if let Some(guard) = &arm.guard {
+                        let condition = self.visit(guard)?;
+                        self.require(&condition, &Boolean);
+                    }
+                    result.merge(self.visit(&arm.body)?);
+                    self.locals.truncate(base);
+                }
+                return Ok(result);
             }
             Form::For(variable) => {
                 let source = self.visit(&node.children[0])?;
                 self.require(&source, &Range);
-                self.locals.push((variable.text, Some(Int), false));
+                self.locals.push((variable.text, Term::fixed(Int)));
                 let body = self.visit(&node.children[1])?;
                 self.locals.truncate(base);
                 return Ok(loop_result(body));
@@ -348,7 +414,9 @@ impl<'a, 's> Context<'a, 's> {
                 }
                 // Unlike separate conditional branches, matching operands
                 // depend on one another before literal defaulting.
-                if self.partial.is_some() && !operands.params.is_empty() {
+                if self.partial.is_some()
+                    && (!operands.params.is_empty() || !operands.payloads.is_empty())
+                {
                     let allowed = match name {
                         // A known Int branch rules out Number for matching
                         // parameters. Revisit the literals once they resolve.
@@ -358,6 +426,7 @@ impl<'a, 's> Context<'a, 's> {
                         "==" | "!=" => Expected::for_capability(Capability::Equality).types,
                         _ => Expected::for_capability(Capability::Ordering).types,
                     };
+                    self.restrict_payloads(&operands, &allowed);
                     self.restrict(&operands.params, &allowed);
                     for pair in operands.params.windows(2) {
                         self.bounds[pair[0]].peers.push(pair[1]);
@@ -444,11 +513,11 @@ pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {
                     format!("duplicate parameter {}", p.name.text),
                 ));
             }
-            params.push(p.annotation.map(annotation).transpose()?);
+            params.push(p.annotation.as_ref().map(annotation).transpose()?);
         }
         signatures.entries.push(Signature {
             params,
-            result: decl.result.map(annotation).transpose()?,
+            result: decl.result.as_ref().map(annotation).transpose()?,
         });
     }
 
@@ -475,7 +544,7 @@ pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {
             let old = &signatures.entries[i];
             let mut ctx = Context::new(&signatures, old.params.clone());
             let body = ctx.body(decl)?;
-            let result = if let Some(token) = decl.result {
+            let result = if let Some(token) = &decl.result {
                 let ty = annotation(token)?;
                 ctx.require(&body, &ty);
                 Some(ty)
@@ -539,6 +608,9 @@ fn assignment_choices(
         ctx.partial = Some(&partial);
         ctx.bounds.resize_with(ctx.params.len(), Bounds::default);
         let body = ctx.body(decl)?;
+        if let Some(result) = &decl.result {
+            ctx.require(&body, &annotation(result)?);
+        }
         bounds.insert(i, ctx.bounds);
         if decl.result.is_none() && body.incomplete() && partial.insert(i) {
             queue.extend(&callers[i]);
