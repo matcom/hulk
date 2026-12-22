@@ -119,6 +119,7 @@ class BookAdapter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "aliases.hulk"
             for source in (
+                "let s=readLine()! in " + "match(s@s){_=>" * 72 + "1" + ";}" * 72,
                 "let x=readLine()!" + aliases + " in 1",
                 "let x=readLine()" + aliases + " in 1",
                 "let x=readLine()!" + ",x=x" * 80 + " in 1",

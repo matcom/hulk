@@ -442,6 +442,8 @@ impl Evaluator<'_> {
                             _ => return Err(invalid()),
                         }
                     }
+                    // Bindings own their values. No later arm can need the subject.
+                    drop(value);
                     let result = self.eval(&arm.body);
                     self.locals.truncate(base);
                     return result;
