@@ -432,7 +432,7 @@ a.ref-fig::after, a.ref-aud::after {
 pre.output { white-space:pre-wrap; color:var(--muted); border-left:3px solid var(--brand); }
 .math-display { text-align:center; margin:4mm 0; }
 .math-display svg { max-width:100%; }
-:root{--accent-dark:#17483d;--ink:#1a1a1a;--muted:#6b7280;--rule:#e5e7eb;--accent:#226454;--body-font:'Source Serif 4';--audio-label:"Audio";--mono-font:'JetBrains Mono';--heading-font:Inter;--figure-label:"Figure";}
+:root{--mono-font:'JetBrains Mono';--ink:#1a1a1a;--figure-label:"Figure";--accent:#226454;--rule:#e5e7eb;--body-font:'Source Serif 4';--audio-label:"Audio";--heading-font:Inter;--muted:#6b7280;--accent-dark:#17483d;}
 code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
 @media print {
   body.document { font-size: 10pt; line-height: 1.35; }
@@ -451,6 +451,17 @@ code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
   .unit p { text-align: left; hyphens: none; }
   .unit .hl pre { font-size: clamp(.78rem, 2.8vw, 1rem); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
+}
+@media print {
+  .unit:has(#argument-order), .unit:has(#inferring-parameter-types), .unit:has(#passing-a-value-with-a-known-type), .unit:has(#mutual-recursion) { break-before: page; }
+  .unit .hl { break-inside: avoid; }
+}
+@media screen {
+  nav summary { cursor: pointer; font-weight: bold; }
+  nav a { display: block; padding: .2rem 0; }
+  nav .level-1 { font-weight: bold; margin-top: .5rem; }
+  nav .level-2 { padding-left: 1.2rem; }
+  aside { font-size: .88em; margin-bottom: .5rem; }
 }
 pre { line-height: 125%; }
 td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
@@ -526,7 +537,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 .hl .vg { color: #19177C } /* Name.Variable.Global */
 .hl .vi { color: #19177C } /* Name.Variable.Instance */
 .hl .vm { color: #19177C } /* Name.Variable.Magic */
-.hl .il { color: #666 } /* Literal.Number.Integer.Long */@page{size:210.0mm 297.0mm;margin:20.0mm}html,body{margin:0;padding:0}@page master-title{margin:0}@page master-copyright{margin:0}@page master-cover{margin:0}.page{break-before:page;break-after:page;width:210.0mm;height:297.0mm;box-sizing:border-box;position:relative;overflow:hidden}.page:first-child{break-before:auto}h1{string-set:chapter content()}h2{string-set:section content()}@page{@bottom-left{content:string(chapter,first);font-family:var(--heading-font),sans-serif;font-size:7.5pt;color:var(--muted);vertical-align:top;padding-top:3mm}@bottom-right{content:counter(page);font-family:var(--heading-font),sans-serif;font-size:7.5pt;color:var(--muted);vertical-align:top;padding-top:3mm}}@page:left{@top-left{content:"Programming HULK";font-family:var(--heading-font),sans-serif;font-size:7.5pt;color:var(--muted);vertical-align:bottom;padding-bottom:3mm}}@page:right{@top-right{content:string(chapter);font-family:var(--heading-font),sans-serif;font-size:7.5pt;color:var(--muted);vertical-align:bottom;padding-bottom:3mm}}h1,h2,h3,h4,h5,h6{break-after:avoid}.pagebreak{break-before:page;display:block;height:0;margin:0;padding:0}.unit{display:flow-root}.unit.break-before{break-before:page}.unit.keep{break-inside:avoid}figure{break-inside:avoid;margin:4mm 0}figcaption{font-size:8.5pt;color:var(--muted);margin-top:2mm}.unit img,figure img{width:100%;height:auto;display:block}.slide{width:210.0mm;height:297.0mm;box-sizing:border-box;overflow:hidden;page-break-after:always}.slide:last-child{page-break-after:auto}</style></head><body class="document"><div class="unit"><h1 id="preface" class="unnumbered">Preface</h1>
+.hl .il { color: #666 } /* Literal.Number.Integer.Long */@page{size:210.0mm 297.0mm;margin:20.0mm}html,body{margin:0;padding:0}@page master-title{margin:0}@page master-copyright{margin:0}@page master-cover{margin:0}.page{break-before:page;break-after:page;width:210.0mm;height:297.0mm;box-sizing:border-box;position:relative;overflow:hidden}.page:first-child{break-before:auto}h1{string-set:chapter content()}h2{string-set:section content()}@page{@bottom-left{content:string(chapter,first);font-family:var(--heading-font),sans-serif;font-size:7.5pt;color:var(--muted);vertical-align:top;padding-top:3mm}@bottom-right{content:counter(page);font-family:var(--heading-font),sans-serif;font-size:7.5pt;color:var(--muted);vertical-align:top;padding-top:3mm}}@page:left{@top-left{content:"Programming HULK";font-family:var(--heading-font),sans-serif;font-size:7.5pt;color:var(--muted);vertical-align:bottom;padding-bottom:3mm}}@page:right{@top-right{content:string(chapter);font-family:var(--heading-font),sans-serif;font-size:7.5pt;color:var(--muted);vertical-align:bottom;padding-bottom:3mm}}h1,h2,h3,h4,h5,h6{break-after:avoid}.pagebreak{break-before:page;display:block;height:0;margin:0;padding:0}.unit{display:flow-root}.unit.break-before{break-before:page}.unit.keep{break-inside:avoid}figure{break-inside:avoid;margin:4mm 0}figcaption{font-size:8.5pt;color:var(--muted);margin-top:2mm}.unit img,figure img{width:100%;height:auto;display:block}.slide{width:210.0mm;height:297.0mm;box-sizing:border-box;overflow:hidden;page-break-after:always}.slide:last-child{page-break-after:auto}</style></head><body class="document"><nav aria-label="Contents"><details><summary>Contents</summary><a class="level-1" href="#preface">Preface</a><a class="level-2" href="#safety-by-default">Safety by default</a><a class="level-2" href="#failure-is-visible">Failure is visible</a><a class="level-2" href="#precision-is-a-choice">Precision is a choice</a><a class="level-2" href="#guarantees-compose">Guarantees compose</a><a class="level-2" href="#guarantees-hold-when-promised">Guarantees hold when promised</a><a class="level-1" href="#expressions">Expressions</a><a class="level-2" href="#numbers-and-comparisons">Numbers and comparisons</a><a class="level-2" href="#strings">Strings</a><a class="level-2" href="#reading-a-line-and-evaluation-order">Reading a line and evaluation order</a><a class="level-2" href="#inspecting-an-expression">Inspecting an expression</a><a class="level-2" href="#expression-blocks">Expression blocks</a><a class="level-1" href="#variables-and-conditionals">Variables and Conditionals</a><a class="level-2" href="#variables">Variables</a><a class="level-2" href="#scope-and-shadowing">Scope and shadowing</a><a class="level-2" href="#mutable-variables-and-assignment">Mutable variables and assignment</a><a class="level-2" href="#boolean-operators">Boolean operators</a><a class="level-2" href="#conditional-expressions">Conditional expressions</a><a class="level-2" href="#branch-evaluation-and-types">Branch evaluation and types</a><a class="level-1" href="#loops">Loops</a><a class="level-2" href="#the-while-expression">The while expression</a><a class="level-2" href="#loop-results">Loop results</a><a class="level-2" href="#integer-counters">Integer counters</a><a class="level-2" href="#contextual-typing">Contextual typing</a><a class="level-2" href="#converting-a-count">Converting a count</a><a class="level-2" href="#ranges">Ranges</a><a class="level-2" href="#the-for-expression">The for expression</a><a class="level-2" href="#ranges-with-a-step">Ranges with a step</a><a class="level-2" href="#displaying-ranges-and-results">Displaying ranges and results</a><a class="level-2" href="#nested-loops">Nested loops</a><a class="level-2" href="#integer-division-and-euclids-algorithm">Integer division and Euclid’s algorithm</a><a class="level-1" href="#functions">Functions</a><a class="level-2" href="#declarations-and-calls">Declarations and calls</a><a class="level-2" href="#expression-bodies">Expression bodies</a><a class="level-2" href="#argument-order">Argument order</a><a class="level-2" href="#scope-and-checking">Scope and checking</a><a class="level-2" href="#inferring-parameter-types">Inferring parameter types</a><a class="level-2" href="#passing-a-value-with-a-known-type">Passing a value with a known type</a><a class="level-2" href="#recursion">Recursion</a><a class="level-2" href="#mutual-recursion">Mutual recursion</a></details></nav><div class="unit"><h1 id="preface" class="unnumbered">Preface</h1>
 </div><div class="unit"><p>A teacher may round a class average to one decimal place. The number of students must be exact. If the class is empty, the teacher must decide how to report that there is no average.</p>
 </div><div class="unit"><p>HULK leaves these decisions to the programmer. The language must make clear which guarantees hold by default, which ones the programmer has chosen and what happens when a calculation cannot produce the requested answer.</p>
 </div><div class="unit"><h2 id="safety-by-default">Safety by default</h2>
@@ -540,11 +551,11 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div><div class="unit"><h2 id="guarantees-hold-when-promised">Guarantees hold when promised</h2>
 </div><div class="unit"><p>When a programmer requires a guarantee in advance, HULK must establish it before the program runs or reject the program and identify the unmet requirement. Deferring the decision until the program runs requires the programmer’s explicit consent. Giving HULK more time to establish a guarantee may allow it to accept more programs. It must never change the meaning of a program already accepted.</p>
 </div><div class="pagebreak"></div><div class="unit"><h1 id="expressions">Expressions</h1>
-</div><div class="unit"><p>In HULK, a function body, a conditional, a loop or an entire program can be a single expression.</p>
-</div><div class="unit"><p>An executable program consists of zero or more declarations followed by an <em>entry expression</em>. The final semicolon is optional.</p>
+</div><div class="unit"><p>An <em>expression</em> is a computation that produces a value when it finishes normally. In HULK, a function body, a conditional, a loop or an entire program can be a single expression.</p>
+</div><div class="unit"><p>Optional declarations precede the <em>entry expression</em> of a program. The final semicolon is optional.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span>(<span class="m">80</span> <span class="o">+</span> <span class="m">90</span>) <span class="o">/</span> <span class="m">2</span>
 </pre></div>
-</span></div></div><div class="unit"><p>Its value is <code>85</code>. To print it, write</p>
+</span></div></div><div class="unit"><p>The expression has value <code>85</code>. A call to <code>print</code> displays that value.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>((<span class="m">80</span> <span class="o">+</span> <span class="m">90</span>) <span class="o">/</span> <span class="m">2</span>);
 </pre></div>
 </span></div></div><div class="unit"><p>This program writes <code>85</code> followed by a newline and returns <code>()</code>, the only value of type <code>Unit</code>.</p>
@@ -555,7 +566,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>(<span class="o">-</span><span class="m">2</span> <span class="o">^</span> <span class="m">2</span>);
 </pre></div>
 </span></div></div><div class="unit"><p>This prints <code>-4</code>.</p>
-</div><div class="unit"><p>Comparisons return a <code>Boolean</code> (<code>true</code> or <code>false</code>). Use <code>==</code> and <code>!=</code> for equality and inequality. Compare two numbers of the same type or two strings. Strings compare lexicographically by Unicode scalar value, so <code>&quot;Z&quot; &lt; &quot;a&quot;</code> is true. Booleans and <code>Unit</code> support only equality and inequality. Comparing <code>1</code> with <code>&quot;1&quot;</code> is a type error. Comparisons cannot be chained.</p>
+</div><div class="unit"><p>Comparisons return a <code>Boolean</code> (<code>true</code> or <code>false</code>). The operators <code>==</code> and <code>!=</code> test equality and inequality. HULK compares two numbers of the same type or two strings. Strings compare lexicographically by Unicode scalar value, so <code>&quot;Z&quot; &lt; &quot;a&quot;</code> is true. Booleans and <code>Unit</code> support only equality and inequality. Comparing <code>1</code> with <code>&quot;1&quot;</code> is a type error. Comparisons cannot be chained.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>((<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span> <span class="o">&gt;=</span> <span class="m">85.5</span>);
 </pre></div>
 </span></div></div><div class="unit"><p>This prints <code>true</code>.</p>
@@ -569,7 +580,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </pre></div>
 </span></div></div><div class="unit"><p><code>print</code>, <code>@</code> and <code>@@</code> use the same text for a value. Strings appear without quotes, Booleans as <code>true</code> or <code>false</code>, and <code>Unit</code> as <code>()</code>. The special numeric values print as <code>Infinity</code>, <code>-Infinity</code> and <code>NaN</code>.</p>
 </div><div class="unit"><h2 id="reading-a-line-and-evaluation-order">Reading a line and evaluation order</h2>
-</div><div class="unit"><p>To read the label from standard input, replace <code>&quot;Average:&quot;</code> with <code>readLine()!</code>.</p>
+</div><div class="unit"><p>Here the label comes from standard input.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>(<span class="n">readLine</span>()<span class="o">!</span> <span class="o">@@</span> (<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span> <span class="o">@</span> <span class="s">"%"</span>);
 </pre></div>
 </span></div></div><div class="unit"><p><strong>Input</strong></p>
@@ -581,11 +592,11 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </span></div></div><div class="unit"><p><code>readLine()!</code> returns the line as a <code>String</code>, stripping only the line ending. A blank line gives <code>&quot;&quot;</code>. The call <code>readLine()</code> returns an <code>Option&lt;String&gt;</code>. It gives <code>Some(line)</code> for a line and <code>None</code> at end of input. The postfix <code>!</code> extracts the line or stops execution with a runtime error on <code>None</code>.</p>
 </div><div class="unit"><p>HULK evaluates each required operand once, from left to right, before applying the operation. Thus <code>readLine()! @@ readLine()!</code> joins two lines in input order. A runtime error stops evaluation and preserves earlier output. Returning <code>None</code> alone does not stop evaluation.</p>
 </div><div class="unit"><h2 id="inspecting-an-expression">Inspecting an expression</h2>
-</div><div class="unit"><p>Suppose you want to see the sum before dividing it by two.</p>
+</div><div class="unit"><p>Printing the sum changes the value that reaches the division.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>(<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span>;
 </pre></div>
 </span></div></div><div class="unit"><p>The division requires a number, but <code>print</code> returns <code>Unit</code>. HULK checks types before execution, so this program never prints the sum.</p>
-</div><div class="unit"><p>Use <code>debug</code> instead. It evaluates its argument once, writes the expression and its value to standard error, and returns the value.</p>
+</div><div class="unit"><p>The function <code>debug</code> preserves the value of the sum. It evaluates its argument once, writes the expression and its value to standard error, and returns the value.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>(<span class="s">"Average:"</span> <span class="o">@@</span> <span class="n">debug</span>(<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span>);
 </pre></div>
 </span></div></div><div class="unit"><p><strong>Standard error</strong></p>
@@ -595,7 +606,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>Average: 85.5
 </pre></div>
 </span></div></div><div class="unit"><h2 id="expression-blocks">Expression blocks</h2>
-</div><div class="unit"><p>A block evaluates its expressions in order. Enclose them in braces and separate them with semicolons. The last expression determines the block’s type and value, even with a trailing semicolon. An empty block <code>{}</code> has type <code>Unit</code> and value <code>()</code>.</p>
+</div><div class="unit"><p>A block evaluates its expressions in order. Braces delimit the block, and semicolons separate its expressions. The last expression determines the block’s type and value, even with a trailing semicolon. An empty block <code>{}</code> has type <code>Unit</code> and value <code>()</code>.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">print</span>({
     <span class="nb">print</span>(<span class="s">"Average:"</span>);
     (<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span>;
@@ -606,9 +617,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 85.5
 </pre></div>
 </span></div></div><div class="pagebreak"></div><div class="unit"><h1 id="variables-and-conditionals">Variables and Conditionals</h1>
-</div><div class="unit"><p>To print an average and compare it with a target, bind it once with <code>let</code>.</p>
+</div><div class="unit"><p>A variable gives a name to a value within a region of the program called its <em>scope</em>. A conditional expression selects a branch according to a Boolean condition and returns the value of that branch.</p>
 </div><div class="unit"><h2 id="variables">Variables</h2>
-</div><div class="unit"><p>The name <code>avg</code> refers to the result of the calculation.</p>
+</div><div class="unit"><p>A <code>let</code> expression binds a name to a value. Here <code>avg</code> holds the average, which the program displays and compares with a target.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">avg</span> <span class="o">=</span> <span class="n">debug</span>((<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span>) <span class="k">in</span>
     <span class="nb">print</span>(<span class="n">avg</span> <span class="o">@@</span> (<span class="n">avg</span> <span class="o">&gt;=</span> <span class="m">85</span>));
 </pre></div>
@@ -618,18 +629,18 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </span></div></div><div class="unit"><p><strong>Standard output</strong></p>
 </div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>85.5 true
 </pre></div>
-</span></div></div><div class="unit"><p>Although <code>avg</code> appears twice after <code>in</code>, you see only one trace. HULK evaluates the <em>initializer</em> once, before the body, even if the body never uses the name.</p>
-</div><div class="unit"><p>HULK infers the type of <code>avg</code> from its initializer. Use a type annotation to require a particular type.</p>
+</span></div></div><div class="unit"><p>Although <code>avg</code> appears twice after <code>in</code>, the trace contains only one line. HULK evaluates the <em>initializer</em> once, before the body, even if the body never uses the name.</p>
+</div><div class="unit"><p>HULK infers the type of <code>avg</code> from its initializer. A type annotation specifies the required type.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">avg</span>: <span class="kt">Number</span> <span class="o">=</span> (<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span> <span class="k">in</span> <span class="n">avg</span> <span class="o">&gt;=</span> <span class="m">85</span>
 </pre></div>
 </span></div></div><div class="unit"><p>The expression after <code>in</code> gives the whole <code>let</code> its type and value, here <code>Boolean</code> and <code>true</code>.</p>
 </div><div class="unit"><p>HULK checks the initializer against the annotation before execution. Writing <code>&quot;85&quot;</code> instead of <code>(80 + 91) / 2</code> is a type error. The annotation cannot convert a string to a number.</p>
 </div><div class="unit"><h2 id="scope-and-shadowing">Scope and shadowing</h2>
-</div><div class="unit"><p>Separate multiple bindings with commas. HULK evaluates them from left to right.</p>
+</div><div class="unit"><p>Commas separate the bindings in a <code>let</code> expression. HULK evaluates them from left to right.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">x</span> <span class="o">=</span> <span class="m">2</span>, <span class="n">x</span> <span class="o">=</span> <span class="n">x</span> <span class="o">+</span> <span class="m">3</span> <span class="k">in</span> <span class="n">x</span> <span class="o">*</span> <span class="n">x</span>
 </pre></div>
 </span></div></div><div class="unit"><p>A name becomes visible only after its initializer finishes. The addition uses the first <code>x</code>, whose value is <code>2</code>. The second binding then <em>shadows</em> the first, so the multiplication uses <code>5</code> twice and returns <code>25</code>.</p>
-</div><div class="unit"><p>Remove the first binding and the program fails to compile. The <code>x</code> in <code>x + 3</code> is now out of scope.</p>
+</div><div class="unit"><p>Without the first binding, the program fails to compile because the <code>x</code> in <code>x + 3</code> has no definition in scope.</p>
 </div><div class="unit"><p>A binding is local to its <code>let</code>. The two bindings can even have different types.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">x</span> <span class="o">=</span> <span class="m">2</span> <span class="k">in</span> {
     <span class="nb">print</span>(<span class="k">let</span> <span class="n">x</span> <span class="o">=</span> <span class="s">"two"</span> <span class="k">in</span> <span class="n">x</span>);
@@ -638,7 +649,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </pre></div>
 </span></div></div><div class="unit"><p>This prints <code>two</code> and then <code>4</code>. The inner <code>let</code> ends before the second call to <code>print</code>.</p>
 </div><div class="unit"><h2 id="mutable-variables-and-assignment">Mutable variables and assignment</h2>
-</div><div class="unit"><p>The two bindings in <code>let x = 2, x = x + 3 in x * x</code> are both read-only. To change the value of a single variable, declare it with <code>mut</code> and assign to it with <code>:=</code>.</p>
+</div><div class="unit"><p>The two bindings in <code>let x = 2, x = x + 3 in x * x</code> are both read-only. The keyword <code>mut</code> makes a variable writable. An assignment with <code>:=</code> changes its value.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="k">mut</span> <span class="n">x</span> <span class="o">=</span> <span class="m">2</span> <span class="k">in</span> {
     <span class="n">x</span> <span class="o">:=</span> <span class="n">x</span> <span class="o">+</span> <span class="m">3</span>;
     <span class="n">x</span> <span class="o">*</span> <span class="n">x</span>;
@@ -656,7 +667,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </pre></div>
 </span></div></div><div class="unit"><p>An assignment returns the value it stores and has the type of the destination. HULK finds the destination first, then evaluates the right side once. If that evaluation fails, the assignment makes no write.</p>
 </div><div class="unit"><p>Each <code>mut</code> applies only to the name that follows it. Here <code>step := 4</code> is an error because <code>step</code> is read-only. The initial <code>2</code> gives <code>x</code> the fixed type <code>Number</code>, so <code>x := &quot;five&quot;</code> is also an error. HULK rejects both before execution.</p>
-</div><div class="unit"><p>Since an assignment returns a value, you can chain assignments. The operator <code>:=</code> has the lowest precedence and associates to the right.</p>
+</div><div class="unit"><p>Assignments can form a chain because each assignment returns a value. The operator <code>:=</code> has the lowest precedence and associates to the right.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="k">mut</span> <span class="n">x</span> <span class="o">=</span> <span class="m">0</span>, <span class="k">mut</span> <span class="n">y</span> <span class="o">=</span> <span class="m">0</span> <span class="k">in</span> {
     <span class="n">x</span> <span class="o">:=</span> <span class="n">y</span> <span class="o">:=</span> <span class="m">5</span>;
     <span class="n">x</span> <span class="o">+</span> <span class="n">y</span>;
@@ -664,7 +675,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </pre></div>
 </span></div></div><div class="unit"><p>HULK stores <code>5</code> in <code>y</code>, then in <code>x</code>. The sum is <code>10</code>.</p>
 </div><div class="unit"><h2 id="boolean-operators">Boolean operators</h2>
-</div><div class="unit"><p>Comparisons cannot be chained. Use <code>&amp;</code> (and) to test whether a score lies in a range, or <code>|</code> (or) to test whether it lies outside.</p>
+</div><div class="unit"><p>Comparisons cannot be chained. Two comparisons joined by <code>&amp;</code> (and) test whether a score lies in a range. The corresponding test for a score outside the range uses <code>|</code> (or).</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">score</span> <span class="o">=</span> <span class="m">85</span> <span class="k">in</span> <span class="m">0</span> <span class="o">&lt;=</span> <span class="n">score</span> <span class="o">&amp;</span> <span class="n">score</span> <span class="o">&lt;=</span> <span class="m">100</span>
 </pre></div>
 </span></div></div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">score</span> <span class="o">=</span> <span class="m">105</span> <span class="k">in</span> <span class="n">score</span> <span class="o">&lt;</span> <span class="m">0</span> <span class="o">|</span> <span class="n">score</span> <span class="o">&gt;</span> <span class="m">100</span>
@@ -675,7 +686,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </pre></div>
 </span></div></div><div class="unit"><p>This returns <code>false</code> without a trace. Both operators <em>short-circuit</em>. HULK skips the right operand of <code>&amp;</code> when the left is false, and the right operand of <code>|</code> when the left is true. It still checks both operands before execution.</p>
 </div><div class="unit"><h2 id="conditional-expressions">Conditional expressions</h2>
-</div><div class="unit"><p>Instead of printing <code>true</code> or <code>false</code>, report where the average falls relative to the target.</p>
+</div><div class="unit"><p>A conditional expression distinguishes three cases. The average can fall below the target, meet it exactly or exceed it.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">avg</span> <span class="o">=</span> (<span class="m">80</span> <span class="o">+</span> <span class="m">91</span>) <span class="o">/</span> <span class="m">2</span>,
     <span class="n">target</span> <span class="o">=</span> <span class="m">85</span>,
     <span class="n">result</span> <span class="o">=</span> <span class="k">if</span> (<span class="n">avg</span> <span class="o">&gt;</span> <span class="n">target</span>) <span class="s">"above"</span>
@@ -687,9 +698,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>85.5 above target
 </pre></div>
 </span></div></div><div class="unit"><p>An <code>if</code> is an expression. Each condition must have type <code>Boolean</code>. HULK tests the conditions in order and stops at the first true one. It evaluates only the corresponding branch. If every condition is false, it evaluates the <code>else</code> branch.</p>
-</div><div class="unit"><p>You can write any number of <code>elif</code> branches. The final <code>else</code> is required. In a nested conditional, each <code>else</code> belongs to the nearest unfinished <code>if</code>.</p>
-</div><div class="unit"><p>In <code>if (true) 10 else 4 + 2</code>, the addition belongs to the final branch. The result is <code>10</code>. Write <code>(if (true) 10 else 4) + 2</code> to get <code>12</code>.</p>
-</div><div class="unit"><p>In the average program, change <code>91</code> to <code>90</code> and the program prints <code>85 at target</code>. With <code>89</code> it prints <code>84.5 below target</code>.</p>
+</div><div class="unit"><p>A conditional can have any number of <code>elif</code> branches. The final <code>else</code> is required. In a nested conditional, each <code>else</code> belongs to the nearest unfinished <code>if</code>.</p>
+</div><div class="unit"><p>In <code>if (true) 10 else 4 + 2</code>, the addition belongs to the final branch. The result is <code>10</code>. In <code>(if (true) 10 else 4) + 2</code>, the addition applies to the whole conditional and gives <code>12</code>.</p>
+</div><div class="unit"><p>With <code>90</code> in place of <code>91</code>, the program prints <code>85 at target</code>. With <code>89</code> it prints <code>84.5 below target</code>.</p>
 </div><div class="unit"><h2 id="branch-evaluation-and-types">Branch evaluation and types</h2>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">if</span> (<span class="kc">true</span>) <span class="m">85.5</span>
 <span class="k">elif</span> (<span class="n">debug</span>(<span class="m">2</span>) <span class="o">&gt;</span> <span class="m">0</span>) <span class="m">2</span>
@@ -706,11 +717,11 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </span></div></div><div class="unit"><p>The value is the number <code>1</code>. HULK infers the <em>union</em> of all branch types, including <code>else</code>, even when the conditions are constant. Here the inferred type is <code>Number | String</code>.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">x</span> <span class="o">=</span> <span class="k">if</span> (<span class="kc">true</span>) <span class="m">1</span> <span class="k">else</span> <span class="s">"error"</span> <span class="k">in</span> <span class="n">x</span> <span class="o">/</span> <span class="m">2</span>
 </pre></div>
-</span></div></div><div class="unit"><p>Here <code>x</code> holds one value at a time. Before execution, HULK checks the division for both possible types. Division requires a number, so the <code>String</code> alternative makes this a type error. Add <code>: Number</code> to the binding and HULK flags <code>x</code> at its declaration. Every branch of the initializer must now supply a number, and <code>&quot;error&quot;</code> is a string.</p>
+</span></div></div><div class="unit"><p>Here <code>x</code> holds one value at a time. Before execution, HULK checks the division for both possible types. Division requires a number, so the <code>String</code> alternative makes this a type error. With the annotation <code>: Number</code>, HULK flags <code>x</code> at its declaration. Every branch of the initializer must now supply a number, and <code>&quot;error&quot;</code> is a string.</p>
 </div><div class="pagebreak"></div><div class="unit"><h1 id="loops">Loops</h1>
-</div><div class="unit"><p>Both <code>while</code> and <code>for</code> are expressions. They return the last value of the body, or <code>()</code> if the body never runs.</p>
+</div><div class="unit"><p>A loop evaluates its body repeatedly. A <code>while</code> loop continues as long as its condition is true. A <code>for</code> loop evaluates its body once for each element of its source. Both are expressions whose value is the last result of the body, or <code>()</code> if the body never runs.</p>
 </div><div class="unit"><h2 id="the-while-expression">The while expression</h2>
-</div><div class="unit"><p>A <code>while</code> condition must have type <code>Boolean</code>. HULK tests it before each iteration and stops when it is false. Use <code>debug</code> to trace the tests.</p>
+</div><div class="unit"><p>A <code>while</code> condition must have type <code>Boolean</code>. HULK tests it before each iteration and stops when it is false. Here <code>debug</code> records each test.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">n</span> <span class="o">=</span> <span class="m">3</span>, <span class="k">mut</span> <span class="n">i</span> <span class="o">=</span> <span class="m">1</span>, <span class="k">mut</span> <span class="n">total</span> <span class="o">=</span> <span class="m">0</span> <span class="k">in</span>
     <span class="k">while</span> (<span class="n">debug</span>(<span class="n">i</span> <span class="o">&lt;=</span> <span class="n">n</span>)) {
         <span class="n">total</span> <span class="o">:=</span> <span class="n">total</span> <span class="o">+</span> <span class="n">i</span>;
@@ -727,7 +738,7 @@ i &lt;= n = false
 </div><div class="unit"><h2 id="loop-results">Loop results</h2>
 </div><div class="unit"><p>A loop returns the last value of its body. In the counting loop, <code>i := i + 1</code> returns <code>4</code> on the last iteration.</p>
 </div><div class="unit"><p>If the first test is false, the loop returns <code>()</code>, the only value of type <code>Unit</code>.</p>
-</div><div class="unit"><p>To return the sum, put the loop in a block and read <code>total</code> after the loop.</p>
+</div><div class="unit"><p>A block with <code>total</code> as its last expression returns the sum after the loop ends.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">n</span> <span class="o">=</span> <span class="m">3</span>, <span class="k">mut</span> <span class="n">i</span> <span class="o">=</span> <span class="m">1</span>, <span class="k">mut</span> <span class="n">total</span> <span class="o">=</span> <span class="m">0</span> <span class="k">in</span> {
     <span class="k">while</span> (<span class="n">i</span> <span class="o">&lt;=</span> <span class="n">n</span>) {
         <span class="n">total</span> <span class="o">:=</span> <span class="n">total</span> <span class="o">+</span> <span class="n">i</span>;
@@ -748,14 +759,14 @@ i &lt;= n = false
 </span></div></div><div class="unit"><p>An unbraced body is a complete expression. In <code>while (false) 8 / 2</code>, the division belongs to the body. In <code>(while (false) 8) / 2</code>, the division is a type error.</p>
 </div><div class="unit"><h2 id="integer-counters">Integer counters</h2>
 </div><div class="unit"><p>The counter <code>i</code> and the accumulator <code>total</code> above have type <code>Number</code>. At sufficiently large values, adding one to a floating-point number can leave it unchanged. For example, <code>9007199254740992 + 1</code> rounds back to <code>9007199254740992</code>.</p>
-</div><div class="unit"><p>Use <code>Int</code> for an exact counter.</p>
+</div><div class="unit"><p>An <code>Int</code> counter remains exact at any magnitude.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="k">mut</span> <span class="n">i</span>: <span class="n">Int</span> <span class="o">=</span> <span class="m">9007199254740992</span> <span class="k">in</span>
     <span class="n">i</span> <span class="o">:=</span> <span class="n">i</span> <span class="o">+</span> <span class="m">1</span>
 </pre></div>
 </span></div></div><div class="unit"><p>This returns <code>9007199254740993</code>. Unary minus, addition, subtraction and multiplication give exact <code>Int</code> results on integers. Binary arithmetic requires two operands of the same type. The operators <code>/</code> and <code>^</code> require two <code>Number</code> operands. For two <code>Int</code> operands, <code>div</code> gives the quotient and <code>%</code> the remainder. Both return a <code>Result</code>, even when the divisor is nonzero.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">i</span>: <span class="n">Int</span> <span class="o">=</span> <span class="m">5</span> <span class="k">in</span> <span class="n">i</span> <span class="o">/</span> <span class="m">2</span>
 </pre></div>
-</span></div></div><div class="unit"><p>HULK rejects the division before execution. Write <code>Number(i) / 2</code> to get <code>2.5</code>. Converting an integer to <code>Number</code> permits rounding. Converting the updated counter above rounds it back to <code>9007199254740992</code>.</p>
+</span></div></div><div class="unit"><p>HULK rejects the division before execution. The expression <code>Number(i) / 2</code> gives <code>2.5</code>. Converting an integer to <code>Number</code> permits rounding. Converting the updated counter above rounds it back to <code>9007199254740992</code>.</p>
 </div><div class="unit"><p>The type of the operands determines what <code>%</code> returns.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">x</span>: <span class="n">Int</span> <span class="o">=</span> <span class="m">5</span> <span class="k">in</span> {
     <span class="nb">print</span>(<span class="m">5</span> % <span class="m">3</span>);
@@ -767,7 +778,7 @@ i &lt;= n = false
 Ok(2)
 </pre></div>
 </span></div></div><div class="unit"><p>For two <code>Number</code> operands, <code>%</code> gives the remainder after truncating the quotient toward zero. Both <code>5 % 3</code> and <code>5.0 % 3.0</code> give <code>2</code>. The remainder keeps the sign of the dividend, even for zero. A zero divisor, an infinite dividend or a <code>NaN</code> operand gives <code>NaN</code>. A finite dividend and an infinite divisor give the dividend.</p>
-</div><div class="unit"><h2 id="contextual-typing">Contextual typing</h2>
+</div><div class="unit"><h2 id="contextual-typing">Contextual typing</h2><aside><a href="#expression-bodies">Expression bodies</a> · <a href="#inferring-parameter-types">Inferring parameter types</a></aside>
 </div><div class="unit"><p>An annotation, an assignment destination or a parameter can require an <code>Int</code>. HULK applies that requirement before defaulting an integer literal to <code>Number</code>.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">n</span>: <span class="n">Int</span> <span class="o">=</span> <span class="n">debug</span>(<span class="m">2</span> <span class="o">+</span> <span class="m">2</span>) <span class="k">in</span> <span class="n">n</span>
 </pre></div>
@@ -776,9 +787,9 @@ Ok(2)
 </div><div class="unit"><p>When an operation requires matching operands, either operand can supply the type of the other. With <code>i: Int</code>, the literals in <code>i + 1</code>, <code>1 + i</code> and <code>i != 0</code> all have type <code>Int</code>.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">i</span>: <span class="n">Int</span> <span class="o">=</span> <span class="m">3</span>, <span class="n">step</span> <span class="o">=</span> <span class="m">1</span> <span class="k">in</span> <span class="n">i</span> <span class="o">+</span> <span class="n">step</span>
 </pre></div>
-</span></div></div><div class="unit"><p>HULK fixes the type of each binding at its declaration. The initializer of <code>step</code> has no required type, so <code>step</code> is a <code>Number</code>. The addition is a type error. Write <code>step: Int = 1</code> to add two integers.</p>
+</span></div></div><div class="unit"><p>HULK fixes the type of each binding at its declaration. The initializer of <code>step</code> has no required type, so <code>step</code> is a <code>Number</code>. The addition is a type error. With <code>step: Int = 1</code>, both operands are integers.</p>
 </div><div class="unit"><h2 id="converting-a-count">Converting a count</h2>
-</div><div class="unit"><p>A range needs integer bounds. To use a count you already have as a <code>Number</code>, convert it to <code>Int</code>. The conversion returns a <code>Result&lt;Int, ConversionError&gt;</code>. A result holds either a success value (<code>Ok</code>) or an error (<code>Err</code>).</p>
+</div><div class="unit"><p>A range needs integer bounds. A count of type <code>Number</code> requires an explicit conversion to <code>Int</code>. The conversion returns a <code>Result&lt;Int, ConversionError&gt;</code>. A result holds either a success value (<code>Ok</code>) or an error (<code>Err</code>).</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">n</span> <span class="o">=</span> <span class="m">3.5</span> <span class="k">in</span> <span class="n">Int</span>(<span class="n">n</span>)
 </pre></div>
 </span></div></div><div class="unit"><p>This returns <code>Err(Fractional)</code>. Any finite value with a fractional part gives this error.</p>
@@ -802,7 +813,7 @@ Ok(2)
 </div><div class="unit"><p><code>range(start, end)</code> returns a <code>Range</code>. It yields consecutive integers starting at <code>start</code> and stopping before <code>end</code>. The arguments must have type <code>Int</code>, so the literals in <code>range(1, 4)</code> are integers. The range yields <code>1</code>, <code>2</code> and <code>3</code>. Each traversal starts again at the first bound. If <code>start &gt;= end</code>, this two-argument range is empty.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">n</span> <span class="o">=</span> <span class="m">4</span> <span class="k">in</span> <span class="nb">range</span>(<span class="m">1</span>, <span class="n">n</span>)
 </pre></div>
-</span></div></div><div class="unit"><p>HULK rejects the <code>Number</code> argument before execution. Declare <code>n: Int = 4</code> or convert an existing <code>Number</code> explicitly with <code>range(1, Int(n)!)</code>.</p>
+</span></div></div><div class="unit"><p>HULK rejects the <code>Number</code> argument before execution. The declaration <code>n: Int = 4</code> gives the bound the required type. For an existing <code>Number</code>, <code>range(1, Int(n)!)</code> converts the bound explicitly.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="nb">range</span>(<span class="m">0</span>, <span class="k">let</span> <span class="n">x</span> <span class="o">=</span> <span class="m">1</span> <span class="k">in</span> <span class="m">2</span>)
 </pre></div>
 </span></div></div><div class="unit"><p>The upper bound requires an <code>Int</code>, so the body of the <code>let</code> supplies the integer <code>2</code>. The initializer of <code>x</code> still defaults to <code>Number</code>. The range yields <code>0</code> and <code>1</code>.</p>
@@ -823,7 +834,7 @@ Ok(2)
 </span></div></div><div class="unit"><p>The upper bound is the exact integer <code>9007199254740993</code>. This prints <code>9007199254740992</code> once.</p>
 </div><div class="unit"><h2 id="ranges-with-a-step">Ranges with a step</h2>
 </div><div class="unit"><p>The two-argument form uses a step of one. A third <code>Int</code> argument sets the step explicitly. A positive step yields values below the upper bound. A negative step yields values above the final bound. If the starting value already fails the test, the range is empty.</p>
-</div><div class="unit"><p>A step of zero is invalid. The three-argument call returns <code>Result&lt;Range, ZeroStep&gt;</code>. A nonzero step gives <code>Ok</code> with the range. Use <code>!</code> to extract it when failure should stop the program.</p>
+</div><div class="unit"><p>A step of zero is invalid. The three-argument call returns <code>Result&lt;Range, ZeroStep&gt;</code>. A nonzero step gives <code>Ok</code> with the range. The postfix <code>!</code> extracts the range on success and stops execution on failure.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="n">i</span>: <span class="n">Int</span> <span class="o">=</span> <span class="m">5</span>, <span class="n">odds</span> <span class="o">=</span> <span class="nb">range</span>(<span class="n">i</span>, <span class="m">0</span>, <span class="o">-</span><span class="m">2</span>)<span class="o">!</span> <span class="k">in</span> {
     <span class="k">for</span> (<span class="n">i</span> <span class="k">in</span> <span class="n">odds</span>) <span class="nb">print</span>(<span class="n">i</span>);
     <span class="nb">print</span>(<span class="n">i</span>);
@@ -863,7 +874,7 @@ Ok(2)
 </pre></div>
 </span></div></div><div class="unit"><p>HULK evaluates <code>range(1, i)</code> once per outer iteration. The first range is empty. The next two yield one and two elements respectively.</p>
 </div><div class="unit"><h2 id="integer-division-and-euclids-algorithm">Integer division and Euclid’s algorithm</h2>
-</div><div class="unit"><p>To reduce 150:100, repeatedly replace <code>(x, y)</code> with <code>(y, x % y)</code> until <code>y</code> is zero. Then <code>x</code> is the greatest common divisor.</p>
+</div><div class="unit"><p>Euclid’s algorithm finds the greatest common divisor of 150 and 100. Each iteration replaces <code>(x, y)</code> with <code>(y, x % y)</code>. When <code>y</code> reaches zero, <code>x</code> holds the greatest common divisor.</p>
 </div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">let</span> <span class="k">mut</span> <span class="n">x</span>: <span class="n">Int</span> <span class="o">=</span> <span class="m">150</span>, <span class="k">mut</span> <span class="n">y</span>: <span class="n">Int</span> <span class="o">=</span> <span class="m">100</span> <span class="k">in</span> {
     <span class="k">while</span> (<span class="n">y</span> <span class="o">!=</span> <span class="m">0</span>) {
         <span class="k">let</span> <span class="n">r</span> <span class="o">=</span> (<span class="n">x</span> % <span class="n">y</span>)<span class="o">!</span> <span class="k">in</span> {
@@ -877,4 +888,173 @@ Ok(2)
 </span></div></div><div class="unit"><p>For <code>Int</code> operands, <code>div(x, y)</code> and <code>x % y</code> return <code>Result&lt;Int, DivisionByZero&gt;</code>. A zero divisor gives <code>Err(DivisionByZero)</code>. Otherwise the quotient truncates toward zero. The remainder has the sign of the dividend when nonzero. Here the loop tests <code>y != 0</code> before each remainder, so extraction always succeeds.</p>
 </div><div class="unit"><p>Each iteration binds <code>r</code> to the remainder before overwriting <code>x</code>. The successive pairs are <code>(150, 100)</code>, <code>(100, 50)</code> and <code>(50, 0)</code>. The loop returns <code>0</code> and the outer block returns <code>50</code>, giving the ratio 3:2.</p>
 </div><div class="unit"><p>With <code>y = 0</code> initially, the block returns <code>150</code> without evaluating <code>x % y</code>.</p>
+</div><div class="pagebreak"></div><div class="unit"><h1 id="functions">Functions</h1>
+</div><div class="unit"><p>A function is a named computation with zero or more parameters. A call supplies an argument for each parameter. Once all the arguments have produced values, HULK binds those values to the parameters and evaluates the body. The value of the body is the result of the call.</p>
+</div><div class="unit"><h2 id="declarations-and-calls">Declarations and calls</h2>
+</div><div class="unit"><p>A function declaration begins with <code>function</code>, followed by the name and a parameter list in parentheses. Declarations precede the program’s final expression.</p>
+</div><div class="unit"><p>The function <code>gcd</code> implements Euclid’s algorithm from Chapter 3.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">gcd</span>(<span class="n">a</span>: <span class="n">Int</span>, <span class="n">b</span>: <span class="n">Int</span>): <span class="n">Int</span> {
+    <span class="k">let</span> <span class="k">mut</span> <span class="n">x</span> <span class="o">=</span> <span class="n">a</span>, <span class="k">mut</span> <span class="n">y</span> <span class="o">=</span> <span class="n">b</span> <span class="k">in</span> {
+        <span class="k">while</span> (<span class="n">y</span> <span class="o">!=</span> <span class="m">0</span>) {
+            <span class="k">let</span> <span class="n">r</span> <span class="o">=</span> (<span class="n">x</span> % <span class="n">y</span>)<span class="o">!</span> <span class="k">in</span> {
+                <span class="n">x</span> <span class="o">:=</span> <span class="n">y</span>;
+                <span class="n">y</span> <span class="o">:=</span> <span class="n">r</span>;
+            }
+        };
+        <span class="n">x</span>
+    }
+}
+
+<span class="nb">print</span>(<span class="n">gcd</span>(<span class="n">gcd</span>(<span class="m">150</span>, <span class="m">100</span>), <span class="m">75</span>))
+</pre></div>
+</span></div></div><div class="unit"><p>In <code>gcd(a: Int, b: Int): Int</code>, the first two annotations give the parameter types. The annotation after the closing parenthesis gives the result type. Each argument must fit its parameter, so the three integer literals have type <code>Int</code>.</p>
+</div><div class="unit"><p>Parameters are read-only. Each call creates fresh bindings for its parameters and local variables. The loop changes the local copies <code>x</code> and <code>y</code>. The block returns <code>x</code> even when the loop runs zero times.</p>
+</div><div class="unit"><p>The inner call <code>gcd(150, 100)</code> returns <code>50</code>. The outer call <code>gcd(50, 75)</code> returns <code>25</code>, which <code>print</code> displays. Dividing the three terms of 150:100:75 by 25 gives the ratio 6:4:3.</p>
+</div><div class="unit"><h2 id="expression-bodies">Expression bodies</h2><aside><a href="#contextual-typing">Contextual typing</a> · <a href="#inferring-parameter-types">Inferring parameter types</a></aside>
+</div><div class="unit"><p>An expression body begins with <code>=&gt;</code> and ends with a semicolon. A block body ends at its closing brace.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">average</span>(<span class="n">a</span>: <span class="kt">Number</span>, <span class="n">b</span>: <span class="kt">Number</span>) <span class="o">=&gt;</span> (<span class="n">a</span> <span class="o">+</span> <span class="n">b</span>) <span class="o">/</span> <span class="m">2</span>;
+
+<span class="n">average</span>(<span class="m">80</span>, <span class="m">91</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>This returns <code>85.5</code>. Without a result annotation, HULK infers the result type from the body. Here division gives <code>Number</code>.</p>
+</div><div class="unit"><p>A result annotation gives the body an expected type.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">limit</span>(): <span class="n">Int</span> <span class="o">=&gt;</span> <span class="m">9007199254740992</span> <span class="o">+</span> <span class="m">1</span>;
+
+<span class="n">limit</span>()
+</pre></div>
+</span></div></div><div class="unit"><p>The expected type reaches both operands of the addition. The result is <code>9007199254740993</code>. Without the annotation, both literals default to <code>Number</code> and the sum rounds to <code>9007199254740992</code>.</p>
+</div><div class="unit"><h2 id="argument-order">Argument order</h2>
+</div><div class="unit"><p>HULK evaluates the arguments once each, from left to right, before entering the body. Here the body uses the two names in reverse order.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">line</span>(): <span class="kt">String</span> <span class="o">=&gt;</span> <span class="n">readLine</span>()<span class="o">!</span>;
+<span class="k">function</span> <span class="n">bySurname</span>(<span class="n">first</span>: <span class="kt">String</span>, <span class="n">last</span>: <span class="kt">String</span>) <span class="o">=&gt;</span>
+    <span class="n">last</span> <span class="o">@</span> <span class="s">","</span> <span class="o">@@</span> <span class="n">first</span>;
+
+<span class="nb">print</span>(<span class="n">bySurname</span>(<span class="n">line</span>(), <span class="n">line</span>()))
+</pre></div>
+</span></div></div><div class="unit"><p><strong>Input</strong></p>
+</div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>Ada
+Lovelace
+</pre></div>
+</span></div></div><div class="unit"><p><strong>Output</strong></p>
+</div><div class="unit"><div class="codeblock" data-lang="text"><span class="code-src"><div class="hl"><pre><span></span>Lovelace, Ada
+</pre></div>
+</span></div></div><div class="unit"><p>The parentheses in <code>line()</code> enclose an empty argument list. Each call reads one line. If the input ends after <code>Ada</code>, the second extraction fails. The <code>!</code> inside <code>line</code> permits execution to stop there, even when another function calls it. Earlier reads and writes stand. Neither <code>bySurname</code> nor <code>print</code> runs.</p>
+</div><div class="unit"><p>Even an unused parameter receives its argument.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">twice</span>(<span class="n">x</span>: <span class="kt">Number</span>, <span class="n">ignored</span>: <span class="n">Unit</span>) <span class="o">=&gt;</span> <span class="n">x</span> <span class="o">+</span> <span class="n">x</span>;
+
+<span class="nb">print</span>(<span class="n">twice</span>(<span class="n">debug</span>(<span class="m">3</span>), <span class="nb">print</span>(<span class="s">"ready"</span>)))
+</pre></div>
+</span></div></div><div class="unit"><p>The first argument writes <code>3 = 3</code> to standard error once. The second prints <code>ready</code>. The body uses the value <code>3</code> twice, and the outer call prints <code>6</code>.</p>
+</div><div class="unit"><h2 id="scope-and-checking">Scope and checking</h2>
+</div><div class="unit"><p>A function sees its parameters and its own local bindings. A binding around a call is outside the function’s scope.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">scale</span>(<span class="n">x</span>: <span class="kt">Number</span>) <span class="o">=&gt;</span> <span class="n">x</span> <span class="o">*</span> <span class="n">factor</span>;
+
+<span class="k">let</span> <span class="n">factor</span> <span class="o">=</span> <span class="m">2</span> <span class="k">in</span> <span class="n">scale</span>(<span class="m">3</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The binding of <code>factor</code> is visible at the call to <code>scale</code>. Inside the declaration of <code>scale</code>, the name is undefined. A second parameter named <code>factor</code> would give the body its own binding.</p>
+</div><div class="unit"><p>A function cannot replace <code>print</code> or <code>debug</code>. Function names must be unique in a file, and parameter names must be distinct within a declaration. Each call must supply exactly one argument per parameter. HULK checks every body before execution, including those the program never calls.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">increment</span>(<span class="n">n</span>: <span class="n">Int</span>) <span class="o">=&gt;</span> <span class="n">n</span> <span class="o">:=</span> <span class="n">n</span> <span class="o">+</span> <span class="m">1</span>;
+
+<span class="nb">print</span>(<span class="s">"start"</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The assignment to the parameter is invalid, so nothing prints. The body <code>n + 1</code> would return the incremented value directly.</p>
+</div><div class="unit"><p>Supplying too few arguments also prevents execution.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">pair</span>(<span class="n">a</span>: <span class="kt">String</span>, <span class="n">b</span>: <span class="kt">String</span>) <span class="o">=&gt;</span> <span class="n">a</span> <span class="o">@@</span> <span class="n">b</span>;
+
+<span class="n">pair</span>(<span class="n">readLine</span>()<span class="o">!</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The call supplies one argument for two parameters. HULK rejects it before reading any input.</p>
+</div><div class="unit"><h2 id="inferring-parameter-types">Inferring parameter types</h2><aside><a href="#contextual-typing">Contextual typing</a> · <a href="#expression-bodies">Expression bodies</a></aside>
+</div><div class="unit"><p>HULK combines the requirements of every use of a parameter in the body with those of the declared result. Each unannotated parameter must have a unique type before HULK applies the default to integer literals that depend on it.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">half</span>(<span class="n">x</span>) <span class="o">=&gt;</span> <span class="n">x</span> <span class="o">/</span> <span class="m">2</span>;
+
+<span class="n">half</span>(<span class="m">5</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>Division requires two <code>Number</code> operands. This determines the type of <code>x</code> and the result type. The call returns <code>2.5</code>.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">next</span>(<span class="n">x</span>) <span class="o">=&gt;</span> <span class="n">x</span> <span class="o">+</span> <span class="m">1</span>;
+
+<span class="n">next</span>(<span class="m">5</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>Both <code>Int</code> and <code>Number</code> support addition. The literal <code>1</code> fits either type. HULK needs a unique type for the parameter before it checks the call. Here the declaration needs an annotation.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">next</span>(<span class="n">x</span>: <span class="n">Int</span>) <span class="o">=&gt;</span> <span class="n">x</span> <span class="o">+</span> <span class="m">1</span>;
+
+<span class="n">next</span>(<span class="m">9007199254740992</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The parameter gives the argument type <code>Int</code>, and <code>x</code> gives the same type to <code>1</code>. The result is exactly <code>9007199254740993</code>. With <code>x: Number</code>, the sum rounds back to <code>9007199254740992</code>.</p>
+</div><div class="unit"><p>A result annotation can settle the same ambiguity.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">next</span>(<span class="n">x</span>): <span class="n">Int</span> <span class="o">=&gt;</span> <span class="n">x</span> <span class="o">+</span> <span class="m">1</span>;
+
+<span class="n">next</span>(<span class="m">5</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The expected result type reaches both operands of the addition, so <code>x</code> has type <code>Int</code>. The call returns <code>6</code>.</p>
+</div><div class="unit"><p>A later use can also determine the type of an earlier expression.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">half</span>(<span class="n">x</span>) <span class="o">=&gt;</span> { <span class="n">x</span> <span class="o">+</span> <span class="m">1</span>; <span class="n">x</span> <span class="o">/</span> <span class="m">2</span> };
+
+<span class="n">half</span>(<span class="m">5</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>Division requires <code>Number</code>, so both the addition and the division operate on numbers of that type. The block returns <code>2.5</code>.</p>
+</div><div class="unit"><h2 id="passing-a-value-with-a-known-type">Passing a value with a known type</h2>
+</div><div class="unit"><p>A parameter can determine the type of a literal in the call. It cannot change the type of a binding that already exists.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">next</span>(<span class="n">x</span>: <span class="n">Int</span>) <span class="o">=&gt;</span> <span class="n">x</span> <span class="o">+</span> <span class="m">1</span>;
+
+<span class="k">let</span> <span class="n">n</span> <span class="o">=</span> <span class="m">5</span> <span class="k">in</span> <span class="n">next</span>(<span class="n">n</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The initializer has no expected type, so <code>n</code> has type <code>Number</code>. HULK rejects the call. The expression <code>let n: Int = 5 in next(n)</code> returns <code>6</code>.</p>
+</div><div class="unit"><p>An explicit conversion produces an integer argument while <code>n</code> retains its type.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">next</span>(<span class="n">x</span>: <span class="n">Int</span>) <span class="o">=&gt;</span> <span class="n">x</span> <span class="o">+</span> <span class="m">1</span>;
+
+<span class="k">let</span> <span class="n">n</span> <span class="o">=</span> <span class="m">5.0</span> <span class="k">in</span> <span class="n">next</span>(<span class="n">Int</span>(<span class="n">n</span>)<span class="o">!</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The conversion returns <code>Ok(5)</code>. Extraction supplies the integer <code>5</code> and the call returns <code>6</code>. With <code>5.5</code>, the conversion returns <code>Err(Fractional)</code> and the extraction stops execution before the body runs.</p>
+</div><div class="unit"><p>The signature of a function is fixed at its declaration. Neither the arguments nor the expected type of a call change that signature.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">one</span>() <span class="o">=&gt;</span> <span class="m">1</span>;
+
+<span class="k">let</span> <span class="n">n</span>: <span class="n">Int</span> <span class="o">=</span> <span class="n">one</span>() <span class="k">in</span> <span class="n">n</span>
+</pre></div>
+</span></div></div><div class="unit"><p>The literal in the body defaults to <code>Number</code>. The binding requires <code>Int</code>, so HULK rejects the program.</p>
+</div><div class="unit"><h2 id="recursion">Recursion</h2>
+</div><div class="unit"><p>A function can call itself. Each step of Euclid’s algorithm replaces the pair <code>(a, b)</code> with <code>(b, a % b)</code> when <code>b</code> is nonzero. A recursive call can pass the new pair directly.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">gcd</span>(<span class="n">a</span>: <span class="n">Int</span>, <span class="n">b</span>: <span class="n">Int</span>): <span class="n">Int</span> <span class="o">=&gt;</span>
+    <span class="k">if</span> (<span class="n">b</span> <span class="o">==</span> <span class="m">0</span>) <span class="n">a</span>
+    <span class="k">else</span> <span class="n">gcd</span>(<span class="n">b</span>, (<span class="n">a</span> % <span class="n">b</span>)<span class="o">!</span>);
+
+<span class="n">gcd</span>(<span class="m">150</span>, <span class="m">100</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The calls receive <code>(150, 100)</code>, <code>(100, 50)</code> and <code>(50, 0)</code> in order. The last call returns <code>50</code> without evaluating the remainder. Each waiting call returns the value it receives, so the entire expression returns <code>50</code>.</p>
+</div><div class="unit"><p>For nonnegative inputs, each nonzero divisor gives a smaller nonnegative remainder. This is why the calls eventually reach the base case.</p>
+</div><div class="unit"><p>A recursive call can also leave work pending in its caller.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">sum</span>(<span class="n">n</span>: <span class="n">Int</span>): <span class="n">Int</span> <span class="o">=&gt;</span>
+    <span class="k">if</span> (<span class="n">n</span> <span class="o">==</span> <span class="m">0</span>) <span class="m">0</span> <span class="k">else</span> <span class="n">n</span> <span class="o">+</span> <span class="n">sum</span>(<span class="n">n</span> <span class="o">-</span> <span class="m">1</span>);
+
+<span class="n">sum</span>(<span class="m">3</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>Each call retains its own <code>n</code>. Once <code>sum(0)</code> returns <code>0</code>, the pending additions give <code>1 + 0</code>, then <code>2 + 1</code> and finally <code>3 + 3</code>. The result is <code>6</code>.</p>
+</div><div class="unit"><h2 id="mutual-recursion">Mutual recursion</h2><aside><a href="#branch-evaluation-and-types">Branch evaluation and types</a></aside>
+</div><div class="unit"><p>Functions can call functions declared later in the file. Two functions that call each other are mutually recursive.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">even</span>(<span class="n">n</span>: <span class="n">Int</span>) <span class="o">=&gt;</span>
+    <span class="k">if</span> (<span class="n">n</span> <span class="o">==</span> <span class="m">0</span>) <span class="kc">true</span> <span class="k">else</span> <span class="n">odd</span>(<span class="n">n</span> <span class="o">-</span> <span class="m">1</span>);
+
+<span class="k">function</span> <span class="n">odd</span>(<span class="n">n</span>: <span class="n">Int</span>) <span class="o">=&gt;</span>
+    <span class="k">if</span> (<span class="n">n</span> <span class="o">==</span> <span class="m">0</span>) <span class="kc">false</span> <span class="k">else</span> <span class="n">even</span>(<span class="n">n</span> <span class="o">-</span> <span class="m">1</span>);
+
+<span class="n">even</span>(<span class="m">3</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The calls proceed from <code>even(3)</code> to <code>odd(2)</code>, <code>even(1)</code> and finally <code>odd(0)</code>. The result is <code>false</code>. These definitions work for nonnegative integers. Starting at a negative integer, subtracting one moves farther from zero.</p>
+</div><div class="unit"><p>HULK checks the two declarations together. Both base cases return a <code>Boolean</code>, and each recursive branch returns the other function’s result. Both result types are therefore <code>Boolean</code>.</p>
+</div><div class="unit"><p>The base cases can also supply different types.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">left</span>(<span class="n">n</span>: <span class="n">Int</span>) <span class="o">=&gt;</span>
+    <span class="k">if</span> (<span class="n">n</span> <span class="o">==</span> <span class="m">0</span>) <span class="kc">true</span> <span class="k">else</span> <span class="n">right</span>(<span class="n">n</span> <span class="o">-</span> <span class="m">1</span>);
+
+<span class="k">function</span> <span class="n">right</span>(<span class="n">n</span>: <span class="n">Int</span>) <span class="o">=&gt;</span>
+    <span class="k">if</span> (<span class="n">n</span> <span class="o">==</span> <span class="m">0</span>) <span class="s">"stop"</span> <span class="k">else</span> <span class="n">left</span>(<span class="n">n</span> <span class="o">-</span> <span class="m">1</span>);
+
+<span class="n">left</span>(<span class="m">1</span>)
+</pre></div>
+</span></div></div><div class="unit"><p>The base case of <code>left</code> supplies <code>Boolean</code>. The base case of <code>right</code> supplies <code>String</code>. Each call adds the other function’s alternative to its own result type. Both functions therefore return <code>Boolean | String</code>. The value of <code>left(1)</code> is <code>&quot;stop&quot;</code>.</p>
+</div><div class="unit"><p>HULK starts with the known results of the group and propagates alternatives through recursive calls until the types stop changing. Each function receives the smallest finite union consistent with its body. If the cycle provides too little information to establish such a type, a result annotation is necessary.</p>
+</div><div class="unit"><div class="codeblock" data-lang="hulk"><span class="code-src"><div class="hl"><pre><span></span><span class="k">function</span> <span class="n">repeat</span>() <span class="o">=&gt;</span> <span class="n">repeat</span>();
+
+<span class="m">42</span>
+</pre></div>
+</span></div></div><div class="unit"><p>Here the only information about the result is that it has the same type as itself. HULK rejects the declaration. In <code>function repeat(): Int =&gt; repeat();</code>, the annotation supplies the missing type. The program then returns <code>42</code>. Calling <code>repeat()</code> would never produce an integer.</p>
 </div></body></html>
