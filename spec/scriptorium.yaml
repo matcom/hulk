@@ -3,9 +3,12 @@ css: expressions.css
 lang: en
 vars:
   title: Programming HULK
+  subtitle: A language guide with executable examples
   accent: "#226454"
   accent-dark: "#17483d"
 files:
+  - chapters/title.md
+  - chapters/contents.md
   - chapters/preface.md
   - chapters/01-expressions.md
   - chapters/02-variables-and-conditionals.md
