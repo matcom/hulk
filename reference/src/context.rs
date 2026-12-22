@@ -7,7 +7,7 @@ use crate::{
     parser::{Declaration, Form, Module, Syntax},
     pattern::Tag,
 };
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 #[derive(PartialEq, Clone)]
 pub struct Signature {
@@ -27,12 +27,14 @@ pub struct Signatures<'a> {
 #[derive(Clone, Default)]
 struct Term {
     known: Option<Type>,
-    params: Vec<usize>,
+    // Whole-value aliases can occur in both branches of every nested match.
+    // Constraints depend on distinct slots, never their multiplicity.
+    params: BTreeSet<usize>,
     // A requirement on an arm binding can disambiguate its subject.
-    payloads: Vec<(usize, Tag)>,
+    payloads: BTreeSet<(usize, Tag)>,
     // A numeric context selects floating remainder. Integer remainder
     // produces a checked result, never an Int.
-    remainder_params: Vec<usize>,
+    remainder_params: BTreeSet<usize>,
     digits: Vec<usize>,
     pending: bool,
     defaults: bool,
@@ -147,7 +149,7 @@ impl<'a, 's> Context<'a, 's> {
 
     // Assignment and overloaded operations constrain a set of possible
     // concrete types. A union destination admits each member separately.
-    fn restrict(&mut self, slots: &[usize], allowed: &[Type]) {
+    fn restrict<'b>(&mut self, slots: impl IntoIterator<Item = &'b usize>, allowed: &[Type]) {
         if self.partial.is_none() {
             return;
         }
@@ -228,7 +230,7 @@ impl<'a, 's> Context<'a, 's> {
                 if slot < self.params.len() {
                     return Ok(self.params[slot].clone().map_or_else(
                         || Term {
-                            params: vec![slot],
+                            params: BTreeSet::from([slot]),
                             ..Term::default()
                         },
                         Term::fixed,
@@ -277,7 +279,7 @@ impl<'a, 's> Context<'a, 's> {
                         let term = if arm.pattern.binding.is_some() {
                             subject.clone()
                         } else {
-                            let mut payloads = Vec::new();
+                            let mut payloads = BTreeSet::new();
                             if self.partial.is_some()
                                 && let Some(tag) = Tag::named(arm.pattern.token.text)
                             {
@@ -428,9 +430,11 @@ impl<'a, 's> Context<'a, 's> {
                     };
                     self.restrict_payloads(&operands, &allowed);
                     self.restrict(&operands.params, &allowed);
-                    for pair in operands.params.windows(2) {
-                        self.bounds[pair[0]].peers.push(pair[1]);
-                        self.bounds[pair[1]].peers.push(pair[0]);
+                    if let Some(&first) = operands.params.first() {
+                        for &peer in operands.params.iter().skip(1) {
+                            self.bounds[first].peers.push(peer);
+                            self.bounds[peer].peers.push(first);
+                        }
                     }
                 }
                 // Checked integer remainders support neither arithmetic
@@ -625,4 +629,23 @@ fn assignment_choices(
         }
     }
     Ok(choices)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merging_aliases_preserves_distinct_constraints_once() {
+        let mut term = Term::default();
+        term.params.extend([0, 1]);
+        term.remainder_params.extend([2]);
+        term.payloads.extend([(3, Tag::Ok), (3, Tag::Err)]);
+        for _ in 0..8 {
+            term.merge(term.clone());
+            assert_eq!(term.params.len(), 2);
+            assert_eq!(term.remainder_params.len(), 1);
+            assert_eq!(term.payloads.len(), 2);
+        }
+    }
 }

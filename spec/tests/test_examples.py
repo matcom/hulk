@@ -56,6 +56,54 @@ REJECTED = dict(status="rejected", phase="check", error="invalid", stdout="", st
 
 
 class BookAdapter(unittest.TestCase):
+    def build_binaries(self):
+        cwd = SPEC.parent / "reference"
+        subprocess.run(
+            ["cargo", "build", "--locked", "--bin", "hulk", "--example", "book-example",
+             "--target-dir", "target"],
+            cwd=cwd, check=True,
+        )
+        return cwd / "target/debug"
+
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux RLIMIT_AS")
+    def test_inference_through_repeated_match_bindings(self):
+        import resource
+
+        def limit_memory():
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+            resource.setrlimit(resource.RLIMIT_AS, (128 << 20, 128 << 20))
+
+        binaries = self.build_binaries()
+        source = ("function f(x):Option<String>=>" + "match(" * 24 + "x"
+                  + "){?a=>if(true)a else a;}" * 24 + ";print(f(readLine())!)")
+        line = "Ada\n"
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "match.hulk"
+            path.write_text(source)
+            for mode in ("compile", "run", "book-example"):
+                with self.subTest(mode=mode):
+                    cmd = [binaries / "hulk", mode, path]
+                    stdin = line
+                    if mode == "book-example":
+                        cmd = [binaries / "examples/book-example"]
+                        stdin = json.dumps({"source": source, "stdin": line})
+                    run = subprocess.run(cmd, input=stdin, text=True, capture_output=True,
+                                         preexec_fn=limit_memory, timeout=15)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(run.stderr, "")
+                    if mode == "compile":
+                        report = json.loads(run.stdout)
+                        self.assertTrue(report["ok"])
+                        parameter = report["program"]["functions"][0]["parameters"][0]
+                        self.assertEqual(parameter["type"], "Option<String>")
+                    elif mode == "run":
+                        self.assertEqual(run.stdout, line)
+                    else:
+                        self.assertEqual(json.loads(run.stdout), {
+                            "status": "ok", "type": "Unit", "value": "()",
+                            "stdout": line, "stderr": "",
+                        })
+
     @unittest.skipUnless(sys.platform == "linux", "requires Linux RLIMIT_AS")
     def test_string_storage_under_memory_limit(self):
         import resource
@@ -64,13 +112,7 @@ class BookAdapter(unittest.TestCase):
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
             resource.setrlimit(resource.RLIMIT_AS, (64 << 20, 64 << 20))
 
-        cwd = SPEC.parent / "reference"
-        subprocess.run(
-            ["cargo", "build", "--locked", "--bin", "hulk", "--example", "book-example",
-             "--target-dir", "target"],
-            cwd=cwd, check=True,
-        )
-        binaries = cwd / "target/debug"
+        binaries = self.build_binaries()
         line = "x" * (1 << 20) + "\n"
         # Distinct names keep every alias live even when shadowed slots are retired.
         aliases = "".join(f",x{i}=x" for i in range(80))
