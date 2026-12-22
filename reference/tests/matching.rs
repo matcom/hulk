@@ -1259,3 +1259,57 @@ fn recursive_subjects_forward_slots_before_extraction_or_binding() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+fn returned_recursive_payload_keeps_its_supplier() -> TestResult {
+    for arm in ["0=>x;", "0 if true=>x;", ""] {
+        let decl = format!(
+            "function f(x,n:Number)=>let mut z=if(true)div(1,1) else range(0,1,1) in \
+             {{z:=x;if(n==0)x else match(f(x,n-1)){{Ok(?v)=>v;{arm}_=>x;}}}};"
+        );
+        let unused = compile(&format!("{decl}()"));
+        if arm.is_empty() {
+            assert_eq!(
+                unused.err().ok_or("specialized an ambiguous union")?.code,
+                "ambiguous_parameter"
+            );
+            continue;
+        }
+        let tree = serde_json::to_value(unused?)?;
+        let result = "Int | Result<Int, DivisionByZero>";
+        assert_eq!(
+            tree["functions"][0]["parameters"][0]["type"],
+            "Result<Int, DivisionByZero>"
+        );
+        assert_eq!(tree["functions"][0]["result"], result);
+        for (n, value) in [(1, "0"), (2, "Ok(0)")] {
+            check(&format!("{decl}f(div(0,1),{n})"), "", result, value, "")?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn mutual_result_extraction_reaches_the_returning_function() -> TestResult {
+    let f = r#"function f(x,b:Boolean)=>if(b)x else match(g()){""=>x;_=>x;};"#;
+    let g = "function g()=>f(readLine(),true)!;";
+    for decl in [format!("{f}{g}"), format!("{g}{f}")] {
+        compile(&format!("{decl}()"))?;
+        check(
+            &format!("{decl}f(readLine(),false)"),
+            "Ada\n\n",
+            "Option<String>",
+            r#"Some("Ada")"#,
+            "",
+        )?;
+    }
+    let independent = format!("{f}function g()=>readLine()!;()");
+    assert_eq!(
+        compile(&independent)
+            .err()
+            .ok_or("specialized an independent result")?
+            .code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}

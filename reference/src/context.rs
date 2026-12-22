@@ -39,7 +39,7 @@ struct Term {
     pending: bool,
     // Unresolved return alternatives flow through calls, independently
     // of their arguments. A cycle can lead back to this body's slots.
-    calls: BTreeSet<usize>,
+    calls: BTreeSet<(usize, Projection)>,
     // An extraction with an independent unknown input still has a
     // bounded set of possible outputs.
     possible: BTreeSet<Type>,
@@ -101,17 +101,57 @@ impl Term {
         }
     }
 
+    // Built-in payloads are never sums. Only a direct call or a
+    // remainder can contribute another constructor to project from.
+    fn project(&self, projection: Projection) -> Self {
+        let mut result = Self::default();
+        if self.pending {
+            result
+                .possible
+                .extend(Type::CONCRETE.iter().filter_map(|ty| projection.output(ty)));
+        }
+        result
+            .possible
+            .extend(self.possible.iter().filter_map(|ty| projection.output(ty)));
+        result.calls.extend(
+            self.calls
+                .iter()
+                .filter_map(|&(index, p)| (p == Projection::Direct).then_some((index, projection))),
+        );
+        result
+            .payloads
+            .extend(self.params.iter().map(|&slot| (slot, projection)));
+        let tag = match projection {
+            Projection::Extract => Tag::Ok,
+            Projection::Payload(tag) => tag,
+            _ => return result,
+        };
+        result.payloads.extend(
+            self.remainder_params
+                .iter()
+                .map(|&slot| (slot, Projection::RemainderPayload(tag))),
+        );
+        result
+    }
+
     // Follow missing alternatives through the recursive group. Only the
     // current declaration can constrain its own parameter slots.
     fn resolve_calls(&mut self, current: usize, results: &HashMap<usize, Term>) {
         let mut pending = std::mem::take(&mut self.calls);
-        let mut seen = HashSet::new();
-        while let Some(callee) = pending.pop_first() {
-            if !seen.insert(callee) {
+        let mut seen = BTreeSet::new();
+        while let Some((callee, projection)) = pending.pop_first() {
+            if !seen.insert((callee, projection)) {
                 continue;
             }
             // Only declarations already in partial can enter calls.
             let body = &results[&callee];
+            let projected;
+            let body = if projection == Projection::Direct {
+                body
+            } else {
+                projected = body.project(projection);
+                &projected
+            };
             pending.extend(&body.calls);
             self.pending |= body.pending;
             self.possible.extend(body.possible.iter().cloned());
@@ -960,40 +1000,11 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                         {
                             Term::fixed(fixed)
                         } else {
-                            let mut payloads = BTreeSet::new();
-                            let mut possible = BTreeSet::new();
-                            if let Some(tag) = Tag::named(arm.pattern.token.text) {
-                                // Even an unknown recursive supplier can
-                                // only contribute payloads of this tag.
-                                possible.extend(
-                                    tag.subjects()
-                                        .iter()
-                                        .filter(|ty| {
-                                            subject.pending
-                                                || !subject.calls.is_empty()
-                                                || subject.possible.contains(ty)
-                                        })
-                                        .filter_map(|ty| tag.payload(ty)),
-                                );
-                                payloads.extend(
-                                    subject
-                                        .params
-                                        .iter()
-                                        .map(|&slot| (slot, Projection::Payload(tag))),
-                                );
-                                payloads.extend(
-                                    subject
-                                        .remainder_params
-                                        .iter()
-                                        .map(|&slot| (slot, Projection::RemainderPayload(tag))),
-                                );
-                            }
-                            Term {
-                                known: ty,
-                                payloads,
-                                possible,
-                                ..Term::default()
-                            }
+                            let mut binding = Tag::named(arm.pattern.token.text)
+                                .map(|tag| subject.project(Projection::Payload(tag)))
+                                .unwrap_or_default();
+                            binding.known = ty;
+                            binding
                         };
                         self.locals.push((name, term));
                     }
@@ -1052,7 +1063,7 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                 ..Term::default()
             };
             if self.partial.is_some_and(|set| set.contains(&index)) {
-                result.calls.insert(index);
+                result.calls.insert((index, Projection::Direct));
                 if let Some((current, results)) = self.results {
                     result.resolve_calls(current, results);
                 }
@@ -1103,7 +1114,7 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
             }
             "!" => {
                 let input = last(&mut args);
-                let mut value = Term::default();
+                let mut value = input.project(Projection::Extract);
                 if let Some(ty) = &input.known {
                     value.known = Projection::Extract.output(ty);
                 }
@@ -1119,21 +1130,10 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
                     // branch, even for sums with the same success type.
                     self.restrict(&input.params, &sums);
                     self.tie_operands(&input.params);
-                    value
-                        .payloads
-                        .extend(input.params.iter().map(|&slot| (slot, Projection::Extract)));
                 }
                 if !input.remainder_params.is_empty() {
                     self.require(&input, &Division);
                     value.known = Some(Int);
-                }
-                if input.unresolved_output() || !input.payloads.is_empty() {
-                    value.possible.extend(
-                        Type::CONCRETE
-                            .iter()
-                            .filter(|ty| input.admits_operand(ty))
-                            .filter_map(|ty| Projection::Extract.output(ty)),
-                    );
                 }
                 value
             }
