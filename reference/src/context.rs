@@ -109,6 +109,15 @@ fn singletons(mut bounds: Vec<Bounds>) -> Vec<(usize, Type)> {
     choices
 }
 
+// Both operands of % must have the type selected by its result.
+fn remainder_input(result: &Type) -> Option<Type> {
+    match result {
+        Type::Division => Some(Type::Int),
+        Type::Number => Some(Type::Number),
+        _ => None,
+    }
+}
+
 struct Context<'a, 's> {
     signatures: &'s Signatures<'a>,
     partial: Option<&'s HashSet<usize>>,
@@ -154,13 +163,7 @@ impl<'a, 's> Context<'a, 's> {
         self.restrict(&value.params, allowed);
         // Remainder has distinct result and operand types.
         if !value.remainder_params.is_empty() {
-            let mut inputs = Vec::new();
-            if allowed.contains(&Type::Division) {
-                inputs.push(Type::Int);
-            }
-            if allowed.contains(&Type::Number) {
-                inputs.push(Type::Number);
-            }
+            let inputs: Vec<_> = allowed.iter().filter_map(remainder_input).collect();
             self.restrict(&value.remainder_params, &inputs);
         }
         if *ty == Type::Int {
@@ -172,9 +175,9 @@ impl<'a, 's> Context<'a, 's> {
         for &slot in &term.params {
             self.params[slot].get_or_insert_with(|| ty.clone());
         }
-        if *ty == Type::Number {
+        if let Some(input) = remainder_input(ty) {
             for &slot in &term.remainder_params {
-                self.params[slot].get_or_insert(Type::Number);
+                self.params[slot].get_or_insert_with(|| input.clone());
             }
         }
         if *ty == Type::Int {
@@ -347,6 +350,9 @@ impl<'a, 's> Context<'a, 's> {
                 // depend on one another before literal defaulting.
                 if self.partial.is_some() && !operands.params.is_empty() {
                     let allowed = match name {
+                        // A known Int branch rules out Number for matching
+                        // parameters. Revisit the literals once they resolve.
+                        _ if operands.known == Some(Int) => vec![Int],
                         "+" | "-" | "*" | "%" => vec![Int, Number],
                         _ if !operands.digits.is_empty() => vec![Int, Number],
                         "==" | "!=" => Expected::for_capability(Capability::Equality).types,

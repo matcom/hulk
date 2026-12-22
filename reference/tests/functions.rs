@@ -488,3 +488,63 @@ fn loop_results_forward_constraints_to_the_body() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn checked_remainder_argument_follows_the_fixed_signature() -> TestResult {
+    let take = "function take(x) => let mut a=div(1,1) in a:=x;";
+    let f = "function f(x) => take(x%2);";
+    for declarations in [format!("{take} {f}"), format!("{f} {take}")] {
+        let checked = "Result<Int, DivisionByZero>";
+        let tree = serde_json::to_value(compile(&format!("{declarations} 0"))?)?;
+        for function in tree["functions"].as_array().ok_or("missing functions")? {
+            assert_eq!(function["result"], checked);
+            assert_eq!(
+                function["parameters"][0]["type"],
+                if function["name"] == "take" {
+                    checked
+                } else {
+                    "Int"
+                }
+            );
+        }
+        check(&format!("{declarations} f(3)"), checked, "Ok(1)", "")?;
+        let invalid = declarations.replace("function f(x)", "function f(x:Number)") + " 0";
+        assert_eq!(
+            compile(&invalid)
+                .err()
+                .ok_or("accepted floating remainder")?
+                .code,
+            "operand_type"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_int_branch_constrains_the_opposite_parameter() -> TestResult {
+    let branch = "(if(true) Int(1)! else 1)";
+    for (op, ty, left, right) in [
+        ("+", "Int", "3", "3"),
+        ("==", "Boolean", "false", "false"),
+        ("%", "Result<Int, DivisionByZero>", "Ok(0)", "Ok(1)"),
+    ] {
+        for (expr, value) in [
+            (format!("x {op} {branch}"), left),
+            (format!("{branch} {op} x"), right),
+        ] {
+            let tree = serde_json::to_value(compile(&format!("function f(x) => {expr}; 0"))?)?;
+            let function = &tree["functions"][0];
+            assert_eq!(function["parameters"][0]["type"], "Int");
+            assert_eq!(function["result"], ty);
+            check(&format!("function f(x) => {expr}; f(2)"), ty, value, "")?;
+            assert_eq!(
+                compile(&format!("function f(x:Number) => {expr}; 0"))
+                    .err()
+                    .ok_or("accepted mixed arithmetic")?
+                    .code,
+                "operand_type"
+            );
+        }
+    }
+    Ok(())
+}
