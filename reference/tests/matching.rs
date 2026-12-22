@@ -532,3 +532,78 @@ fn joint_pattern_requirements_constrain_shared_parameters() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn remainder_payloads_constrain_operand_types_in_guards_and_bodies() -> TestResult {
+    for (condition, loop_value, guard_value) in [("true", "()", "0"), ("false", "0", "1")] {
+        let subject = format!("match(if({condition})x%1 else range(0,1,1))");
+        for (result, arms, ty, value) in [
+            (
+                ":Range",
+                "Ok(?r)=>r;_=>range(0,1);",
+                "Range",
+                "Range(0, 1, 1)",
+            ),
+            ("", "Ok(?r)=>for(i in r)i;_=>();", "Int | Unit", loop_value),
+            (
+                "",
+                "Ok(?r) if {for(i in r)i;true}=>1;_=>0;",
+                "Number",
+                guard_value,
+            ),
+        ] {
+            let decl = format!("function f(x){result}=>{subject}{{{arms}}};");
+            let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+            assert_eq!(tree["functions"][0]["parameters"][0]["type"], "Number");
+            check(&format!("{decl}f(2)"), "", ty, value, "")?;
+        }
+    }
+    let error =
+        "function f(x):ConversionError=>match(if(false)x%1 else Int(0.5)){Err(?e)=>e;_=>f(2);};";
+    let tree = serde_json::to_value(compile(&format!("{error}()"))?)?;
+    assert_eq!(tree["functions"][0]["parameters"][0]["type"], "Number");
+    check(
+        &format!("{error}f(2)"),
+        "",
+        "ConversionError",
+        "Fractional",
+        "",
+    )?;
+    let ambiguous =
+        "function f(x)=>match(if(true)x%1 else range(0,1,1)){Ok(?r)=>r;_=>range(0,1);};f(2)";
+    assert_eq!(
+        compile(ambiguous)
+            .err()
+            .ok_or("guessed a payload type")?
+            .code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_fallback_requires_a_reachable_subject_alternative() -> TestResult {
+    for (condition, value) in [("true", "3"), ("false", "1")] {
+        for fallback in ["_", "?other"] {
+            let decl = format!(
+                "function f(x)=>match(if({condition})x%1 else div(1,1)){{Ok(_)=>1;Err(_)=>2;{fallback}=>3;}};"
+            );
+            let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+            assert_eq!(tree["functions"][0]["parameters"][0]["type"], "Number");
+            check(&format!("{decl}f(2)"), "", "Number", value, "")?;
+        }
+    }
+    let exhaustive = "function f(x)=>match(if(true)x%1 else div(1,1)){Ok(_)=>1;Err(_)=>2;};()";
+    let tree = serde_json::to_value(compile(exhaustive)?)?;
+    assert_eq!(tree["functions"][0]["parameters"][0]["type"], "Int");
+    let ambiguous =
+        "function f(x)=>match(if(true)x%1 else div(1,1)){Ok(_) if true=>1;Err(_)=>2;_=>3;};f(2)";
+    assert_eq!(
+        compile(ambiguous)
+            .err()
+            .ok_or("guard counted as coverage")?
+            .code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}

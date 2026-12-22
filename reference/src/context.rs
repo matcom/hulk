@@ -31,7 +31,7 @@ struct Term {
     // Constraints depend on distinct slots, never their multiplicity.
     params: BTreeSet<usize>,
     // A requirement on an arm binding can disambiguate its subject.
-    payloads: BTreeSet<(usize, Tag)>,
+    payloads: BTreeSet<(usize, Projection)>,
     // A numeric context selects floating remainder. Integer remainder
     // produces a checked result, never an Int.
     remainder_params: BTreeSet<usize>,
@@ -118,6 +118,7 @@ enum Projection {
     Direct,
     Remainder,
     Payload(Tag),
+    RemainderPayload(Tag),
 }
 
 impl Projection {
@@ -130,6 +131,7 @@ impl Projection {
                 _ => None,
             },
             Self::Payload(tag) => tag.payload(input),
+            Self::RemainderPayload(tag) => tag.payload(&Self::Remainder.output(input)?),
         }
     }
 }
@@ -155,24 +157,24 @@ impl MatchConstraint {
                 .or_default()
                 .insert(Projection::Remainder);
         }
-        for &(slot, tag) in &subject.payloads {
-            sources
-                .entry(classes[slot])
-                .or_default()
-                .insert(Projection::Payload(tag));
+        for &(slot, projection) in &subject.payloads {
+            sources.entry(classes[slot]).or_default().insert(projection);
         }
 
         // Types that can supply an arm and types covered by all arms
         // answer different questions. A guarded arm only contributes
         // to the first. Known or pending branches may supply it directly.
-        let mut coverage = Coverage::default();
+        // Each candidate has its own preceding patterns. A fallback
+        // requires a value that earlier unguarded arms still leave open.
+        let mut coverage = Type::CONCRETE.map(|ty| (ty, Coverage::default()));
         let mut required = BTreeSet::new();
         for arm in arms {
             let mut candidates = Vec::new();
-            for ty in Type::CONCRETE {
-                if let Ok(pattern) = arm.pattern.check(&ty, 0) {
-                    coverage.add(&pattern, arm.guard.is_some());
-                    candidates.push(ty);
+            for (ty, seen) in &mut coverage {
+                if let Ok(pattern) = arm.pattern.check(ty, 0)
+                    && seen.add(&pattern, arm.guard.is_some())
+                {
+                    candidates.push(ty.clone());
                 }
             }
             if !subject.pending
@@ -186,9 +188,9 @@ impl MatchConstraint {
                 required.insert(candidates);
             }
         }
-        let covered = Type::CONCRETE
+        let covered = coverage
             .into_iter()
-            .filter(|ty| coverage.complete(ty))
+            .filter_map(|(ty, seen)| seen.complete(&ty).then_some(ty))
             .collect();
         Self {
             sources,
@@ -361,11 +363,11 @@ impl<'a, 's> Context<'a, 's> {
     }
 
     fn restrict_payloads(&mut self, value: &Term, allowed: &[Type]) {
-        for &(slot, tag) in &value.payloads {
+        for &(slot, projection) in &value.payloads {
             // An unrelated union member never supplies this payload.
             let subjects: Vec<_> = Type::CONCRETE
                 .into_iter()
-                .filter(|ty| tag.payload(ty).is_none_or(|p| allowed.contains(&p)))
+                .filter(|ty| projection.output(ty).is_none_or(|p| allowed.contains(&p)))
                 .collect();
             self.restrict(&[slot], &subjects);
         }
@@ -475,7 +477,18 @@ impl<'a, 's> Context<'a, 's> {
                             if self.partial.is_some()
                                 && let Some(tag) = Tag::named(arm.pattern.token.text)
                             {
-                                payloads.extend(subject.params.iter().map(|&slot| (slot, tag)));
+                                payloads.extend(
+                                    subject
+                                        .params
+                                        .iter()
+                                        .map(|&slot| (slot, Projection::Payload(tag))),
+                                );
+                                payloads.extend(
+                                    subject
+                                        .remainder_params
+                                        .iter()
+                                        .map(|&slot| (slot, Projection::RemainderPayload(tag))),
+                                );
                             }
                             Term {
                                 known: ty,
@@ -835,7 +848,10 @@ mod tests {
         let mut term = Term::default();
         term.params.extend([0, 1]);
         term.remainder_params.extend([2]);
-        term.payloads.extend([(3, Tag::Ok), (3, Tag::Err)]);
+        term.payloads.extend([
+            (3, Projection::Payload(Tag::Ok)),
+            (3, Projection::Payload(Tag::Err)),
+        ]);
         for _ in 0..8 {
             term.merge(term.clone());
             assert_eq!(term.params.len(), 2);
