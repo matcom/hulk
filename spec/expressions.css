@@ -48,6 +48,7 @@ body.document { counter-reset: chapter part contents; }
 @media print {
   .toc-entry { margin: .65mm 0; }
   .toc-l2 { margin-left: 9mm; }
+  .toc-lead { align-self: center; height: 0; transform: none; }
   .toc-l1 { margin-top: 3mm; }
   .book-bar { display: none; }
 }
