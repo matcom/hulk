@@ -164,6 +164,10 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                 l.bump();
                 Kind::Symbol
             }
+            '=' if l.peek() == Some('>') => {
+                l.bump();
+                Kind::Symbol
+            }
             '@' if l.peek() == Some('@') => {
                 l.bump();
                 Kind::Symbol

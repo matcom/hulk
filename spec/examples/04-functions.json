@@ -1,0 +1,23 @@
+{
+  "three-terms": [{"stdin":"","expect":{"status":"ok","stdout":"25\n","stderr":"","type":"Unit","value":"()"}}],
+  "average-function": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Number","value":"85.5"}}],
+  "exact-limit": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"9007199254740993"}}],
+  "reverse-names": [{"stdin":"Ada\nLovelace\n","expect":{"status":"ok","stdout":"Lovelace, Ada\n","stderr":"","type":"Unit","value":"()"}},{"stdin":"Ada\n","expect":{"status":"failed","stdout":"","stderr":"","type":"Unit","error":"empty_option"}}],
+  "unused-argument": [{"stdin":"","expect":{"status":"ok","stdout":"ready\n6\n","stderr":"3 = 3\n","type":"Unit","value":"()"}}],
+  "caller-scope": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"unknown_variable"}}],
+  "unused-body": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"read_only"}}],
+  "missing-argument": [{"stdin":"Ada\n","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"arity"}}],
+  "infer-half": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Number","value":"2.5"}}],
+  "ambiguous-next": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"ambiguous_parameter"}}],
+  "exact-next": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"9007199254740993"}}],
+  "result-constraint": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"6"}}],
+  "whole-body": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Number","value":"2.5"}}],
+  "bound-number": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"operand_type"}}],
+  "converted-argument": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"6"}}],
+  "fixed-result": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"operand_type"}}],
+  "recursive-gcd": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"50"}}],
+  "recursive-sum": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"6"}}],
+  "parity": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Boolean","value":"false"}}],
+  "recursive-union": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"String | Boolean","value":"stop"}}],
+  "unknown-result": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"unknown_result"}}]
+}

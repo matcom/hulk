@@ -1,7 +1,8 @@
 use crate::{
     Diagnostic, Span,
+    context::Signatures,
     lexer::{Kind, Token},
-    parser::{Form, Syntax},
+    parser::{Form, Module, Syntax},
 };
 use num_bigint::BigInt;
 use serde::Serialize;
@@ -9,7 +10,28 @@ use serde::Serialize;
 #[derive(Debug, Serialize)]
 pub struct Program {
     source: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) functions: Vec<Function>,
     pub(crate) root: Box<Expr>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Function {
+    name: String,
+    span: Span,
+    site: Span,
+    pub parameters: Vec<Parameter>,
+    result: Type,
+    pub body: Expr,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Parameter {
+    name: String,
+    site: Span,
+    slot: usize,
+    #[serde(rename = "type")]
+    ty: Type,
 }
 
 impl Program {
@@ -61,7 +83,7 @@ impl std::fmt::Display for Type {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Capability {
+pub(crate) enum Capability {
     Equality,
     Ordering,
     Printing,
@@ -76,7 +98,7 @@ impl Type {
         }
     }
 
-    fn join(&self, other: &Type) -> Type {
+    pub(crate) fn join(&self, other: &Type) -> Type {
         if self.accepts(other) {
             return self.clone();
         }
@@ -141,7 +163,7 @@ impl Expected {
         }
     }
 
-    fn for_capability(capability: Capability) -> Self {
+    pub(crate) fn for_capability(capability: Capability) -> Self {
         use Type::*;
         Self {
             types: [
@@ -238,6 +260,10 @@ pub(crate) enum Op {
     Call {
         builtin: Builtin,
     },
+    Invoke {
+        name: String,
+        function: usize,
+    },
     Extract {
         expression: String,
     },
@@ -271,11 +297,66 @@ pub(crate) enum Builtin {
     Int,
 }
 
-pub fn verify(source: &str, tokens: &[Token], mut syntax: Syntax) -> Result<Program, Diagnostic> {
-    crate::context::constrain(&mut syntax);
+pub(crate) fn annotation(t: &Token) -> Result<Type, Diagnostic> {
+    Ok(match t.text {
+        "Number" => Type::Number,
+        "Int" => Type::Int,
+        "Range" => Type::Range,
+        "String" => Type::String,
+        "Boolean" => Type::Boolean,
+        "Unit" => Type::Unit,
+        _ => {
+            return Err(t
+                .span
+                .error("check", "unknown_type", format!("unknown type {}", t.text)));
+        }
+    })
+}
+
+pub fn verify(source: &str, tokens: &[Token], module: Module) -> Result<Program, Diagnostic> {
+    let signatures = crate::context::infer(&module)?;
+    let mut functions = Vec::new();
+    for (decl, signature) in module.functions.into_iter().zip(&signatures.entries) {
+        let mut locals = Vec::new();
+        let mut parameters = Vec::new();
+        for (slot, (param, ty)) in decl.params.iter().zip(&signature.params).enumerate() {
+            let ty = ty.clone().ok_or_else(|| {
+                param.name.span.error(
+                    "check",
+                    "ambiguous_parameter",
+                    format!("parameter {} needs a type annotation", param.name.text),
+                )
+            })?;
+            locals.push(Local {
+                name: param.name.text,
+                ty: ty.clone(),
+                mutable: false,
+            });
+            parameters.push(Parameter {
+                name: param.name.text.into(),
+                site: param.name.span,
+                slot,
+                ty,
+            });
+        }
+        let body = check(tokens, decl.body, &mut locals, &signatures)?;
+        let result = signature.result.clone().unwrap_or_else(|| body.ty.clone());
+        if !result.accepts(&body.ty) {
+            return Err(require_type(&body, result, "incompatible function result"));
+        }
+        functions.push(Function {
+            name: decl.name.text.into(),
+            span: decl.span,
+            site: decl.name.span,
+            parameters,
+            result,
+            body,
+        });
+    }
     Ok(Program {
         source: source.into(),
-        root: Box::new(check(tokens, syntax, &mut Vec::new())?),
+        functions,
+        root: Box::new(check(tokens, module.root, &mut Vec::new(), &signatures)?),
     })
 }
 
@@ -307,6 +388,7 @@ fn check<'a>(
     tokens: &[Token],
     node: Syntax<'a>,
     locals: &mut Vec<Local<'a>>,
+    signatures: &Signatures,
 ) -> Result<Expr, Diagnostic> {
     // Visit initializers in order. A binding enters scope after its child.
     let base = locals.len();
@@ -324,7 +406,7 @@ fn check<'a>(
                     mutable: false,
                 });
             }
-            check(tokens, child, locals)
+            check(tokens, child, locals, signatures)
         })
         .collect::<Result<Vec<_>, _>>()?;
     if matches!(node.form, Form::For(_)) || node.token.text == "let" {
@@ -346,14 +428,16 @@ fn check<'a>(
             }
         }
     }
-    let (ty, op) = if node.exact_literal {
+    let (ty, op) = if signatures.exact.contains(&node.token.span.start.offset) {
         let value = node.token.text.parse::<BigInt>().map_err(|_| {
             node.span
                 .error("check", "invalid_number", "invalid integer")
         })?;
         (Type::Int, Op::Int { value })
     } else {
-        resolve(tokens, node.token, node.form, node.span, &children, locals)?
+        resolve(
+            tokens, node.token, node.form, node.span, &children, locals, signatures,
+        )?
     };
     Ok(Expr {
         span: node.span,
@@ -394,6 +478,7 @@ fn resolve<'a>(
     span: Span,
     children: &[Expr],
     locals: &mut Vec<Local<'a>>,
+    signatures: &Signatures,
 ) -> Result<(Type, Op), Diagnostic> {
     use Type::*;
     let text = token.text;
@@ -449,24 +534,7 @@ fn resolve<'a>(
             annotation,
         } => {
             let init = unary()?;
-            let annotation = match annotation {
-                Some(t) => Some(match t.text {
-                    "Number" => Number,
-                    "Int" => Int,
-                    "Range" => Range,
-                    "String" => String,
-                    "Boolean" => Boolean,
-                    "Unit" => Unit,
-                    _ => {
-                        return Err(t.span.error(
-                            "check",
-                            "unknown_type",
-                            format!("unknown type {}", t.text),
-                        ));
-                    }
-                }),
-                None => None,
-            };
+            let annotation = annotation.map(self::annotation).transpose()?;
             let ty = annotation.as_ref().unwrap_or(&init.ty);
             if !ty.accepts(&init.ty) {
                 return Err(invalid(
@@ -708,6 +776,35 @@ fn resolve<'a>(
                 Kind::Number(n) => (Number, Op::Number { value: *n }),
                 Kind::Text(s) => (String, Op::Text { value: s.clone() }),
                 Kind::Name(name) => {
+                    if let Some(&function) = signatures.names.get(name) {
+                        let signature = &signatures.entries[function];
+                        if args.len() != signature.params.len() {
+                            return Err(arity(signature.params.len()));
+                        }
+                        for (arg, param) in args.iter().zip(&signature.params) {
+                            if let Some(ty) = param
+                                && !ty.accepts(&arg.ty)
+                            {
+                                let mut d = require_type(arg, ty.clone(), "incompatible argument");
+                                d.span = site;
+                                return Err(d);
+                            }
+                        }
+                        let result = signature.result.clone().ok_or_else(|| {
+                            site.error(
+                                "check",
+                                "unknown_result",
+                                format!("{name} needs a result annotation"),
+                            )
+                        })?;
+                        return Ok((
+                            result,
+                            Op::Invoke {
+                                name: text.into(),
+                                function,
+                            },
+                        ));
+                    }
                     let (ty, builtin) = match *name {
                         "range" | "div" | "Int" | "Number" => {
                             let (count, input, result, builtin) = match *name {

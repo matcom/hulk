@@ -21,4 +21,27 @@ html = html.replace(
     "<title>Programming HULK</title>",
     1,
 )
+headings = re.findall(r'<h([12]) id="([^"]+)"[^>]*>(.*?)</h[12]>', html)
+links = "".join(
+    f'<a class="level-{level}" href="#{anchor}">{title}</a>'
+    for level, anchor, title in headings
+)
+contents = f'<nav aria-label="Contents"><details><summary>Contents</summary>{links}</details></nav>'
+html = re.sub(r"(<body[^>]*>)", lambda m: m[1] + contents, html, count=1)
+related = {
+    "contextual-typing": ["expression-bodies", "inferring-parameter-types"],
+    "expression-bodies": ["contextual-typing", "inferring-parameter-types"],
+    "inferring-parameter-types": ["contextual-typing", "expression-bodies"],
+    "mutual-recursion": ["branch-evaluation-and-types"],
+}
+titles = {anchor: title for _, anchor, title in headings}
+for anchor, targets in related.items():
+    if anchor not in titles:
+        continue
+    references = " · ".join(
+        f'<a href="#{target}">{titles[target]}</a>' for target in targets if target in titles
+    )
+    heading = f'<h2 id="{anchor}">{titles[anchor]}</h2>'
+    if references:
+        html = html.replace(heading, heading + f'<aside>{references}</aside>', 1)
 book.write_text(html, encoding="utf-8")

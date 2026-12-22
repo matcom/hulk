@@ -1,114 +1,556 @@
-//! Constrain integer literals before checking operations. A requirement can
-//! arrive from either operand, including a name bound in a nested scope.
-//! This pass only selects literals. The verifier still checks every type.
+//! Infer each declaration from its body. A call imports a signature in one
+//! direction only. The verifier then checks every operation with fixed types.
 use crate::{
+    Diagnostic, Type,
+    check::{Capability, Expected, annotation},
     lexer::Kind,
-    parser::{Form, Syntax},
+    parser::{Declaration, Form, Module, Syntax},
 };
+use std::collections::{HashMap, HashSet, VecDeque};
 
-#[derive(Clone, Copy, PartialEq)]
-enum Hint {
-    Int,
-    CheckedInt,
-    Other,
+#[derive(PartialEq, Clone)]
+pub struct Signature {
+    pub params: Vec<Option<Type>>,
+    pub result: Option<Type>,
 }
-use Hint::*;
 
-// Only follow edges along which the result requires an integer. In
-// particular, extraction and independent initializers are boundaries.
-fn require_int(node: &mut Syntax) {
-    if !matches!(node.form, Form::Plain) {
-        return;
+#[derive(Default)]
+pub struct Signatures<'a> {
+    pub names: HashMap<&'a str, usize>,
+    pub entries: Vec<Signature>,
+    pub exact: HashSet<usize>,
+}
+
+// A value can carry both known alternatives and unresolved contextual
+// operands. Only value positions forward the latter to an enclosing context.
+#[derive(Default)]
+struct Term {
+    known: Option<Type>,
+    params: Vec<usize>,
+    // A numeric context selects floating remainder. Integer remainder
+    // produces a checked result, never an Int.
+    remainder_params: Vec<usize>,
+    digits: Vec<usize>,
+    pending: bool,
+    defaults: bool,
+}
+
+impl Term {
+    fn fixed(ty: Type) -> Self {
+        Self {
+            known: Some(ty),
+            ..Self::default()
+        }
     }
-    let last = node.children.len().saturating_sub(1);
-    match node.token.text {
-        "(" | "debug" | "+" | "-" | "*" => node.children.iter_mut().for_each(require_int),
-        "let" | "{" => {
-            if let Some(body) = node.children.last_mut() {
-                require_int(body);
-            }
+
+    fn merge(&mut self, other: Self) {
+        if let Some(ty) = other.known {
+            self.known = Some(
+                self.known
+                    .as_ref()
+                    .map_or_else(|| ty.clone(), |t| t.join(&ty)),
+            );
         }
-        "if" => {
-            for (i, child) in node.children.iter_mut().enumerate() {
-                if i % 2 == 1 || i == last {
-                    require_int(child);
-                }
-            }
+        self.params.extend(other.params);
+        self.remainder_params.extend(other.remainder_params);
+        self.digits.extend(other.digits);
+        self.pending |= other.pending;
+        self.defaults |= other.defaults;
+    }
+
+    fn incomplete(&self) -> bool {
+        self.pending || !self.params.is_empty() || !self.remainder_params.is_empty()
+    }
+
+    // Only independent integer literals default. In particular x + 1
+    // cannot supply Number as evidence about x.
+    fn default_literals(&mut self) {
+        if self.defaults {
+            self.merge(Self::fixed(Type::Number));
+            self.defaults = false;
         }
-        _ if matches!(node.token.kind, Kind::Number(_)) => {
-            node.exact_literal = node.token.text.bytes().all(|c| c.is_ascii_digit());
-        }
-        _ => {}
+        self.digits.clear();
+    }
+
+    fn finish(mut self) -> Option<Type> {
+        self.default_literals();
+        self.known
     }
 }
 
-pub fn constrain(root: &mut Syntax) {
-    infer(root, &mut Vec::new());
+#[derive(Default)]
+struct Bounds {
+    allowed: Option<Vec<Type>>,
+    peers: Vec<usize>,
 }
 
-fn infer<'a>(node: &mut Syntax<'a>, locals: &mut Vec<(&'a str, Hint)>) -> Hint {
-    let name = node.token.text;
-    let base = locals.len();
-    let children = &mut node.children;
-    match node.form {
-        Form::Variable => {
-            return locals
-                .iter()
-                .rev()
-                .find(|(n, _)| *n == name)
-                .map_or(Other, |(_, h)| *h);
-        }
-        Form::Binding { annotation, .. } => {
-            let init = &mut children[0];
-            let inferred = infer(init, locals);
-            let hint = if annotation.is_some_and(|t| t.text == "Int") {
-                require_int(init);
-                Int
-            } else {
-                inferred
+// Matching operands form equivalence classes. Visit each class once and
+// intersect every member's constraints before resolving any member.
+fn singletons(mut bounds: Vec<Bounds>) -> Vec<(usize, Type)> {
+    let mut choices = Vec::new();
+    for start in 0..bounds.len() {
+        let Some(mut common) = bounds[start].allowed.take() else {
+            continue;
+        };
+        let mut members = vec![start];
+        let mut pending = std::mem::take(&mut bounds[start].peers);
+        while let Some(slot) = pending.pop() {
+            let Some(types) = bounds[slot].allowed.take() else {
+                continue;
             };
-            locals.push((name, hint));
-            return hint;
+            common.retain(|ty| types.contains(ty));
+            members.push(slot);
+            pending.append(&mut bounds[slot].peers);
         }
-        Form::For(variable) => {
-            infer(&mut children[0], locals);
-            locals.push((variable.text, Int));
-            infer(&mut children[1], locals);
-            locals.truncate(base);
-            return Other;
+        if let [ty] = common.as_slice() {
+            choices.extend(members.into_iter().map(|slot| (slot, ty.clone())));
         }
-        Form::Plain | Form::Not => {}
     }
-    let hints: Vec<_> = children.iter_mut().map(|c| infer(c, locals)).collect();
-    locals.truncate(base);
-    let last = hints.last().copied().unwrap_or(Other);
-    match name {
-        "(" | "debug" | "{" | "let" => last,
-        "if" if hints.iter().skip(1).step_by(2).all(|h| *h == last) => last,
-        ":=" => {
-            if hints[0] == Int {
-                require_int(&mut children[1]);
+    choices
+}
+
+// Both operands of % must have the type selected by its result.
+fn remainder_input(result: &Type) -> Option<Type> {
+    match result {
+        Type::Division => Some(Type::Int),
+        Type::Number => Some(Type::Number),
+        _ => None,
+    }
+}
+
+struct Context<'a, 's> {
+    signatures: &'s Signatures<'a>,
+    partial: Option<&'s HashSet<usize>>,
+    params: Vec<Option<Type>>,
+    bounds: Vec<Bounds>,
+    locals: Vec<(&'a str, Option<Type>, bool)>,
+    exact: HashSet<usize>,
+    callees: HashSet<usize>,
+}
+
+impl<'a, 's> Context<'a, 's> {
+    fn new(signatures: &'s Signatures<'a>, params: Vec<Option<Type>>) -> Self {
+        Self {
+            signatures,
+            partial: None,
+            bounds: Vec::new(),
+            params,
+            locals: Vec::new(),
+            exact: HashSet::new(),
+            callees: HashSet::new(),
+        }
+    }
+
+    // Assignment and overloaded operations constrain a set of possible
+    // concrete types. A union destination admits each member separately.
+    fn restrict(&mut self, slots: &[usize], allowed: &[Type]) {
+        if self.partial.is_none() {
+            return;
+        }
+        for &slot in slots {
+            match &mut self.bounds[slot].allowed {
+                Some(types) => types.retain(|ty| allowed.contains(ty)),
+                bound => *bound = Some(allowed.to_vec()),
             }
-            hints[0]
         }
-        "range" | "div" | "Number" => {
-            children.iter_mut().for_each(require_int);
-            if name == "div" { CheckedInt } else { Other }
+    }
+
+    fn assignment(&mut self, value: &Term, ty: &Type) {
+        let allowed = match ty {
+            Type::Union(types) => types.as_slice(),
+            ty => std::slice::from_ref(ty),
+        };
+        self.restrict(&value.params, allowed);
+        // Remainder has distinct result and operand types.
+        if !value.remainder_params.is_empty() {
+            let inputs: Vec<_> = allowed.iter().filter_map(remainder_input).collect();
+            self.restrict(&value.remainder_params, &inputs);
         }
-        "Int" => CheckedInt,
-        "!" if matches!(node.form, Form::Plain) && last == CheckedInt => Int,
-        "+" | "-" | "*" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" if hints.contains(&Int) => {
-            for (child, hint) in children.iter_mut().zip(hints) {
-                if hint != Int {
-                    require_int(child);
+        if *ty == Type::Int {
+            self.exact.extend(&value.digits);
+        }
+    }
+
+    fn require(&mut self, term: &Term, ty: &Type) {
+        for &slot in &term.params {
+            self.params[slot].get_or_insert_with(|| ty.clone());
+        }
+        if let Some(input) = remainder_input(ty) {
+            for &slot in &term.remainder_params {
+                self.params[slot].get_or_insert_with(|| input.clone());
+            }
+        }
+        if *ty == Type::Int {
+            self.exact.extend(&term.digits);
+        }
+    }
+
+    fn body(&mut self, decl: &Declaration<'a>) -> Result<Term, Diagnostic> {
+        self.locals
+            .extend(decl.params.iter().map(|p| (p.name.text, None, true)));
+        self.visit(&decl.body)
+    }
+
+    fn visit(&mut self, node: &Syntax<'a>) -> Result<Term, Diagnostic> {
+        use Type::*;
+        let name = node.token.text;
+        let base = self.locals.len();
+        match node.form {
+            Form::Variable => {
+                let Some(slot) = self.locals.iter().rposition(|(n, ..)| *n == name) else {
+                    return Err(node.span.error(
+                        "check",
+                        "unknown_variable",
+                        format!("unknown variable {name}"),
+                    ));
+                };
+                if slot < self.params.len() {
+                    return Ok(self.params[slot].clone().map_or_else(
+                        || Term {
+                            params: vec![slot],
+                            ..Term::default()
+                        },
+                        Term::fixed,
+                    ));
+                }
+                let (_, ty, pending) = &self.locals[slot];
+                return Ok(Term {
+                    known: ty.clone(),
+                    pending: *pending,
+                    ..Term::default()
+                });
+            }
+            Form::Binding {
+                annotation: hint, ..
+            } => {
+                let init = self.visit(&node.children[0])?;
+                let (ty, pending) = if let Some(token) = hint {
+                    let ty = annotation(token)?;
+                    self.require(&init, &ty);
+                    (Some(ty), false)
+                } else {
+                    let pending = init.incomplete();
+                    (init.finish(), pending)
+                };
+                self.locals.push((name, ty, pending));
+                return Ok(Term::default());
+            }
+            Form::For(variable) => {
+                let source = self.visit(&node.children[0])?;
+                self.require(&source, &Range);
+                self.locals.push((variable.text, Some(Int), false));
+                let body = self.visit(&node.children[1])?;
+                self.locals.truncate(base);
+                return Ok(loop_result(body));
+            }
+            Form::Plain | Form::Not => {}
+        }
+        let mut args = node
+            .children
+            .iter()
+            .map(|child| self.visit(child))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.locals.truncate(base);
+        let last = |args: &mut Vec<Term>| args.pop().unwrap_or_else(|| Term::fixed(Unit));
+        if matches!(node.form, Form::Not) {
+            self.require(&args[0], &Boolean);
+            return Ok(Term::fixed(Boolean));
+        }
+        if let Some(&index) = self.signatures.names.get(name) {
+            self.callees.insert(index);
+            let signature = &self.signatures.entries[index];
+            for (arg, ty) in args.iter().zip(&signature.params) {
+                if let Some(ty) = ty {
+                    self.require(arg, ty);
                 }
             }
-            match name {
-                "%" => CheckedInt,
-                "+" | "-" | "*" => Int,
-                _ => Other,
+            return Ok(Term {
+                known: signature.result.clone(),
+                pending: signature.result.is_none()
+                    || self.partial.is_some_and(|set| set.contains(&index)),
+                ..Term::default()
+            });
+        }
+        Ok(match name {
+            "(" | "{" | "let" => last(&mut args),
+            "print" | "debug" | "@" | "@@" => {
+                if self.partial.is_some() {
+                    let allowed = Expected::for_capability(Capability::Printing).types;
+                    for arg in &args {
+                        self.restrict(&arg.params, &allowed);
+                    }
+                }
+                match name {
+                    "debug" => last(&mut args),
+                    "print" => Term::fixed(Unit),
+                    _ => Term::fixed(String),
+                }
+            }
+            "if" => {
+                let mut result = last(&mut args);
+                for (i, term) in args.into_iter().enumerate() {
+                    if i % 2 == 0 {
+                        self.require(&term, &Boolean);
+                    } else {
+                        result.merge(term);
+                    }
+                }
+                result
+            }
+            "while" => {
+                self.require(&args[0], &Boolean);
+                loop_result(last(&mut args))
+            }
+            ":=" => {
+                let value = last(&mut args);
+                let target = last(&mut args);
+                if let Some(ty) = &target.known
+                    && !target.pending
+                {
+                    self.assignment(&value, ty);
+                }
+                target
+            }
+            "!" => match last(&mut args).finish() {
+                Some(Conversion | Division) => Term::fixed(Int),
+                Some(SteppedRange) => Term::fixed(Range),
+                Some(Line) => Term::fixed(String),
+                _ => Term {
+                    pending: true,
+                    ..Term::default()
+                },
+            },
+            "true" | "false" => Term::fixed(Boolean),
+            "readLine" => Term::fixed(Line),
+            "&" | "|" | "/" | "^" | "Int" | "Number" | "range" | "div" => {
+                let (input, output) = match name {
+                    "&" | "|" => (Boolean, Boolean),
+                    "/" | "^" => (Number, Number),
+                    "Int" => (Number, Conversion),
+                    "Number" => (Int, Number),
+                    "div" => (Int, Division),
+                    _ => (Int, if args.len() == 3 { SteppedRange } else { Range }),
+                };
+                for arg in &args {
+                    self.require(arg, &input);
+                }
+                Term::fixed(output)
+            }
+            "+" | "-" | "*" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" => {
+                // A single Int branch cannot give its siblings an Int context.
+                // The other operand, or an enclosing annotation, can do so.
+                let exact_operand = args
+                    .iter()
+                    .any(|arg| arg.known == Some(Int) && !arg.defaults);
+                let mut operands = Term::default();
+                for arg in args {
+                    operands.merge(arg);
+                }
+                // Unlike separate conditional branches, matching operands
+                // depend on one another before literal defaulting.
+                if self.partial.is_some() && !operands.params.is_empty() {
+                    let allowed = match name {
+                        // A known Int branch rules out Number for matching
+                        // parameters. Revisit the literals once they resolve.
+                        _ if operands.known == Some(Int) => vec![Int],
+                        "+" | "-" | "*" | "%" => vec![Int, Number],
+                        _ if !operands.digits.is_empty() => vec![Int, Number],
+                        "==" | "!=" => Expected::for_capability(Capability::Equality).types,
+                        _ => Expected::for_capability(Capability::Ordering).types,
+                    };
+                    self.restrict(&operands.params, &allowed);
+                    for pair in operands.params.windows(2) {
+                        self.bounds[pair[0]].peers.push(pair[1]);
+                        self.bounds[pair[1]].peers.push(pair[0]);
+                    }
+                }
+                // Checked integer remainders support neither arithmetic
+                // nor comparison, including equality.
+                if !operands.remainder_params.is_empty() {
+                    self.require(&operands, &Number);
+                }
+                operands.defaults &= operands.params.is_empty() && !operands.pending;
+                if let Some(ty) = &operands.known
+                    && (*ty != Int || exact_operand)
+                {
+                    self.require(&operands, ty);
+                    operands = Term::fixed(ty.clone());
+                }
+                match name {
+                    "+" | "-" | "*" => operands,
+                    "%" if operands.known.is_none() && !operands.params.is_empty() => Term {
+                        remainder_params: operands.params,
+                        pending: true,
+                        ..Term::default()
+                    },
+                    "%" => match operands.finish() {
+                        Some(Int) => Term::fixed(Division),
+                        Some(Number) => Term::fixed(Number),
+                        _ => Term {
+                            pending: true,
+                            ..Term::default()
+                        },
+                    },
+                    _ => Term::fixed(Boolean),
+                }
+            }
+            _ => match node.token.kind {
+                Kind::Number(_) if name.bytes().all(|c| c.is_ascii_digit()) => Term {
+                    digits: vec![node.token.span.start.offset],
+                    defaults: true,
+                    ..Term::default()
+                },
+                Kind::Number(_) => Term::fixed(Number),
+                Kind::Text(_) => Term::fixed(String),
+                _ => {
+                    return Err(node.token.span.error(
+                        "check",
+                        "unknown_function",
+                        format!("unknown function {name}"),
+                    ));
+                }
+            },
+        })
+    }
+}
+
+fn loop_result(mut body: Term) -> Term {
+    // Loop literals default locally. The body's parameters still contribute
+    // to the result alongside Unit from the zero-iteration path.
+    body.default_literals();
+    body.merge(Term::fixed(Type::Unit));
+    body
+}
+
+pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {
+    let mut signatures = Signatures::default();
+    for (i, decl) in module.functions.iter().enumerate() {
+        let name = decl.name;
+        if matches!(name.text, "print" | "debug") || signatures.names.insert(name.text, i).is_some()
+        {
+            return Err(name.span.error(
+                "check",
+                "duplicate_function",
+                format!("cannot redefine {}", name.text),
+            ));
+        }
+        let mut seen = HashSet::new();
+        let mut params = Vec::new();
+        for p in &decl.params {
+            if !seen.insert(p.name.text) {
+                return Err(p.name.span.error(
+                    "check",
+                    "duplicate_parameter",
+                    format!("duplicate parameter {}", p.name.text),
+                ));
+            }
+            params.push(p.annotation.map(annotation).transpose()?);
+        }
+        signatures.entries.push(Signature {
+            params,
+            result: decl.result.map(annotation).transpose()?,
+        });
+    }
+
+    // Start recursive results at the empty set. When a signature grows,
+    // revisit its callers, including the declaration itself for recursion.
+    let count = module.functions.len();
+    let mut callers = vec![HashSet::new(); count];
+    let mut queued = vec![true; count];
+    let mut queue: VecDeque<_> = (0..count).collect();
+    let schedule =
+        |i: usize, callers: &HashSet<usize>, queue: &mut VecDeque<usize>, queued: &mut [bool]| {
+            for &caller in callers.iter().chain([&i]) {
+                if !queued[caller] {
+                    queued[caller] = true;
+                    queue.push_back(caller);
+                }
+            }
+        };
+    let mut exact = vec![HashSet::new(); count];
+    loop {
+        while let Some(i) = queue.pop_front() {
+            queued[i] = false;
+            let decl = &module.functions[i];
+            let old = &signatures.entries[i];
+            let mut ctx = Context::new(&signatures, old.params.clone());
+            let body = ctx.body(decl)?;
+            let result = if let Some(token) = decl.result {
+                let ty = annotation(token)?;
+                ctx.require(&body, &ty);
+                Some(ty)
+            } else {
+                match (&old.result, body.finish()) {
+                    (Some(prev), Some(next)) => Some(prev.join(&next)),
+                    (_, next) => next.or_else(|| old.result.clone()),
+                }
+            };
+            for callee in ctx.callees {
+                callers[callee].insert(i);
+            }
+            let next = Signature {
+                params: ctx.params,
+                result,
+            };
+            if next != *old {
+                signatures.entries[i] = next;
+                schedule(i, &callers[i], &mut queue, &mut queued);
+            } else {
+                exact[i] = ctx.exact;
             }
         }
-        _ => Other,
+        // Only a stable destination may constrain an assignment. A result
+        // can still gain branches from another unresolved parameter.
+        let choices = assignment_choices(module, &signatures, &callers)?;
+        if choices.is_empty() {
+            break;
+        }
+        for (i, slot, ty) in choices {
+            signatures.entries[i].params[slot] = Some(ty);
+            schedule(i, &callers[i], &mut queue, &mut queued);
+        }
     }
+    signatures.exact.extend(exact.into_iter().flatten());
+    let mut entry = Context::new(&signatures, Vec::new());
+    entry.visit(&module.root)?;
+    signatures.exact.extend(entry.exact);
+    Ok(signatures)
+}
+
+// Start from declarations with unresolved parameters. Propagate missing
+// alternatives along result dependencies, including through recursive calls.
+// Recompute the bounds of each affected caller before choosing any type.
+fn assignment_choices(
+    module: &Module,
+    signatures: &Signatures,
+    callers: &[HashSet<usize>],
+) -> Result<Vec<(usize, usize, Type)>, Diagnostic> {
+    let mut queue: VecDeque<_> = signatures
+        .entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.params.iter().any(Option::is_none).then_some(i))
+        .collect();
+    let mut partial = HashSet::new();
+    let mut bounds = HashMap::new();
+    while let Some(i) = queue.pop_front() {
+        let decl = &module.functions[i];
+        let mut ctx = Context::new(signatures, signatures.entries[i].params.clone());
+        ctx.partial = Some(&partial);
+        ctx.bounds.resize_with(ctx.params.len(), Bounds::default);
+        let body = ctx.body(decl)?;
+        bounds.insert(i, ctx.bounds);
+        if decl.result.is_none() && body.incomplete() && partial.insert(i) {
+            queue.extend(&callers[i]);
+        }
+    }
+    let mut choices = Vec::new();
+    for (i, params) in bounds {
+        for (slot, ty) in singletons(params) {
+            if signatures.entries[i].params[slot].is_none() {
+                choices.push((i, slot, ty));
+            }
+        }
+    }
+    Ok(choices)
 }
