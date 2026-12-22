@@ -19,7 +19,6 @@ pub struct Syntax<'a> {
     pub token: &'a Token<'a>,
     pub span: Span,
     pub children: Vec<Syntax<'a>>,
-    pub exact_literal: bool,
     height: usize,
 }
 
@@ -54,16 +53,48 @@ fn identifier(token: &Token) -> bool {
     matches!(token.kind, Kind::Name(_))
         && !matches!(
             token.text,
-            "let" | "mut" | "in" | "if" | "elif" | "else" | "while" | "for" | "true" | "false"
+            "function"
+                | "let"
+                | "mut"
+                | "in"
+                | "if"
+                | "elif"
+                | "else"
+                | "while"
+                | "for"
+                | "true"
+                | "false"
         )
 }
 
-pub fn parse<'a>(tokens: &'a [Token<'a>]) -> Result<Syntax<'a>, Diagnostic> {
+pub struct Module<'a> {
+    pub functions: Vec<Declaration<'a>>,
+    pub root: Syntax<'a>,
+}
+
+pub struct Declaration<'a> {
+    pub span: Span,
+    pub name: &'a Token<'a>,
+    pub params: Vec<Parameter<'a>>,
+    pub result: Option<&'a Token<'a>>,
+    pub body: Syntax<'a>,
+}
+
+pub struct Parameter<'a> {
+    pub name: &'a Token<'a>,
+    pub annotation: Option<&'a Token<'a>>,
+}
+
+pub fn parse<'a>(tokens: &'a [Token<'a>]) -> Result<Module<'a>, Diagnostic> {
     let mut p = Parser { tokens, index: 0 };
+    let mut functions = Vec::new();
+    while p.peek().text == "function" {
+        functions.push(p.declaration()?);
+    }
     let root = p.expr(0, 0)?;
     p.accept(";");
     p.require("")?;
-    Ok(root)
+    Ok(Module { functions, root })
 }
 
 impl<'a> Parser<'a> {
@@ -103,15 +134,69 @@ impl<'a> Parser<'a> {
         Ok(token)
     }
 
+    fn annotation(&mut self) -> Result<Option<&'a Token<'a>>, Diagnostic> {
+        self.accept(":").then(|| self.name()).transpose()
+    }
+
+    fn declaration(&mut self) -> Result<Declaration<'a>, Diagnostic> {
+        let start = self.peek().span.start;
+        self.require("function")?;
+        let name = self.name()?;
+        self.require("(")?;
+        let mut params = Vec::new();
+        if !self.accept(")") {
+            loop {
+                params.push(Parameter {
+                    name: self.name()?,
+                    annotation: self.annotation()?,
+                });
+                if !self.accept(",") {
+                    break;
+                }
+            }
+            self.require(")")?;
+        }
+        let result = self.annotation()?;
+        let body = if self.accept("=>") {
+            let expr = self.expr(0, 0)?;
+            self.require(";")?;
+            expr
+        } else {
+            let token = self.peek();
+            self.require("{")?;
+            let children = self.block(0)?;
+            self.node(token, token.span, children)?
+        };
+        let span = Span {
+            start,
+            end: self.tokens[self.index - 1].span.end,
+        };
+        Ok(Declaration {
+            span,
+            name,
+            params,
+            result,
+            body,
+        })
+    }
+
+    fn block(&mut self, depth: usize) -> Result<Vec<Syntax<'a>>, Diagnostic> {
+        let mut children = Vec::new();
+        while !self.accept("}") {
+            children.push(self.expr(0, depth + 1)?);
+            if !self.accept(";") {
+                self.require("}")?;
+                break;
+            }
+        }
+        Ok(children)
+    }
+
     fn binding(&mut self, depth: usize) -> Result<Syntax<'a>, Diagnostic> {
         let start = self.peek().span;
         let mutable = self.accept("mut");
         let name = self.name()?;
-        let annotation = if self.accept(":") {
-            Some(self.name()?)
-        } else {
-            None
-        };
+        let annotation = self.annotation()?;
         self.require("=")?;
         let value = self.expr(0, depth + 1)?;
         let mut node = self.node(name, start, vec![value])?;
@@ -176,15 +261,7 @@ impl<'a> Parser<'a> {
                     self.require(")")?;
                 }
             }
-            "{" => {
-                while !self.accept("}") {
-                    children.push(self.expr(0, depth + 1)?);
-                    if !self.accept(";") {
-                        self.require("}")?;
-                        break;
-                    }
-                }
-            }
+            "{" => children = self.block(depth)?,
             "-" => children.push(self.expr(16, depth + 1)?),
             "true" | "false" => {}
             _ => match token.kind {
@@ -256,7 +333,6 @@ impl<'a> Parser<'a> {
             token,
             span,
             children,
-            exact_literal: false,
             height,
         })
     }

@@ -370,3 +370,42 @@ fn exact_loop_tree_and_cli_effects() -> TestResult {
     assert!(String::from_utf8(output.stderr)?.contains("runtime[failed_result]"));
     Ok(())
 }
+
+#[test]
+fn function_documents_and_failures() -> TestResult {
+    let source = "function más(x, y: Int): Int => x + y;\nmás(9007199254740993, 1)";
+    let doc = report(Some(source.as_bytes()), 0)?;
+    let f = &doc["program"]["functions"][0];
+    assert_eq!(f["span"]["start"]["offset"], 0);
+    assert_eq!(
+        f["span"]["end"]["offset"],
+        source.find('\n').ok_or("newline")?
+    );
+    assert_eq!(f["site"]["start"]["column"], 10);
+    assert_eq!(f["site"]["end"]["column"], 13);
+    assert_eq!(f["site"]["end"]["offset"], 13);
+    assert_eq!(f["parameters"][0]["type"], "Int");
+    assert_eq!(f["parameters"][1]["slot"], 1);
+    assert_eq!(f["body"]["children"][1]["mutable"], false);
+    let call = &doc["program"]["root"];
+    assert_eq!(call["name"], "más");
+    assert_eq!(call["children"][0]["value"], "9007199254740993");
+    assert_eq!(call["children"][1]["value"], "1");
+
+    let invalid = b"function f(a: String, b: Int) => a; f(readLine()!, 1.5)";
+    let bad = report(Some(invalid), 1)?;
+    let diagnostic = &bad["diagnostics"][0];
+    assert_eq!(diagnostic["code"], "operand_type");
+    assert_eq!(diagnostic["expected"]["types"], json!(["Int"]));
+    assert_eq!(diagnostic["actual"][0]["type"], "Number");
+    let output = invoke("run", Some(invalid), b"unread\n")?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+
+    let source = b"function line() => readLine()!;\n{print(line());print(line());print(3)}";
+    let output = invoke("run", Some(source), b"first\n")?;
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"first\n");
+    assert!(String::from_utf8(output.stderr)?.contains("1:30: runtime[empty_option]"));
+    Ok(())
+}

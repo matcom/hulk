@@ -1,6 +1,6 @@
 use crate::{
     Diagnostic, Program,
-    check::{Builtin, Expr, Op},
+    check::{Builtin, Expr, Function, Op},
 };
 use num_bigint::BigInt;
 use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
@@ -154,12 +154,16 @@ pub fn run(
         out,
         err,
         locals: Vec::new(),
+        functions: &program.functions,
+        depth: 0,
     }
     .eval(&program.root)
 }
 
 struct Evaluator<'a> {
     locals: Vec<Option<Value>>,
+    functions: &'a [Function],
+    depth: usize,
     input: &'a mut dyn BufRead,
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
@@ -385,12 +389,40 @@ impl Evaluator<'_> {
         result
     }
 
+    fn invoke(&mut self, e: &Expr, index: usize) -> Result<Value, Diagnostic> {
+        let function = self.functions.get(index).ok_or_else(|| e.invalid_tree())?;
+        if function.parameters.len() != e.children.len() {
+            return Err(e.invalid_tree());
+        }
+        let mut frame = Vec::with_capacity(e.children.len());
+        for argument in &e.children {
+            frame.push(Some(self.eval(argument)?));
+        }
+        let caller = std::mem::replace(&mut self.locals, frame);
+        let result = self.eval(&function.body);
+        self.locals = caller;
+        result
+    }
+
     fn eval(&mut self, e: &Expr) -> Result<Value, Diagnostic> {
+        if self.depth >= 16384 {
+            return Err(e
+                .site
+                .error("runtime", "stack_limit", "evaluation stack limit exceeded"));
+        }
+        self.depth += 1;
+        let result = stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.evaluate(e));
+        self.depth -= 1;
+        result
+    }
+
+    fn evaluate(&mut self, e: &Expr) -> Result<Value, Diagnostic> {
         use Op::*;
         let invalid = || e.invalid_tree();
         match &e.op {
             While | For { .. } => self.eval_loop(e),
             Int { value } => Ok(Value::integer(value.clone())),
+            Invoke { function, .. } => self.invoke(e, *function),
             Call { builtin } => self.call(e, builtin),
             Bind { .. } => Err(invalid()), // Only Let evaluates initializers.
             Let => self.eval_let(e),

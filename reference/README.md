@@ -52,6 +52,13 @@ For a file named `example.hulk` containing just `2`, the result is
 }
 ```
 
+A program with declarations also has a `functions` array in source order.
+Each entry records its `name`, full declaration `span`, name `site`,
+`parameters`, resolved `result` and verified `body`. Each parameter records
+its `name`, name `site`, `type` and zero-based frame `slot`. Local slots
+follow those read-only parameter slots. A recursive call refers to an array
+index, so even cyclic programs have finite JSON documents.
+
 The runtime walks this same tree. Every node has a full expression `span`,
 the principal token's `site` (for example the postfix `!`), a static `type`,
 a resolved `kind` and an array of `children` in source order. Some children are skipped at runtime. Ranges
@@ -67,6 +74,7 @@ Lines and Unicode scalar columns start at one. LF starts a new line.
 | `concat`, `concat_space` | Join two printed forms with zero or one space. |
 | `equal`, `not_equal`, `less`, `less_equal`, `greater`, `greater_equal` | Two operands of the same comparable type, returning Boolean. |
 | `call` | `builtin.name` is `print`, `debug`, `readLine`, `Number`, `Int`, `div` or `range`. Arguments appear as children in source order. For debug, `builtin.expression` preserves the argument's spelling with comments and whitespace collapsed. |
+| `invoke` | A user function. `name` gives the spelling and `function` indexes `program.functions`. The children are the arguments in evaluation order. |
 | `extract` | One Option or Result child yields its success value or fails at the operator. `expression` is the normalized source of the extraction. |
 | `let` | Sequential `bind` children followed by the body. The body determines the result. |
 | `bind` | One initializer. The new `name`, `slot`, `mutable` flag and optional `annotation` apply after the initializer. If present, `replaces` identifies the previous slot hidden in this same binding list. Release it after evaluating the initializer. Outer slots remain live. |
@@ -112,7 +120,10 @@ the binding name, and `actual[0].span` covers the initializer. For a
 non-Boolean condition both spans cover the condition expression.
 `expected.types` lists the allowed types for each operand and
 `expected.same_type` says whether the operands must agree. The `actual`
-array gives each operand's `type` and full `span` in source order. For
+array gives each operand's `type` and full `span` in source order.
+For a mismatched user argument, the diagnostic singles out the first
+incompatible argument and its expected parameter type. A result mismatch
+locates the body. For
 `print(1) / 2`, the expected types are `["Number"]`. The two actual types
 are `Unit` at byte range [0, 8) and `Number` at [11, 12).
 
@@ -121,12 +132,33 @@ are `Unit` at byte range [0, 8) and `Number` at [11, 12).
 | `file` | `read_file` for inaccessible or invalid UTF-8 files, located at the start |
 | `lex` | `invalid_number`, `invalid_escape`, `unterminated_string`, `unexpected_character` |
 | `parse` | `expected_token`, `expected_name`, `expected_expression`, `chained_comparison`, `nesting_limit` |
-| `check` | `unknown_function`, `unknown_variable`, `unknown_type`, `arity`, `operand_type`, `read_only`, `invalid_target` |
+| `check` | `unknown_function`, `unknown_variable`, `unknown_type`, `arity`, `operand_type`, `read_only`, `invalid_target`, `duplicate_function`, `duplicate_parameter`, `ambiguous_parameter`, `unknown_result` |
 
 ## Scope and verification
 
-The Pratt parser accepts a single entry expression with an optional final
-semicolon. Expression height is limited to 96 nodes. Use parentheses around
+The Pratt parser accepts top-level named functions followed by one entry
+expression with an optional final semicolon. An expression declaration
+requires `=>` and a semicolon. A block declaration ends with its closing
+brace. The checker collects all declarations before checking the bodies,
+including unused ones. Names within the file are unique among functions,
+and `print` and `debug` are reserved. Each parameter list has distinct names.
+
+The checker collects constraints across each body and its declared result.
+For example, `function f(x) => x + 1;` needs an annotation, while
+`function f(x): Int => x + 1;` fixes both operands at Int. Recursive
+results start with the known alternatives. A worklist revisits callers
+when a signature changes until each union stops growing. A cycle with no
+result information needs an annotation. Each call checks a fixed signature.
+An unannotated binding fixes its initializer independently of later uses.
+
+Arguments run once from left to right in the caller. Only after all succeed
+does the evaluator install a fresh frame. An extraction can fail at its
+own `!` inside any function, preserving earlier effects. The interpreter
+uses `stacker` to grow the native stack and reports `stack_limit` beyond
+16,384 active expression evaluations, including pending non-tail work.
+This resource limit is independent of the static tree height.
+
+Expression height is limited to 96 nodes. Use parentheses around
 nested comparisons. The call `readLine()` returns the concrete `Option<String>`. Two options compare
 equal with `==` if both are EOF or both contain the same string. An empty
 line differs from EOF. `!=` negates equality. Only Number, Int and String
@@ -134,7 +166,7 @@ support ordering. Extract the line with `!` before printing, debugging or
 concatenating it. Extraction uses Rust Option directly and reports
 `empty_option` at EOF.
 
-Local annotations support Number, Int, String, Boolean, Unit and Range.
+Local, parameter and result annotations support Number, Int, String, Boolean, Unit and Range.
 The compiler infers option, result and union types. It resolves integer
 literal contexts before checking the tree. It reads exact digits from the
 source token. A later use cannot change a binding's inferred type.
@@ -154,9 +186,11 @@ using `Arc<String>`. Reads share the payload, and reassignment replaces only
 the destination slot. Moving an input line or concatenation result into
 shared storage retains its existing string buffer.
 
-Entry documentation lines beginning with `>`
-are deferred. Top-level declarations, general generics, user-defined sums, explicit constructors,
-pattern matching, other builtins and code generation are outside this slice.
+The [functions chapter](../spec/chapters/04-functions.md) covers the supported
+declarations. Documentation lines beginning with `>`, other declarations,
+closures, first-class functions, general generics, user-defined sums,
+explicit constructors, pattern matching, other builtins and code generation
+are outside this slice. The proposed `@safe` check is future work.
 
 Each nested expression adds a JSON object and a children array. With the
 locked `serde_json`, the default recursion guard accepts a chain of height
