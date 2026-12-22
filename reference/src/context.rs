@@ -264,7 +264,7 @@ impl Projection {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
 struct MatchConstraint {
     sources: BTreeMap<usize, BTreeSet<Projection>>,
     required: Vec<Vec<Type>>,
@@ -796,6 +796,27 @@ fn resolve_cycles(domains: &mut [Vec<Type>], mut constraints: Vec<MatchConstrain
     }
 }
 
+fn comparison_constraints(
+    classes: &[usize],
+    mut comparisons: Vec<MatchConstraint>,
+) -> Vec<MatchConstraint> {
+    for comparison in &mut comparisons {
+        comparison.covered.sort_unstable();
+        for (slot, projections) in std::mem::take(&mut comparison.sources) {
+            comparison
+                .sources
+                .entry(classes[slot])
+                .or_default()
+                .extend(projections);
+        }
+    }
+    // Distinct spellings or aliases can impose the same relation.
+    // Parallel copies would create spurious cycles in the search graph.
+    comparisons.sort_unstable();
+    comparisons.dedup();
+    comparisons
+}
+
 // Intersect all uses of matching operands before resolving any member.
 fn singletons(
     bounds: Vec<Bounds>,
@@ -813,16 +834,7 @@ fn singletons(
         .iter()
         .map(|(subject, arms)| MatchConstraint::new(subject, arms, &classes))
         .collect();
-    for mut comparison in comparisons {
-        for (slot, projections) in std::mem::take(&mut comparison.sources) {
-            comparison
-                .sources
-                .entry(classes[slot])
-                .or_default()
-                .extend(projections);
-        }
-        constraints.push(comparison);
-    }
+    constraints.extend(comparison_constraints(&classes, comparisons));
     resolve_cycles(&mut domains, constraints);
     classes
         .iter()
@@ -1633,7 +1645,7 @@ mod tests {
                 .map(|slot| (slot, BTreeSet::from([Projection::Direct])))
                 .collect()
         };
-        let mut constraints: Vec<_> = (0..2)
+        let constraints: Vec<_> = (0..2)
             .map(|skip| MatchConstraint {
                 sources: sources((0..=12).filter(|&i| i != skip).collect()),
                 required: vec![
@@ -1655,10 +1667,61 @@ mod tests {
         fixed[3] = vec![Type::Unit];
         assert!(branch_class(&fixed, &constraints).is_none());
 
-        for slots in [[12, 13, 14], [12, 13, 15], [12, 14, 15]] {
+        check_contradictory_triples(domains, constraints, 12);
+    }
+
+    #[test]
+    fn repeated_comparisons_do_not_add_search_choices() {
+        let mut domains = vec![
+            vec![
+                Type::Line,
+                Type::Division,
+                Type::Conversion,
+                Type::SteppedRange
+            ];
+            18
+        ];
+        domains.extend(vec![Type::CONCRETE.to_vec(); 4]);
+        for copies in [1, 2] {
+            let comparisons = (0..copies * 9)
+                .map(|i| MatchConstraint {
+                    sources: [i % 9, i % 9 + 9]
+                        .into_iter()
+                        .map(|slot| (slot, BTreeSet::from([Projection::Extract])))
+                        .collect(),
+                    same_output: true,
+                    covered: vec![Type::String, Type::Int],
+                    ..MatchConstraint::default()
+                })
+                .collect();
+            let classes: Vec<_> = (0..domains.len()).collect();
+            let mut constraints = comparison_constraints(&classes, comparisons);
+            constraints.push(MatchConstraint {
+                sources: (0..9)
+                    .chain([18])
+                    .map(|slot| (slot, BTreeSet::from([Projection::Direct])))
+                    .collect(),
+                required: vec![vec![Type::Line]],
+                covered: Type::CONCRETE.to_vec(),
+                same_output: false,
+            });
+            check_contradictory_triples(domains.clone(), constraints, 18);
+        }
+    }
+
+    fn check_contradictory_triples(
+        domains: Vec<Vec<Type>>,
+        mut constraints: Vec<MatchConstraint>,
+        first: usize,
+    ) {
+        let [a, b, c, d] = [first, first + 1, first + 2, first + 3];
+        for slots in [[a, b, c], [a, b, d], [a, c, d]] {
             let types = vec![Type::Line, Type::Unit, Type::Boolean];
             constraints.push(MatchConstraint {
-                sources: sources(slots.to_vec()),
+                sources: slots
+                    .into_iter()
+                    .map(|slot| (slot, BTreeSet::from([Projection::Direct])))
+                    .collect(),
                 required: types.iter().map(|ty| vec![ty.clone()]).collect(),
                 covered: types,
                 same_output: false,
@@ -1673,7 +1736,7 @@ mod tests {
                 let Some((slot, choices)) = branch_class(&trial, &constraints) else {
                     panic!("inconsistent triples admitted a witness");
                 };
-                assert!(slot >= 12);
+                assert!(slot >= first);
                 for choice in choices {
                     trial[slot] = vec![choice];
                     stack.push(trial.clone());

@@ -99,13 +99,19 @@ class BookAdapter(unittest.TestCase):
             wide = [match_slots(xs[:i] + xs[i + 1:] + shared) for i in range(2)]
             for order in [xs + list("abcd"), list("abcd") + xs]:
                 cases.append((order, wide + triples))
+        xs = [f"x{i}" for i in range(9)]
+        ys = [f"y{i}" for i in range(9)]
+        comparisons = [f"{x}! == {y}!" for x, y in zip(xs, ys)]
+        for copies, shared in [(1, ["a"]), (2, []), (2, ["a"])]:
+            wide = match_slots(xs + shared, "None=>1;_=>0;")
+            cases.append((xs + ys + list("abcd"), comparisons * copies + [wide] + triples))
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "case.hulk"
             for params, body in cases:
                 source = "function z(" + ",".join(params) + "){" + ";".join(body) + "}()"
                 path.write_text(source)
                 for mode in ("compile", "run", "adapter"):
-                    with self.subTest(mode=mode, params=params, last=body[-1] == extra):
+                    with self.subTest(mode=mode, source=source):
                         command = [adapter] if mode == "adapter" else [cli, mode, path]
                         request = json.dumps(dict(source=source, stdin="")) if mode == "adapter" else ""
                         result = subprocess.run(command, input=request, capture_output=True,
