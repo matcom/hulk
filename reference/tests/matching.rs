@@ -1173,3 +1173,89 @@ fn matching_extractions_constrain_both_source_parameters() -> TestResult {
     );
     check("Int(2)! == div(4,2)!", "", "Boolean", "true", "")
 }
+
+#[test]
+fn recursive_payload_constraints_reach_the_original_result_slots() -> TestResult {
+    for (tag, payload, sum, arg, value) in [
+        (
+            "Ok",
+            "Range",
+            "Result<Range, ZeroStep>",
+            "range(1,2,1)",
+            "Ok(Range(1, 2, 1))",
+        ),
+        (
+            "Err",
+            "DivisionByZero",
+            "Result<Int, DivisionByZero>",
+            "div(1,0)",
+            "Err(DivisionByZero)",
+        ),
+    ] {
+        for subject in ["f(x,true)", "x"] {
+            for requirement in [
+                format!("=>let a:{payload}=v in x"),
+                format!(" if let a:{payload}=v in true=>x"),
+            ] {
+                let decl = format!(
+                    "function f(x,b:Boolean)=>if(b)x else match({subject}){{{tag}(?v){requirement};_=>x;}};"
+                );
+                let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+                let f = &tree["functions"][0];
+                assert_eq!(f["parameters"][0]["type"], sum);
+                assert_eq!(f["result"], sum);
+                let binding = &f["body"]["children"][2]["arms"][0]["pattern"]["argument"];
+                assert_eq!(binding["slot"], 2);
+                assert_eq!(binding["type"], payload);
+                check(&format!("{decl}f({arg},false)"), "", sum, value, "")?;
+            }
+            let control = format!(
+                "function f(x,b:Boolean)=>if(b)x else match({subject}){{{tag}(?v)=>x;_=>x;}};f({arg},false)"
+            );
+            assert_eq!(
+                compile(&control)
+                    .err()
+                    .ok_or("specialized an unconstrained payload")?
+                    .code,
+                "ambiguous_parameter"
+            );
+        }
+    }
+    for source in [
+        "function f(x,b:Boolean)=>if(b)x else match(f(x,true)){Ok(?v)=>let a=v in let r:Range=a in x;_=>x;};()",
+        "function g(y)=>y;function f(x)=>match(g(x)){Ok(?v)=>let a:Range=v in x;_=>x;};()",
+    ] {
+        assert_eq!(
+            compile(source)
+                .err()
+                .ok_or("constrained an independent source")?
+                .code,
+            "ambiguous_parameter"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn recursive_subjects_forward_slots_before_extraction_or_binding() -> TestResult {
+    for (body, ty, arg, value) in [
+        (
+            "match(f(x,true)){?v=>let a:Range=v in x;}",
+            "Range",
+            "range(1,2)",
+            "Range(1, 2, 1)",
+        ),
+        (
+            r#"match(f(x,true)!) {""=>x;_=>x;}"#,
+            "Option<String>",
+            "readLine()",
+            r#"Some("Ada")"#,
+        ),
+    ] {
+        let decl = format!("function f(x,b:Boolean)=>if(b)x else {body};");
+        let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+        assert_eq!(tree["functions"][0]["parameters"][0]["type"], ty);
+        check(&format!("{decl}f({arg},false)"), "Ada\n", ty, value, "")?;
+    }
+    Ok(())
+}

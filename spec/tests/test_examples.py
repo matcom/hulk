@@ -82,11 +82,14 @@ class BookAdapter(unittest.TestCase):
                  (pairs + [extra] + triangle, pairs + triangle + [extra])]
         wide = [match_slots("defghia", arms) for arms in
                 ("()=>1;true=>2;_=>0;", '""=>1;0.0=>2;_=>0;')]
-        xs = [f"x{i}" for i in range(5)]
-        ys = [f"y{i}" for i in range(5)]
-        sides = [match_slots(pair) for pair in zip(xs, ys)]
-        sides += [match_slots(side + ["a"], "()=>1;true=>2;_=>0;") for side in (xs, ys)]
-        for params, matches in [(list("defghi"), wide), (xs + ys, sides)]:
+        layouts = [(list("defghi"), wide)]
+        for size, arms in [(5, "()=>1;true=>2;_=>0;"), (8, "Some(_)=>1;None=>2;_=>0;")]:
+            xs = [f"x{i}" for i in range(size)]
+            ys = [f"y{i}" for i in range(size)]
+            sides = [match_slots(pair) for pair in zip(xs, ys)]
+            sides += [match_slots(side + ["a"], arms) for side in (xs, ys)]
+            layouts.append((xs + ys, sides))
+        for params, matches in layouts:
             for order in [params + list("abc"), list("abc") + params]:
                 cases.append((order, matches + triangle))
         with tempfile.TemporaryDirectory() as temp:

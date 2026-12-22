@@ -101,6 +101,30 @@ impl Term {
         }
     }
 
+    // Follow missing alternatives through the recursive group. Only the
+    // current declaration can constrain its own parameter slots.
+    fn resolve_calls(&mut self, current: usize, results: &HashMap<usize, Term>) {
+        let mut pending = std::mem::take(&mut self.calls);
+        let mut seen = HashSet::new();
+        while let Some(callee) = pending.pop_first() {
+            if !seen.insert(callee) {
+                continue;
+            }
+            // Only declarations already in partial can enter calls.
+            let body = &results[&callee];
+            pending.extend(&body.calls);
+            self.pending |= body.pending;
+            self.possible.extend(body.possible.iter().cloned());
+            if callee == current {
+                self.params.extend(&body.params);
+                self.payloads.extend(&body.payloads);
+                self.remainder_params.extend(&body.remainder_params);
+            } else {
+                self.include_independent_slots(body);
+            }
+        }
+    }
+
     // A projected operand can only choose an overload supported by a
     // possible payload. Calls with unresolved results may add alternatives.
     fn admits_operand(&self, ty: &Type) -> bool {
@@ -484,7 +508,15 @@ fn branch_class(
                 .map(|&node| &constraints[node - domains.len()]);
             (i, representatives(i, &domains[i], related))
         })
-        .min_by_key(|(_, choices)| choices.len())
+        .min_by_key(|(slot, choices)| {
+            // With equally many choices, try the slot that immediately
+            // constrains the most other slots through binary relations.
+            let binary = edges[*slot]
+                .iter()
+                .filter(|&&node| degrees[node] == 2)
+                .count();
+            (choices.len(), std::cmp::Reverse(binary))
+        })
 }
 
 // Every changing pass removes at least one type. None means that a
@@ -745,6 +777,7 @@ fn remainder_input(result: &Type) -> Option<Type> {
 
 struct Context<'a, 's, 'p> {
     signatures: &'s Signatures<'a>,
+    results: Option<(usize, &'p HashMap<usize, Term>)>,
     partial: Option<&'p HashSet<usize>>,
     params: Vec<Option<Type>>,
     bounds: Vec<Bounds>,
@@ -759,6 +792,7 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
     fn new(signatures: &'s Signatures<'a>, params: Vec<Option<Type>>) -> Self {
         Self {
             signatures,
+            results: None,
             partial: None,
             bounds: Vec::new(),
             comparisons: Vec::new(),
@@ -830,7 +864,12 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
     }
 
     fn require(&mut self, term: &Term, ty: &Type) {
-        self.restrict_payloads(term, std::slice::from_ref(ty));
+        // The bounds pass combines all uses, including those reached
+        // through a recursive result, before choosing a signature.
+        if self.partial.is_some() {
+            self.constrain(term, std::slice::from_ref(ty));
+            return;
+        }
         for &slot in &term.params {
             self.params[slot].get_or_insert_with(|| ty.clone());
         }
@@ -842,6 +881,15 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
         if *ty == Type::Int {
             self.exact.extend(&term.digits);
         }
+    }
+
+    fn collect_bounds(&mut self, decl: &'s Declaration<'a>) -> Result<Term, Diagnostic> {
+        self.bounds.resize_with(self.params.len(), Bounds::default);
+        let body = self.body(decl)?;
+        if let Some(result) = &decl.result {
+            self.require(&body, &annotation(result)?);
+        }
+        Ok(body)
     }
 
     fn body(&mut self, decl: &'s Declaration<'a>) -> Result<Term, Diagnostic> {
@@ -1005,6 +1053,9 @@ impl<'a, 's, 'p> Context<'a, 's, 'p> {
             };
             if self.partial.is_some_and(|set| set.contains(&index)) {
                 result.calls.insert(index);
+                if let Some((current, results)) = self.results {
+                    result.resolve_calls(current, results);
+                }
             } else {
                 result.pending = signature.result.is_none();
             }
@@ -1346,43 +1397,30 @@ fn assignment_choices(
         let decl = &module.functions[i];
         let mut ctx = Context::new(signatures, signatures.entries[i].params.clone());
         ctx.partial = Some(&partial);
-        ctx.bounds.resize_with(ctx.params.len(), Bounds::default);
-        let body = ctx.body(decl)?;
-        if let Some(result) = &decl.result {
-            ctx.require(&body, &annotation(result)?);
-        }
-        constraints.insert(i, (ctx.bounds, ctx.matches, ctx.comparisons));
+        let body = ctx.collect_bounds(decl)?;
+        // Calls can forward slots through an extraction or binding.
+        // Revisit affected bodies once the result dependencies stabilize.
+        let ready = ctx.callees.is_disjoint(&partial);
+        constraints.insert(
+            i,
+            ready.then_some((ctx.bounds, ctx.matches, ctx.comparisons)),
+        );
         if decl.result.is_none() && body.incomplete() && partial.insert(i) {
             queue.extend(&callers[i]);
         }
         results.insert(i, body);
     }
     let mut choices = Vec::new();
-    for (i, (bounds, mut matches, comparisons)) in constraints {
-        // Known alternatives have reached a fixed point. Follow only
-        // missing alternatives. Slots from other declarations are
-        // independent and cannot be constrained by the caller.
-        for (subject, _) in &mut matches {
-            let mut pending = std::mem::take(&mut subject.calls);
-            let mut seen = HashSet::new();
-            while let Some(callee) = pending.pop_first() {
-                if !seen.insert(callee) {
-                    continue;
-                }
-                // Only declarations already in partial can enter calls.
-                let body = &results[&callee];
-                pending.extend(&body.calls);
-                subject.pending |= body.pending;
-                subject.possible.extend(body.possible.iter().cloned());
-                if callee == i {
-                    subject.params.extend(&body.params);
-                    subject.payloads.extend(&body.payloads);
-                    subject.remainder_params.extend(&body.remainder_params);
-                } else {
-                    subject.include_independent_slots(body);
-                }
-            }
-        }
+    for (i, collected) in constraints {
+        let (bounds, matches, comparisons) = if let Some(ready) = collected {
+            ready
+        } else {
+            let mut ctx = Context::new(signatures, signatures.entries[i].params.clone());
+            ctx.partial = Some(&partial);
+            ctx.results = Some((i, &results));
+            ctx.collect_bounds(&module.functions[i])?;
+            (ctx.bounds, ctx.matches, ctx.comparisons)
+        };
         for (slot, ty) in singletons(bounds, &matches, comparisons) {
             if signatures.entries[i].params[slot].is_none() {
                 choices.push((i, slot, ty));
@@ -1522,6 +1560,28 @@ mod tests {
         let choices = representatives(6, &domains[6], constraints.iter());
         assert_eq!(choices.len(), 2);
         assert!(choices.contains(&Type::Line));
+    }
+
+    #[test]
+    fn equal_choices_prioritize_the_binary_triangle() {
+        let domains = vec![vec![Type::Line, Type::Unit]; 19];
+        let edge = |slots: Vec<usize>| MatchConstraint {
+            sources: slots
+                .into_iter()
+                .map(|slot| (slot, BTreeSet::from([Projection::Direct])))
+                .collect(),
+            required: vec![vec![Type::Line], vec![Type::Unit]],
+            covered: vec![Type::Line, Type::Unit],
+            same_output: false,
+        };
+        let mut constraints: Vec<_> = (0..8).map(|i| edge(vec![i, i + 8])).collect();
+        constraints.push(edge((0..8).chain([16]).collect()));
+        constraints.push(edge((8..=16).collect()));
+        constraints.extend([edge(vec![16, 17]), edge(vec![17, 18]), edge(vec![18, 16])]);
+        assert!(matches!(
+            branch_class(&domains, &constraints),
+            Some((16..=18, _))
+        ));
     }
 
     #[test]
