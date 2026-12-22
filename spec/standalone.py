@@ -1,4 +1,4 @@
-"""Embed Scriptorium's local book fonts in the downloadable HTML edition."""
+"""Prepare the standalone book with embedded fonts and linked navigation."""
 
 import base64
 import re
@@ -21,13 +21,22 @@ html = html.replace(
     "<title>Programming HULK</title>",
     1,
 )
+# Scriptorium emits the same linked contents for print and screen.
 headings = re.findall(r'<h([12]) id="([^"]+)"[^>]*>(.*?)</h[12]>', html)
-links = "".join(
-    f'<a class="level-{level}" href="#{anchor}">{title}</a>'
-    for level, anchor, title in headings
+targets = re.findall(r'<a class="toc-entry [^"]+" href="#([^"]+)"', html)
+if 'class="tp-title"' not in html:
+    raise ValueError("The book must have a title page")
+if not targets or len(set(targets)) != len(targets) or targets != [anchor for _, anchor, _ in headings]:
+    raise ValueError("The contents must link to every chapter and section in order")
+start = html.index('<div class="unit"><div class="toc-h">')
+end = html.index('<div class="pagebreak">', start)
+html = (
+    html[:start]
+    + '<nav id="contents" aria-label="Contents">'
+    + html[start:end]
+    + '</nav><div class="book-bar"><a href="#contents">↑ Contents</a></div>'
+    + html[end:]
 )
-contents = f'<nav aria-label="Contents"><details><summary>Contents</summary>{links}</details></nav>'
-html = re.sub(r"(<body[^>]*>)", lambda m: m[1] + contents, html, count=1)
 related = {
     "contextual-typing": ["expression-bodies", "inferring-parameter-types"],
     "expression-bodies": ["contextual-typing", "inferring-parameter-types"],

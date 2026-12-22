@@ -22,9 +22,64 @@ code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
   .unit .hl { break-inside: avoid; }
 }
 @media screen {
-  nav summary { cursor: pointer; font-weight: bold; }
-  nav a { display: block; padding: .2rem 0; }
-  nav .level-1 { font-weight: bold; margin-top: .5rem; }
-  nav .level-2 { padding-left: 1.2rem; }
   aside { font-size: .88em; margin-bottom: .5rem; }
+}
+
+/* The tree represents (80 + 90) / 2, the first program in the book. */
+.page.titlepage {
+  --tree: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 230'%3E%3Cg fill='none' stroke='%2379b39d' stroke-width='2'%3E%3Cpath d='M180 31 98 115 56 199M98 115 140 199M180 31 280 115'/%3E%3Cg fill='%23143f35'%3E%3Ccircle cx='180' cy='31' r='28'/%3E%3Ccircle cx='98' cy='115' r='28'/%3E%3Ccircle cx='280' cy='115' r='28'/%3E%3Ccircle cx='56' cy='199' r='28'/%3E%3Ccircle cx='140' cy='199' r='28'/%3E%3C/g%3E%3C/g%3E%3Cg font-family='monospace' font-size='22' text-anchor='middle' fill='%23f6fbf3'%3E%3Ctext x='180' y='38'%3E/%3C/text%3E%3Ctext x='98' y='122'%3E+%3C/text%3E%3Ctext x='280' y='122'%3E2%3C/text%3E%3Ctext x='56' y='206'%3E80%3C/text%3E%3Ctext x='140' y='206'%3E90%3C/text%3E%3C/g%3E%3C/svg%3E");
+  background: #143f35 var(--tree) center 81% / 68% auto no-repeat;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 40mm 22mm;
+}
+.tp-title { color: #fff; font: 800 52pt/1.1 var(--heading-font), sans-serif; letter-spacing: -.045em; }
+.tp-sub { color: #c6e8d6; font-size: 17pt; margin-top: 6mm; }
+.tp-author:empty { display: none; }
+body.document { counter-reset: chapter part contents; }
+.toc-l1 { color: var(--accent-dark); }
+.toc-l1:not([href="#preface"])::before {
+  counter-increment: contents;
+  content: counter(contents, decimal-leading-zero);
+  color: var(--accent);
+  font-family: var(--heading-font), sans-serif;
+}
+@media print {
+  .toc-entry { margin: .65mm 0; }
+  .toc-l2 { margin-left: 9mm; }
+  .toc-lead { align-self: center; height: 0; transform: none; }
+  .toc-l1 { margin-top: 3mm; }
+  .book-bar { display: none; }
+}
+@media screen {
+  .page.titlepage {
+    width: 100%; height: auto; padding: 3rem 32% 3rem 6%;
+    background-position: right center; background-size: 34%;
+  }
+  .tp-title { font-size: clamp(1.65rem, 6vw, 3.2rem); }
+  .tp-sub { font-size: 1.15rem; line-height: 1.3; margin-top: 1rem; }
+  nav { padding-top: 2rem; }
+  .toc-h { margin-bottom: 1rem; }
+  .toc-entry { padding: .3rem 0; margin: 0; }
+  .toc-l1 { margin-top: .8rem; font-size: 1.2rem; }
+  .toc-l2 { font-size: 1rem; margin-left: 2rem; color: var(--ink); }
+  .toc-lead, .toc-pg { display: none; }
+  .book-bar {
+    position: sticky; top: 0; z-index: 1; background: white;
+    border-bottom: 1px solid var(--rule); padding: .6rem 0; margin-top: 2rem;
+    font: 600 .95rem var(--heading-font), sans-serif;
+  }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  h1, h2, h3 { scroll-margin-top: 3rem; }
+  .unit:has(h1) { margin-top: 3rem; }
+  @media (max-width: 35rem) {
+    .page.titlepage { padding: 1.6rem 1.2rem; background-image: none; }
+    .tp-sub { font-size: 1rem; }
+    .toc-l2 { margin-left: 1.4rem; }
+  }
+}
+@media print {
+  .unit:has(#design-principles) { break-before: page; }
+  .unit h3 { margin: 2mm 0 0; }
 }
