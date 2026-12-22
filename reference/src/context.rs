@@ -136,7 +136,7 @@ impl Projection {
 
 struct MatchConstraint {
     sources: BTreeMap<usize, BTreeSet<Projection>>,
-    required: BTreeSet<Vec<Type>>,
+    required: Vec<Vec<Type>>,
     covered: Vec<Type>,
 }
 
@@ -192,29 +192,73 @@ impl MatchConstraint {
             .collect();
         Self {
             sources,
-            required,
+            required: required.into_iter().collect(),
             covered,
         }
     }
 
-    fn narrow(&self, domains: &mut [Vec<Type>]) -> bool {
-        let mut changed = false;
-        for required in &self.required {
-            let supplies = |projections: &BTreeSet<Projection>, input: &Type| {
-                projections
-                    .iter()
-                    .any(|p| p.output(input).is_some_and(|ty| required.contains(&ty)))
-            };
-            let mut possible = self.sources.iter().filter(|(class, projections)| {
-                domains[**class].iter().any(|ty| supplies(projections, ty))
-            });
-            if let (Some((&class, projections)), None) = (possible.next(), possible.next()) {
-                let domain = &mut domains[class];
-                let before = domain.len();
-                domain.retain(|ty| supplies(projections, ty));
-                changed |= before != domain.len();
-            }
+    // A class chooses one input type for all its projections. Track
+    // which distinct pattern requirements remain after each choice.
+    // Identical sets of unmet requirements share a state, regardless of how many parameter
+    // assignments led there. The built-in patterns have a fixed number
+    // of distinct candidate lists, independent of the number of arms.
+    fn narrow_suppliers(&self, domains: &mut [Vec<Type>]) -> bool {
+        if self.required.is_empty() {
+            return false;
         }
+        let remaining = |missing: &[usize], projections: &BTreeSet<Projection>, input: &Type| {
+            missing
+                .iter()
+                .copied()
+                .filter(|&i| {
+                    !projections.iter().any(|p| {
+                        p.output(input)
+                            .is_some_and(|ty| self.required[i].contains(&ty))
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut reachable = BTreeSet::from([(0..self.required.len()).collect::<Vec<_>>()]);
+        let mut prefixes = Vec::new();
+        for (&class, projections) in &self.sources {
+            let mut next = BTreeSet::new();
+            for missing in &reachable {
+                for input in &domains[class] {
+                    next.insert(remaining(missing, projections, input));
+                }
+            }
+            prefixes.push(reachable);
+            reachable = next;
+        }
+        // Keep only transitions on a path that satisfies every arm.
+        // Leave inconsistent programs to the verifier for diagnostics.
+        if !reachable.contains(&Vec::new()) {
+            return false;
+        }
+        let mut viable = BTreeSet::from([Vec::new()]);
+        let mut changed = false;
+        for ((&class, projections), prefix) in self.sources.iter().zip(prefixes).rev() {
+            let mut previous = BTreeSet::new();
+            let domain = &mut domains[class];
+            let before = domain.len();
+            domain.retain(|input| {
+                let mut supported = false;
+                for missing in &prefix {
+                    if viable.contains(&remaining(missing, projections, input)) {
+                        previous.insert(missing.clone());
+                        supported = true;
+                    }
+                }
+                supported
+            });
+            changed |= before != domain.len();
+            viable = previous;
+        }
+        changed
+    }
+
+    fn narrow(&self, domains: &mut [Vec<Type>]) -> bool {
+        let mut changed = self.narrow_suppliers(domains);
         for (&class, projections) in &self.sources {
             let domain = &mut domains[class];
             let covered = |input: &Type| {

@@ -72,6 +72,14 @@ impl Tag {
         }
     }
 
+    // A binding may have a unique type before its supplier is known.
+    // Some always yields String. Ok and Err each admit several payloads.
+    fn common_payload(self) -> Option<Type> {
+        let mut types = self.subjects().iter().filter_map(|ty| self.payload(ty));
+        let first = types.next()?;
+        types.all(|ty| ty == first).then_some(first)
+    }
+
     pub fn payload(self, ty: &Type) -> Option<Type> {
         use Type::*;
         match (self, ty) {
@@ -96,7 +104,10 @@ impl<'a> Pattern<'a> {
             return Some((name.text, ty));
         }
         let tag = Tag::named(self.token.text)?;
-        self.inner.as_ref()?.bound(ty.and_then(|t| tag.payload(&t)))
+        let payload = ty
+            .and_then(|t| tag.payload(&t))
+            .or_else(|| tag.common_payload());
+        self.inner.as_ref()?.bound(payload)
     }
 
     pub fn candidates(&self) -> &'static [Type] {

@@ -460,13 +460,75 @@ fn built_in_sums_agree_on_coverage_payload_types_and_runtime_tags() -> TestResul
         let tree = serde_json::to_value(&p)?;
         let arm = &tree["root"]["arms"][0];
         assert_eq!(arm["body"]["type"], payload, "{source}");
+        assert_eq!(arm["pattern"]["name"], pattern.trim_end_matches("(?v)"));
         if pattern == "None" {
-            assert!(arm["pattern"]["argument"].is_null());
+            assert_eq!(
+                arm["pattern"].get("argument"),
+                Some(&serde_json::Value::Null)
+            );
         } else {
             assert_eq!(arm["pattern"]["argument"]["type"], payload, "{source}");
         }
         let result = run(&p, &mut input.as_bytes(), &mut Vec::new(), &mut Vec::new())?;
         assert_eq!(result.to_string(), expected, "{source}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_unique_payload_type_can_identify_its_supplier() -> TestResult {
+    for equality in ["s==y", "y==s"] {
+        for arm in [
+            format!("Some(?s) if {equality}=>1"),
+            format!("Some(?s)=>if({equality})1 else 0"),
+        ] {
+            let decl = format!("function f(x,y)=>match(if(true)x else y){{{arm};_=>0;}};");
+            let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+            let params = &tree["functions"][0]["parameters"];
+            assert_eq!(params[0]["type"], "Option<String>");
+            assert_eq!(params[1]["type"], "String");
+            check(
+                &format!("{decl}f(readLine(),\"Ada\")"),
+                "Ada\n",
+                "Number",
+                "1",
+                "",
+            )?;
+        }
+    }
+    let ambiguous = "function f(x,y)=>match(if(true)x else y){Some(?s) if true=>1;_=>0;};()";
+    assert_eq!(
+        compile(ambiguous).err().ok_or("guessed a supplier")?.code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}
+
+#[test]
+fn joint_pattern_requirements_constrain_shared_parameters() -> TestResult {
+    let a = "match(if(true)x else y){true=>1;()=>2;_=>0;}";
+    let b = "match(if(true)y else z){()=>2;Some(_)=>3;_=>0;}";
+    for (first, last, value) in [(a, b, "2"), (b, a, "1")] {
+        let decl = format!("function f(x,y,z){{{first};{last}}}");
+        let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+        let params = &tree["functions"][0]["parameters"];
+        assert_eq!(params[0]["type"], "Boolean");
+        assert_eq!(params[1]["type"], "Unit");
+        assert_eq!(params[2]["type"], "Option<String>");
+        check(
+            &format!("{decl}f(true,(),readLine())"),
+            "Ada\n",
+            "Number",
+            value,
+            "",
+        )?;
+    }
+    for (args, body) in [("x,y", a), ("y,z", b)] {
+        let source = format!("function f({args})=>{body};()");
+        assert_eq!(
+            compile(&source).err().ok_or("guessed a permutation")?.code,
+            "ambiguous_parameter"
+        );
     }
     Ok(())
 }
