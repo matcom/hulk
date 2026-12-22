@@ -64,10 +64,16 @@ impl Term {
 
     // Only independent integer literals default. In particular x + 1
     // cannot supply Number as evidence about x.
-    fn finish(mut self) -> Option<Type> {
+    fn default_literals(&mut self) {
         if self.defaults {
             self.merge(Self::fixed(Type::Number));
+            self.defaults = false;
         }
+        self.digits.clear();
+    }
+
+    fn finish(mut self) -> Option<Type> {
+        self.default_literals();
         self.known
     }
 }
@@ -402,11 +408,12 @@ impl<'a, 's> Context<'a, 's> {
     }
 }
 
-fn loop_result(body: Term) -> Term {
-    Term {
-        pending: body.incomplete(),
-        ..Term::fixed(body.finish().map_or(Type::Unit, |ty| ty.join(&Type::Unit)))
-    }
+fn loop_result(mut body: Term) -> Term {
+    // Loop literals default locally. The body's parameters still contribute
+    // to the result alongside Unit from the zero-iteration path.
+    body.default_literals();
+    body.merge(Term::fixed(Type::Unit));
+    body
 }
 
 pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {

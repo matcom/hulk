@@ -406,3 +406,85 @@ fn printability_filters_each_operand_independently() -> TestResult {
         "",
     )
 }
+
+#[test]
+fn loop_results_forward_constraints_to_the_body() -> TestResult {
+    for (head, printed, remainder) in [
+        ("while(false)", "()\n", "()"),
+        ("for(i in range(0,0))", "()\n", "()"),
+        ("for(i in range(0,1))", "4\n", "Ok(1)"),
+    ] {
+        for (annotation, body, parameter, argument, result, value, output) in [
+            (":Unit", format!("{head} x"), "Unit", "()", "Unit", "()", ""),
+            (
+                "",
+                format!("let mut a={{}} in a:={head} x"),
+                "Unit",
+                "{}",
+                "Unit",
+                "()",
+                "",
+            ),
+            (
+                "",
+                format!("({head} x) == ()"),
+                "Unit",
+                "()",
+                "Boolean",
+                "true",
+                "",
+            ),
+            (
+                "",
+                format!("let mut a=if(true) 1 else readLine() in {{a:=x; print({head} x)}}"),
+                "Number",
+                "4",
+                "Unit",
+                "()",
+                printed,
+            ),
+            (
+                "",
+                format!("let mut a=if(true) () else div(1,1) in a:={head} (x%2)"),
+                "Int",
+                "5",
+                "Unit | Result<Int, DivisionByZero>",
+                remainder,
+                "",
+            ),
+        ] {
+            let declaration = format!("function f(x){annotation} => {body};");
+            for entry in ["0".to_string(), format!("f({argument})")] {
+                let program = compile(&format!("{declaration} {entry}"))?;
+                let tree = serde_json::to_value(&program)?;
+                let f = &tree["functions"][0];
+                assert_eq!(f["parameters"][0]["type"], parameter);
+                assert_eq!(f["result"], result);
+                let mut out = Vec::new();
+                let mut err = Vec::new();
+                let actual = run(&program, &mut &b""[..], &mut out, &mut err)?;
+                let (expected, stdout) = if entry == "0" {
+                    ("0", "")
+                } else {
+                    (value, output)
+                };
+                assert_eq!(actual.to_string(), expected);
+                assert_eq!(out, stdout.as_bytes());
+                assert!(err.is_empty());
+            }
+        }
+        for body in [
+            format!("{head} x"),
+            format!("let mut a=if(true) 1 else \"\" in {{a:=x; print({head} x)}}"),
+        ] {
+            let source = format!("function f(x) => {body}; f(4)");
+            assert_eq!(
+                compile(&source).err().ok_or("specialized loop")?.code,
+                "ambiguous_parameter"
+            );
+        }
+        let tree = serde_json::to_value(compile(&format!("function f() => {head} 1; f()"))?)?;
+        assert_eq!(tree["root"]["type"], "Number | Unit");
+    }
+    Ok(())
+}
