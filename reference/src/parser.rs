@@ -310,7 +310,7 @@ impl<'a> Parser<'a> {
         self.require("{")?;
         let mut arms = Vec::new();
         while !self.accept("}") {
-            let pattern = self.pattern(depth + 1)?;
+            let pattern = self.pattern(0)?;
             let guard = self
                 .accept("if")
                 .then(|| self.expr(0, depth + 1))

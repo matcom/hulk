@@ -65,7 +65,10 @@ impl Term {
     }
 
     fn incomplete(&self) -> bool {
-        self.pending || !self.params.is_empty() || !self.remainder_params.is_empty()
+        self.pending
+            || !self.params.is_empty()
+            || !self.remainder_params.is_empty()
+            || !self.payloads.is_empty()
     }
 
     // Only independent integer literals default. In particular x + 1
@@ -168,6 +171,7 @@ impl MatchConstraint {
         // requires a value that earlier unguarded arms still leave open.
         let mut coverage = Type::CONCRETE.map(|ty| (ty, Coverage::default()));
         let mut required = BTreeSet::new();
+        let mut exact_digits_required = false;
         for arm in arms {
             let mut candidates = Vec::new();
             for (ty, seen) in &mut coverage {
@@ -176,6 +180,12 @@ impl MatchConstraint {
                 {
                     candidates.push(ty.clone());
                 }
+            }
+            // Digit patterns default to Number throughout a mixed
+            // numeric subject. If rounding makes an arm redundant,
+            // no alternative may introduce Number, even alongside Int.
+            if arm.pattern.candidates() == [Type::Number, Type::Int] && candidates == [Type::Int] {
+                exact_digits_required = true;
             }
             if !subject.pending
                 && !candidates.is_empty()
@@ -190,6 +200,7 @@ impl MatchConstraint {
         }
         let covered = coverage
             .into_iter()
+            .filter(|(ty, _)| !exact_digits_required || *ty != Type::Number)
             .filter_map(|(ty, seen)| seen.complete(&ty).then_some(ty))
             .collect();
         Self {
@@ -363,6 +374,9 @@ impl<'a, 's> Context<'a, 's> {
     }
 
     fn restrict_payloads(&mut self, value: &Term, allowed: &[Type]) {
+        if self.partial.is_none() {
+            return;
+        }
         for &(slot, projection) in &value.payloads {
             // An unrelated union member never supplies this payload.
             let subjects: Vec<_> = Type::CONCRETE
@@ -472,11 +486,13 @@ impl<'a, 's> Context<'a, 's> {
                         // constraints. A payload has its own projected type.
                         let term = if arm.pattern.binding.is_some() {
                             subject.clone()
+                        } else if let Some(fixed) =
+                            Tag::named(arm.pattern.token.text).and_then(Tag::common_payload)
+                        {
+                            Term::fixed(fixed)
                         } else {
                             let mut payloads = BTreeSet::new();
-                            if self.partial.is_some()
-                                && let Some(tag) = Tag::named(arm.pattern.token.text)
-                            {
+                            if let Some(tag) = Tag::named(arm.pattern.token.text) {
                                 payloads.extend(
                                     subject
                                         .params
@@ -493,7 +509,9 @@ impl<'a, 's> Context<'a, 's> {
                             Term {
                                 known: ty,
                                 payloads,
-                                pending: subject.incomplete(),
+                                // The projection already represents parameter choices.
+                                // Only an independent unknown can supply another type.
+                                pending: subject.pending,
                                 ..Term::default()
                             }
                         };
@@ -520,6 +538,15 @@ impl<'a, 's> Context<'a, 's> {
                 return Ok(loop_result(body));
             }
             Form::Plain | Form::Not => {}
+        }
+        // Each read of a whole-value binding may carry many parameter
+        // slots. A block only needs the final term after checking each use.
+        if name == "{" {
+            let mut last = Term::fixed(Unit);
+            for child in &node.children {
+                last = self.visit(child)?;
+            }
+            return Ok(last);
         }
         let mut args = node
             .children
@@ -548,7 +575,7 @@ impl<'a, 's> Context<'a, 's> {
             });
         }
         Ok(match name {
-            "(" | "{" | "let" => last(&mut args),
+            "(" | "let" => last(&mut args),
             "print" | "debug" | "@" | "@@" => {
                 if self.partial.is_some() {
                     let allowed = Expected::for_capability(Capability::Printing).types;
@@ -650,7 +677,7 @@ impl<'a, 's> Context<'a, 's> {
                 if !operands.remainder_params.is_empty() {
                     self.require(&operands, &Number);
                 }
-                operands.defaults &= operands.params.is_empty() && !operands.pending;
+                operands.defaults &= !operands.incomplete();
                 if let Some(ty) = &operands.known
                     && (*ty != Int || exact_operand)
                 {

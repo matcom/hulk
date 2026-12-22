@@ -167,7 +167,8 @@ uses `stacker` to grow the native stack and reports `stack_limit` beyond
 16,384 active expression evaluations, including pending non-tail work.
 This resource limit is independent of the static tree height.
 
-Expression height is limited to 96 nodes. Use parentheses around
+Expression height and pattern depth each have a separate limit of 96 nodes.
+Use parentheses around
 nested comparisons. The call `readLine()` returns the concrete `Option<String>`. Two options compare
 equal with `==` if both are EOF or both contain the same string. An empty
 line differs from EOF. `!=` negates equality. Only Number, Int and String

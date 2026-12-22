@@ -74,7 +74,7 @@ impl Tag {
 
     // A binding may have a unique type before its supplier is known.
     // Some always yields String. Ok and Err each admit several payloads.
-    fn common_payload(self) -> Option<Type> {
+    pub fn common_payload(self) -> Option<Type> {
         let mut types = self.subjects().iter().filter_map(|ty| self.payload(ty));
         let first = types.next()?;
         types.all(|ty| ty == first).then_some(first)

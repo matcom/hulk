@@ -607,3 +607,104 @@ fn a_fallback_requires_a_reachable_subject_alternative() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn nested_payload_constraints_reach_the_original_supplier() -> TestResult {
+    for (condition, value) in [("true", "1"), ("false", "0")] {
+        for arm in [
+            "Ok(?v)=>match(v){0=>1;_=>0;}",
+            "Ok(?v) if match(v){0=>true;_=>false;}=>1",
+            "Ok(0)=>1",
+        ] {
+            let decl = format!(
+                "function f(x)=>match(if({condition})x%1 else range(0,1,1)){{{arm};_=>0;}};"
+            );
+            let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+            assert_eq!(tree["functions"][0]["parameters"][0]["type"], "Int");
+            assert_eq!(tree["functions"][0]["result"], "Number");
+            check(&format!("{decl}f(2)"), "", "Number", value, "")?;
+        }
+    }
+    let decl = "function f(x)=>match(if(false)x else readLine()){Some(?s)=>match(if(false)s else x){true=>1;_=>0;};_=>0;};";
+    let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+    assert_eq!(tree["functions"][0]["parameters"][0]["type"], "Boolean");
+    check(&format!("{decl}f(true)"), "Ada\n", "Number", "1", "")?;
+    let ambiguous = "function f(x)=>match(if(true)x%1 else range(0,1,1)){Ok(?v)=>match(if(true)v else 0){0=>1;_=>0;};_=>0;};f(2)";
+    assert_eq!(
+        compile(ambiguous).err().ok_or("guessed a supplier")?.code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}
+
+#[test]
+fn digit_usefulness_depends_on_the_entire_subject() -> TestResult {
+    let decl = "function f(x)=>match(if(true)x+1 else Int(0)!){9007199254740992=>0;9007199254740993=>1;_=>2;};";
+    let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+    assert_eq!(tree["functions"][0]["parameters"][0]["type"], "Int");
+    check(&format!("{decl}f(9007199254740992)"), "", "Number", "1", "")?;
+    let rounded = decl.replace("f(x)", "f(x:Number)") + "()";
+    assert_eq!(
+        compile(&rounded)
+            .err()
+            .ok_or("accepted rounded duplicates")?
+            .code,
+        "unreachable_arm"
+    );
+    let ambiguous = "function f(x)=>match(if(true)x+1 else Int(0)!){1=>0;2=>1;_=>2;};f(1)";
+    assert_eq!(
+        compile(ambiguous)
+            .err()
+            .ok_or("guessed numeric overload")?
+            .code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}
+
+#[test]
+fn pattern_depth_is_independent_of_expression_height() -> TestResult {
+    for n in 93..=95 {
+        let expr = "match(readLine()){Some(_)=>1;None=>0;}";
+        for (src, want) in [
+            ("(".repeat(n) + expr + &")".repeat(n), "1"),
+            ("-".repeat(n) + expr, if n % 2 == 0 { "1" } else { "-1" }),
+            (expr.to_string() + &"+0".repeat(n), "1"),
+        ] {
+            if n + 2 <= 96 {
+                check(&src, "Ada\n", "Number", want, "")?;
+            } else {
+                assert_eq!(
+                    compile(&src).err().ok_or("accepted height 97")?.code,
+                    "nesting_limit"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn arithmetic_literals_wait_for_the_payload_type() -> TestResult {
+    check(
+        "function f(x)=>match(x%1){Ok(?v)=>v+1;Err(_)=>Int(0)!;};f(2)",
+        "",
+        "Int",
+        "1",
+        "",
+    )
+}
+
+#[test]
+fn blocks_check_each_alias_use_and_forward_only_the_last_term() -> TestResult {
+    let source = "function f(x,y):Int=>match(if(true)x else y){?s=>{s;s;true;s};};f(2,3)";
+    let invalid = "function f(x,y):Int=>match(if(true)x else y){?s=>{s;s;!s;s};};f(2,3)";
+    assert_eq!(
+        compile(invalid)
+            .err()
+            .ok_or("accepted invalid alias use")?
+            .code,
+        "operand_type"
+    );
+    check(source, "", "Int", "2", "")
+}
