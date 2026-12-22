@@ -411,20 +411,32 @@ fn function_documents_and_failures() -> TestResult {
 }
 
 #[test]
-fn shared_extraction_does_not_hide_an_inconsistent_triangle() -> TestResult {
-    let pair = |u: &str, v: &str| {
-        format!("match(if(true)z! else if(true){u}%1 else {v}%1){{Ok(_)=>1;0.0=>2;_=>0;}}")
-    };
-    let mut params = String::from("z,a,b,c");
-    let mut pairs = Vec::new();
-    for i in 0..10 {
-        params.push_str(&format!(",x{i},y{i}"));
-        pairs.push(pair(&format!("x{i}"), &format!("y{i}")));
+fn independent_requirements_do_not_hide_an_inconsistent_triangle() -> TestResult {
+    for (parameters, shared, patterns, count) in [
+        ("z", "z!", "", 10),
+        ("z,w", "z else if(true)w", "None=>1;()=>2;", 8),
+    ] {
+        let pair = |u: &str, v: &str| {
+            format!(
+                "match(if(true){shared} else if(true){u}%1 else {v}%1){{{patterns}Ok(_)=>1;0.0=>2;_=>0;}}"
+            )
+        };
+        let mut params = format!("{parameters},a,b,c");
+        let mut pairs = Vec::new();
+        for i in 0..count {
+            params.push_str(&format!(",x{i},y{i}"));
+            pairs.push(pair(&format!("x{i}"), &format!("y{i}")));
+        }
+        let pairs = pairs.join(";");
+        let triangle = [pair("a", "b"), pair("b", "c"), pair("c", "a")].join(";");
+        for body in [
+            format!("{pairs};{triangle};{pairs}"),
+            format!("{pairs};{pairs};{triangle}"),
+        ] {
+            let source = format!("function f({params}){{{body}}}()");
+            let doc = report(Some(source.as_bytes()), 1)?;
+            assert_eq!(doc["diagnostics"][0]["code"], "ambiguous_parameter");
+        }
     }
-    let pairs = pairs.join(";");
-    let triangle = [pair("a", "b"), pair("b", "c"), pair("c", "a")].join(";");
-    let source = format!("function f({params}){{{pairs};{triangle};{pairs}}}()");
-    let doc = report(Some(source.as_bytes()), 1)?;
-    assert_eq!(doc["diagnostics"][0]["code"], "ambiguous_parameter");
     Ok(())
 }

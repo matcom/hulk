@@ -990,3 +990,58 @@ fn extraction_requires_the_same_concrete_sum_across_arms() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn projected_remainder_constrains_extraction_in_both_guard_orders() -> TestResult {
+    for (guard, side) in [("(v%1)! == y", 0), ("y == (v%1)!", 1)] {
+        let decl = format!(
+            "function f(x,y)=>match(if(true)x%1 else y%1){{Ok(?v) if {guard} =>1;0.0=>2;_=>0;}};"
+        );
+        let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+        let f = &tree["functions"][0];
+        assert_eq!(f["parameters"][0]["type"], "Number");
+        assert_eq!(f["parameters"][1]["type"], "Int");
+        let arm = &f["body"]["arms"][0];
+        assert_eq!(arm["pattern"]["argument"]["slot"], 2);
+        assert_eq!(arm["pattern"]["argument"]["type"], "Int");
+        assert_eq!(arm["guard"]["type"], "Boolean");
+        let extract = &arm["guard"]["children"][side];
+        assert_eq!(extract["type"], "Int");
+        let remainder = &extract["children"][0]["children"][0];
+        assert_eq!(remainder["type"], "Result<Int, DivisionByZero>");
+        assert_eq!(remainder["children"][0]["slot"], 2);
+        check(&format!("{decl}f(2,2)"), "", "Number", "2", "")?;
+        check(
+            &(decl.replace("if(true)", "if(false)") + "f(2,0)"),
+            "",
+            "Number",
+            "1",
+            "",
+        )?;
+        assert_eq!(
+            compile(&(decl.replace(guard, "true") + "()"))
+                .err()
+                .ok_or("specialized a constant guard")?
+                .code,
+            "ambiguous_parameter"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn projected_remainder_cannot_supply_a_floating_pattern() -> TestResult {
+    let decl = "function f(x,y)=>match(if(true)x%1 else y%1){Ok(?v)=>match(if(true)y%1 else v%1){0.0=>1;_=>2;};0.0=>2;_=>0;};";
+    let tree = serde_json::to_value(compile(&format!("{decl}()"))?)?;
+    let params = &tree["functions"][0]["parameters"];
+    assert_eq!(params[0]["type"], "Int");
+    assert_eq!(params[1]["type"], "Number");
+    check(&format!("{decl}f(2,2)"), "", "Number", "1", "")?;
+    check(
+        &(decl.replacen("if(true)", "if(false)", 1) + "f(2,0)"),
+        "",
+        "Number",
+        "2",
+        "",
+    )
+}
