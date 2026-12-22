@@ -92,6 +92,13 @@ class BookAdapter(unittest.TestCase):
         for params, matches in layouts:
             for order in [params + list("abc"), list("abc") + params]:
                 cases.append((order, matches + triangle))
+        xs = [f"x{i}" for i in range(12)]
+        triples = [match_slots(group, "Some(_)=>1;None=>2;()=>3;true=>4;false=>5;")
+                   for group in ("abc", "abd", "acd")]
+        for shared in ([], ["a"]):
+            wide = [match_slots(xs[:i] + xs[i + 1:] + shared) for i in range(2)]
+            for order in [xs + list("abcd"), list("abcd") + xs]:
+                cases.append((order, wide + triples))
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "case.hulk"
             for params, body in cases:

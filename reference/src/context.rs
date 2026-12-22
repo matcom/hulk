@@ -332,23 +332,23 @@ impl MatchConstraint {
             .any(|p| p.output(input).is_some_and(|ty| required.contains(&ty)))
     }
 
+    fn guaranteed(&self, domains: &[Vec<Type>], required: &[Type]) -> bool {
+        self.sources.iter().any(|(&slot, projections)| {
+            domains[slot]
+                .iter()
+                .all(|input| Self::supplies(projections, input, required))
+        })
+    }
+
     // Coverage has already filtered each domain. Only requirements
     // sharing a possible supplier constrain each other's choices.
-    fn split(self, domains: &[Vec<Type>]) -> Vec<Self> {
+    fn split(mut self, domains: &[Vec<Type>]) -> Vec<Self> {
         if self.same_output {
             return vec![self];
         }
         let mut groups: Vec<Self> = Vec::new();
-        for required in self.required {
-            let supplies = |projections: &BTreeSet<Projection>, input: &Type| {
-                Self::supplies(projections, input, &required)
-            };
-            // A guaranteed requirement never couples two choices.
-            if self.sources.iter().any(|(&slot, projections)| {
-                domains[slot]
-                    .iter()
-                    .all(|input| supplies(projections, input))
-            }) {
+        for required in std::mem::take(&mut self.required) {
+            if self.guaranteed(domains, &required) {
                 continue;
             }
             let mut sources: BTreeMap<_, _> = self
@@ -357,7 +357,7 @@ impl MatchConstraint {
                 .filter(|&(&slot, projections)| {
                     domains[slot]
                         .iter()
-                        .any(|input| supplies(projections, input))
+                        .any(|input| Self::supplies(projections, input, &required))
                 })
                 .map(|(&slot, projections)| (slot, projections.clone()))
                 .collect();
@@ -504,11 +504,22 @@ fn graph(domains: &[Vec<Type>], constraints: &[MatchConstraint]) -> Vec<Vec<usiz
     let count = domains.len();
     let mut edges = vec![Vec::new(); count + constraints.len()];
     for (i, c) in constraints.iter().enumerate() {
-        if !c.same_output && c.required.is_empty() {
-            continue;
-        }
-        for &slot in c.sources.keys() {
-            if domains[slot].len() > 1 {
+        // A trial can satisfy an entire relation or leave only a
+        // subset of its original sources able to supply a missing arm.
+        let missing: Vec<_> = c
+            .required
+            .iter()
+            .filter(|required| !c.guaranteed(domains, required))
+            .collect();
+        for (&slot, projections) in &c.sources {
+            if domains[slot].len() > 1
+                && (c.same_output
+                    || missing.iter().any(|required| {
+                        domains[slot]
+                            .iter()
+                            .any(|input| MatchConstraint::supplies(projections, input, required))
+                    }))
+            {
                 edges[slot].push(count + i);
                 edges[count + i].push(slot);
             }
@@ -549,13 +560,15 @@ fn branch_class(
             (i, representatives(i, &domains[i], related))
         })
         .min_by_key(|(slot, choices)| {
-            // With equally many choices, try the slot that immediately
-            // constrains the most other slots through binary relations.
-            let binary = edges[*slot]
+            // Resolve tight relations before branching on wider ones
+            // that can be satisfied by many unrelated alternatives.
+            let widths = edges[*slot]
                 .iter()
-                .filter(|&&node| degrees[node] == 2)
-                .count();
-            (choices.len(), std::cmp::Reverse(binary))
+                .map(|&node| degrees[node])
+                .filter(|&n| n > 1);
+            let width = widths.clone().min().unwrap_or(usize::MAX);
+            let count = widths.filter(|&n| n == width).count();
+            (width, choices.len(), std::cmp::Reverse(count))
         })
 }
 
@@ -1582,6 +1595,64 @@ mod tests {
             branch_class(&domains, &constraints),
             Some((16..=18, _))
         ));
+    }
+
+    #[test]
+    fn contradictory_triples_need_no_choices_in_the_wide_matches() {
+        let domains = vec![Type::CONCRETE.to_vec(); 16];
+        let sources = |slots: Vec<usize>| {
+            slots
+                .into_iter()
+                .map(|slot| (slot, BTreeSet::from([Projection::Direct])))
+                .collect()
+        };
+        let mut constraints: Vec<_> = (0..2)
+            .map(|skip| MatchConstraint {
+                sources: sources((0..=12).filter(|&i| i != skip).collect()),
+                required: vec![
+                    vec![Type::Line],
+                    Type::CONCRETE
+                        .into_iter()
+                        .filter(|ty| *ty != Type::Line)
+                        .collect(),
+                ],
+                covered: Type::CONCRETE.to_vec(),
+                same_output: false,
+            })
+            .collect();
+
+        // Both wide matches become irrelevant as soon as both kinds
+        // of supplier are fixed, even with many other slots unresolved.
+        let mut fixed = domains.clone();
+        fixed[2] = vec![Type::Line];
+        fixed[3] = vec![Type::Unit];
+        assert!(branch_class(&fixed, &constraints).is_none());
+
+        for slots in [[12, 13, 14], [12, 13, 15], [12, 14, 15]] {
+            let types = vec![Type::Line, Type::Unit, Type::Boolean];
+            constraints.push(MatchConstraint {
+                sources: sources(slots.to_vec()),
+                required: types.iter().map(|ty| vec![ty.clone()]).collect(),
+                covered: types,
+                same_output: false,
+            });
+        }
+        let mut trials = 0;
+        let mut stack = vec![domains];
+        while let Some(mut trial) = stack.pop() {
+            trials += 1;
+            assert!(trials <= 1 + 3 + 3 * 2);
+            if propagate(&mut trial, &constraints).is_some() {
+                let Some((slot, choices)) = branch_class(&trial, &constraints) else {
+                    panic!("inconsistent triples admitted a witness");
+                };
+                assert!(slot >= 12);
+                for choice in choices {
+                    trial[slot] = vec![choice];
+                    stack.push(trial.clone());
+                }
+            }
+        }
     }
 
     #[test]
