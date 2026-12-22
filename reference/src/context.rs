@@ -2,9 +2,9 @@
 //! direction only. The verifier then checks every operation with fixed types.
 use crate::{
     Diagnostic, Type,
-    check::annotation,
+    check::{Capability, Expected, annotation},
     lexer::Kind,
-    parser::{Form, Module, Syntax},
+    parser::{Declaration, Form, Module, Syntax},
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -58,6 +58,10 @@ impl Term {
         self.defaults |= other.defaults;
     }
 
+    fn incomplete(&self) -> bool {
+        self.pending || !self.params.is_empty() || !self.remainder_params.is_empty()
+    }
+
     // Only independent integer literals default. In particular x + 1
     // cannot supply Number as evidence about x.
     fn finish(mut self) -> Option<Type> {
@@ -70,8 +74,10 @@ impl Term {
 
 struct Context<'a, 's> {
     signatures: &'s Signatures<'a>,
+    partial: Option<&'s HashSet<usize>>,
     params: Vec<Option<Type>>,
-    locals: Vec<(&'a str, Option<Type>)>,
+    bounds: Vec<Option<Vec<Type>>>,
+    locals: Vec<(&'a str, Option<Type>, bool)>,
     exact: HashSet<usize>,
     callees: HashSet<usize>,
 }
@@ -80,10 +86,48 @@ impl<'a, 's> Context<'a, 's> {
     fn new(signatures: &'s Signatures<'a>, params: Vec<Option<Type>>) -> Self {
         Self {
             signatures,
+            partial: None,
+            bounds: Vec::new(),
             params,
             locals: Vec::new(),
             exact: HashSet::new(),
             callees: HashSet::new(),
+        }
+    }
+
+    // Assignment and overloaded operations constrain a set of possible
+    // concrete types. A union destination admits each member separately.
+    fn restrict(&mut self, slots: &[usize], allowed: &[Type]) {
+        if self.partial.is_none() {
+            return;
+        }
+        for &slot in slots {
+            match &mut self.bounds[slot] {
+                Some(types) => types.retain(|ty| allowed.contains(ty)),
+                bound => *bound = Some(allowed.to_vec()),
+            }
+        }
+    }
+
+    fn assignment(&mut self, value: &Term, ty: &Type) {
+        let allowed = match ty {
+            Type::Union(types) => types.as_slice(),
+            ty => std::slice::from_ref(ty),
+        };
+        self.restrict(&value.params, allowed);
+        // Remainder has distinct result and operand types.
+        if !value.remainder_params.is_empty() {
+            let mut inputs = Vec::new();
+            if allowed.contains(&Type::Division) {
+                inputs.push(Type::Int);
+            }
+            if allowed.contains(&Type::Number) {
+                inputs.push(Type::Number);
+            }
+            self.restrict(&value.remainder_params, &inputs);
+        }
+        if *ty == Type::Int {
+            self.exact.extend(&value.digits);
         }
     }
 
@@ -101,13 +145,19 @@ impl<'a, 's> Context<'a, 's> {
         }
     }
 
+    fn body(&mut self, decl: &Declaration<'a>) -> Result<Term, Diagnostic> {
+        self.locals
+            .extend(decl.params.iter().map(|p| (p.name.text, None, true)));
+        self.visit(&decl.body)
+    }
+
     fn visit(&mut self, node: &Syntax<'a>) -> Result<Term, Diagnostic> {
         use Type::*;
         let name = node.token.text;
         let base = self.locals.len();
         match node.form {
             Form::Variable => {
-                let Some(slot) = self.locals.iter().rposition(|(n, _)| *n == name) else {
+                let Some(slot) = self.locals.iter().rposition(|(n, ..)| *n == name) else {
                     return Err(node.span.error(
                         "check",
                         "unknown_variable",
@@ -123,32 +173,32 @@ impl<'a, 's> Context<'a, 's> {
                         Term::fixed,
                     ));
                 }
-                return Ok(self.locals[slot].1.clone().map_or_else(
-                    || Term {
-                        pending: true,
-                        ..Term::default()
-                    },
-                    Term::fixed,
-                ));
+                let (_, ty, pending) = &self.locals[slot];
+                return Ok(Term {
+                    known: ty.clone(),
+                    pending: *pending,
+                    ..Term::default()
+                });
             }
             Form::Binding {
                 annotation: hint, ..
             } => {
                 let init = self.visit(&node.children[0])?;
-                let ty = if let Some(token) = hint {
+                let (ty, pending) = if let Some(token) = hint {
                     let ty = annotation(token)?;
                     self.require(&init, &ty);
-                    Some(ty)
+                    (Some(ty), false)
                 } else {
-                    init.finish()
+                    let pending = init.incomplete();
+                    (init.finish(), pending)
                 };
-                self.locals.push((name, ty));
+                self.locals.push((name, ty, pending));
                 return Ok(Term::default());
             }
             Form::For(variable) => {
                 let source = self.visit(&node.children[0])?;
                 self.require(&source, &Range);
-                self.locals.push((variable.text, Some(Int)));
+                self.locals.push((variable.text, Some(Int), false));
                 let body = self.visit(&node.children[1])?;
                 self.locals.truncate(base);
                 return Ok(loop_result(body));
@@ -174,13 +224,12 @@ impl<'a, 's> Context<'a, 's> {
                     self.require(arg, ty);
                 }
             }
-            return Ok(signature.result.clone().map_or_else(
-                || Term {
-                    pending: true,
-                    ..Term::default()
-                },
-                Term::fixed,
-            ));
+            return Ok(Term {
+                known: signature.result.clone(),
+                pending: signature.result.is_none()
+                    || self.partial.is_some_and(|set| set.contains(&index)),
+                ..Term::default()
+            });
         }
         Ok(match name {
             "(" | "debug" | "{" | "let" => last(&mut args),
@@ -202,8 +251,10 @@ impl<'a, 's> Context<'a, 's> {
             ":=" => {
                 let value = last(&mut args);
                 let target = last(&mut args);
-                if let Some(ty) = &target.known {
-                    self.require(&value, ty);
+                if let Some(ty) = &target.known
+                    && !target.pending
+                {
+                    self.assignment(&value, ty);
                 }
                 target
             }
@@ -246,7 +297,18 @@ impl<'a, 's> Context<'a, 's> {
                 }
                 // Unlike separate conditional branches, matching operands
                 // depend on one another before literal defaulting.
-                if !operands.remainder_params.is_empty() && !matches!(name, "==" | "!=") {
+                if self.partial.is_some() && !operands.params.is_empty() {
+                    let allowed = match name {
+                        "+" | "-" | "*" | "%" => vec![Int, Number],
+                        _ if !operands.digits.is_empty() => vec![Int, Number],
+                        "==" | "!=" => Expected::for_capability(Capability::Equality).types,
+                        _ => Expected::for_capability(Capability::Ordering).types,
+                    };
+                    self.restrict(&operands.params, &allowed);
+                }
+                // Checked integer remainders support neither arithmetic
+                // nor comparison, including equality.
+                if !operands.remainder_params.is_empty() {
                     self.require(&operands, &Number);
                 }
                 operands.defaults &= operands.params.is_empty() && !operands.pending;
@@ -295,7 +357,10 @@ impl<'a, 's> Context<'a, 's> {
 }
 
 fn loop_result(body: Term) -> Term {
-    Term::fixed(body.finish().map_or(Type::Unit, |ty| ty.join(&Type::Unit)))
+    Term {
+        pending: body.incomplete(),
+        ..Term::fixed(body.finish().map_or(Type::Unit, |ty| ty.join(&Type::Unit)))
+    }
 }
 
 pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {
@@ -334,45 +399,101 @@ pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {
     let mut callers = vec![HashSet::new(); count];
     let mut queued = vec![true; count];
     let mut queue: VecDeque<_> = (0..count).collect();
-    while let Some(i) = queue.pop_front() {
-        queued[i] = false;
-        let decl = &module.functions[i];
-        let old = &signatures.entries[i];
-        let mut ctx = Context::new(&signatures, old.params.clone());
-        ctx.locals
-            .extend(decl.params.iter().map(|p| (p.name.text, None)));
-        let body = ctx.visit(&decl.body)?;
-        let result = if let Some(token) = decl.result {
-            let ty = annotation(token)?;
-            ctx.require(&body, &ty);
-            Some(ty)
-        } else {
-            match (&old.result, body.finish()) {
-                (Some(prev), Some(next)) => Some(prev.join(&next)),
-                (_, next) => next.or_else(|| old.result.clone()),
-            }
-        };
-        for callee in ctx.callees {
-            callers[callee].insert(i);
-        }
-        let next = Signature {
-            params: ctx.params,
-            result,
-        };
-        if next != *old {
-            signatures.entries[i] = next;
-            for &caller in callers[i].iter().chain([&i]) {
+    let schedule =
+        |i: usize, callers: &HashSet<usize>, queue: &mut VecDeque<usize>, queued: &mut [bool]| {
+            for &caller in callers.iter().chain([&i]) {
                 if !queued[caller] {
                     queued[caller] = true;
                     queue.push_back(caller);
                 }
             }
-        } else {
-            signatures.exact.extend(ctx.exact);
+        };
+    let mut exact = vec![HashSet::new(); count];
+    loop {
+        while let Some(i) = queue.pop_front() {
+            queued[i] = false;
+            let decl = &module.functions[i];
+            let old = &signatures.entries[i];
+            let mut ctx = Context::new(&signatures, old.params.clone());
+            let body = ctx.body(decl)?;
+            let result = if let Some(token) = decl.result {
+                let ty = annotation(token)?;
+                ctx.require(&body, &ty);
+                Some(ty)
+            } else {
+                match (&old.result, body.finish()) {
+                    (Some(prev), Some(next)) => Some(prev.join(&next)),
+                    (_, next) => next.or_else(|| old.result.clone()),
+                }
+            };
+            for callee in ctx.callees {
+                callers[callee].insert(i);
+            }
+            let next = Signature {
+                params: ctx.params,
+                result,
+            };
+            if next != *old {
+                signatures.entries[i] = next;
+                schedule(i, &callers[i], &mut queue, &mut queued);
+            } else {
+                exact[i] = ctx.exact;
+            }
+        }
+        // Only a stable destination may constrain an assignment. A result
+        // can still gain branches from another unresolved parameter.
+        let choices = assignment_choices(module, &signatures, &callers)?;
+        if choices.is_empty() {
+            break;
+        }
+        for (i, slot, ty) in choices {
+            signatures.entries[i].params[slot] = Some(ty);
+            schedule(i, &callers[i], &mut queue, &mut queued);
         }
     }
+    signatures.exact.extend(exact.into_iter().flatten());
     let mut entry = Context::new(&signatures, Vec::new());
     entry.visit(&module.root)?;
     signatures.exact.extend(entry.exact);
     Ok(signatures)
+}
+
+// Start from declarations with unresolved parameters. Propagate missing
+// alternatives along result dependencies, including through recursive calls.
+// Recompute the bounds of each affected caller before choosing any type.
+fn assignment_choices(
+    module: &Module,
+    signatures: &Signatures,
+    callers: &[HashSet<usize>],
+) -> Result<Vec<(usize, usize, Type)>, Diagnostic> {
+    let mut queue: VecDeque<_> = signatures
+        .entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.params.iter().any(Option::is_none).then_some(i))
+        .collect();
+    let mut partial = HashSet::new();
+    let mut bounds = HashMap::new();
+    while let Some(i) = queue.pop_front() {
+        let decl = &module.functions[i];
+        let mut ctx = Context::new(signatures, signatures.entries[i].params.clone());
+        ctx.partial = Some(&partial);
+        ctx.bounds.resize(ctx.params.len(), None);
+        let body = ctx.body(decl)?;
+        bounds.insert(i, ctx.bounds);
+        if decl.result.is_none() && body.incomplete() && partial.insert(i) {
+            queue.extend(&callers[i]);
+        }
+    }
+    let mut choices = Vec::new();
+    for (i, params) in bounds {
+        for (slot, bound) in params.into_iter().enumerate() {
+            if signatures.entries[i].params[slot].is_none()
+                && let Some([ty]) = bound.as_deref()
+            {
+                choices.push((i, slot, ty.clone()));
+            }
+        }
+    }
+    Ok(choices)
 }

@@ -83,7 +83,7 @@ impl std::fmt::Display for Type {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Capability {
+pub(crate) enum Capability {
     Equality,
     Ordering,
     Printing,
@@ -163,7 +163,7 @@ impl Expected {
         }
     }
 
-    fn for_capability(capability: Capability) -> Self {
+    pub(crate) fn for_capability(capability: Capability) -> Self {
         use Type::*;
         Self {
             types: [

@@ -207,3 +207,127 @@ fn recursion_does_not_exhaust_the_host_stack() -> TestResult {
     assert_eq!(d.code, "stack_limit");
     Ok(())
 }
+
+fn check_assignment(source: &str, union: &str, expected: &str) -> TestResult {
+    let program = compile(source)?;
+    let tree = serde_json::to_value(&program)?;
+    let f = tree["functions"]
+        .as_array()
+        .and_then(|fs| fs.iter().find(|f| f["name"] == "f"))
+        .ok_or("missing f")?;
+    assert_eq!(f["parameters"][0]["type"], "Number", "{source}");
+    assert_eq!(f["result"], "Number");
+    assert_eq!(f["body"]["children"][0]["type"], union);
+    let mut out = Vec::new();
+    let value = run(&program, &mut &b""[..], &mut out, &mut Vec::new())?;
+    if source.contains("print(f(4))") {
+        assert_eq!(out, format!("{expected}\n").as_bytes());
+    } else {
+        assert_eq!(value.to_string(), expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn union_assignments_bound_the_parameter_without_choosing_it() -> TestResult {
+    for (annotation, body, result) in [
+        ("", "y:=x; x/2; 0", "0"),
+        ("", "x/2; y:=x; 0", "0"),
+        (":Number", "y:=x; x", "4"),
+        ("", "y:=x; x+1", "5"),
+        ("", "let mut z = if(true) true else 1 in z:=x; y:=x; x", "4"),
+    ] {
+        check_assignment(
+            &format!(
+                "function f(x){annotation} => let mut y = if(true) 0 else \"\" in {{{body}}}; f(4)"
+            ),
+            "Number | String",
+            result,
+        )?;
+    }
+    let source = "function f(x) => let mut y = if(true) 0 else \"\" in y:=x; f(4)";
+    assert_eq!(
+        compile(source).err().ok_or("caller specialized x")?.code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}
+
+#[test]
+fn assignment_inference_is_independent_of_callee_order() -> TestResult {
+    let g = "function g() => if(true) true else 1;";
+    let f = "function f(x) => let mut a = g() in {a:=x; x/2};";
+    for declarations in [
+        format!("{g} {f}"),
+        format!("{f} {g}"),
+        f.replace("g()", "if(true) true else 1"),
+    ] {
+        check_assignment(
+            &format!("{declarations} print(f(4))"),
+            "Number | Boolean",
+            "2",
+        )?;
+    }
+    let f = "function f(x) => let mut a = g() in {a:=x; x+h()};";
+    let g = "function g() => if(true) h() else j();";
+    for declarations in [format!("{f} {g}"), format!("{g} {f}")] {
+        for rest in [
+            "function h() => 1; function j() => true;",
+            "function j() => true; function h() => 1;",
+        ] {
+            check_assignment(
+                &format!("{declarations} {rest} print(f(4))"),
+                "Number | Boolean",
+                "5",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_unresolved_branch_cannot_supply_a_singleton_assignment_bound() -> TestResult {
+    for source in [
+        "function f(x) => let mut a = g(true) in {a:=x; x};
+         function g(z) => let mut b=true in {b:=z; if(true) 1 else z}; f(4)",
+        "function f(x,z) => let mut b=true,mut a=if(true) 1 else z in {b:=z;a:=x;x}; f(4,true)",
+    ] {
+        assert_eq!(
+            compile(source)
+                .err()
+                .ok_or("used an incomplete destination")?
+                .code,
+            "ambiguous_parameter"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn only_floating_remainders_support_equality() -> TestResult {
+    for (test, expected) in [
+        ("x%2 == 0", "true"),
+        ("x%2 != 0", "false"),
+        ("0 == x%2", "true"),
+    ] {
+        let source = format!("function f(x) => {test}; f(4)");
+        check(&source, "Boolean", expected, "")?;
+        let tree = serde_json::to_value(compile(&source)?)?;
+        assert_eq!(tree["functions"][0]["parameters"][0]["type"], "Number");
+        assert_eq!(
+            compile(&source.replace("f(x)", "f(x:Int)"))
+                .err()
+                .ok_or("compared checked remainder")?
+                .code,
+            "operand_type"
+        );
+    }
+    assert_eq!(
+        compile("function f(x) => x%2; f(4)")
+            .err()
+            .ok_or("defaulted remainder")?
+            .code,
+        "ambiguous_parameter"
+    );
+    Ok(())
+}
