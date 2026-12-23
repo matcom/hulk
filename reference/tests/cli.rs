@@ -520,3 +520,66 @@ fn equivalence_preserves_choices_and_dense_graphs_hit_the_limit() -> TestResult 
     }
     Ok(())
 }
+
+#[test]
+fn failures_preserve_independent_types_and_operator_sites() -> TestResult {
+    for (s, site, types) in [
+        ("function f()=>1;f()+false", "+", &["Number", "Boolean"][..]),
+        ("true +range(1,2)", "+", &["Boolean", "Range"]),
+        (
+            "let x:Int=1 in print(readLine())",
+            "print",
+            &["Option<String>"],
+        ),
+        (
+            "{match(1%2){Ok(_)=>1;_=>0;};true+1}",
+            "+",
+            &["Boolean", "Number"],
+        ),
+        ("{(1%2)!;true+1}", "+", &["Boolean", "Number"]),
+        ("function f()=>1+2;f()+false", "+", &["Number", "Boolean"]),
+    ] {
+        let d = &report(Some(s.as_bytes()), 1)?["diagnostics"][0];
+        let offset = s.rfind(site).ok_or("missing site")?;
+        assert_eq!(d["code"], "operand_type", "{s}");
+        assert_eq!(d["span"]["start"]["offset"], offset, "{s}");
+        assert_eq!(d["span"]["end"]["offset"], offset + site.len(), "{s}");
+        let actual = d["actual"].as_array().ok_or("no operand evidence")?;
+        assert_eq!(actual.len(), types.len());
+        for (a, t) in actual.iter().zip(types) {
+            assert_eq!(a["type"], *t, "{s}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_annotated_argument_identifies_the_bad_call() -> TestResult {
+    for (params, body, bad, good) in [
+        ("x,y:Int", "x", "f(true,false)", "f(true,2)"),
+        ("y:Int,x", "x", "f(false,true)", "f(2,true)"),
+        ("x,y:Int", "x", "f(1,false)", "f(1,2)"),
+        ("x,y:Int", "x+y", "f(1,false)", "f(1,2)"),
+    ] {
+        for entry in [
+            bad.into(),
+            format!("{{{bad};{good}}}"),
+            format!("{{{good};{bad}}}"),
+        ] {
+            let s = format!("function f({params})=>{body};{entry}");
+            let d = &report(Some(s.as_bytes()), 1)?["diagnostics"][0];
+            let call = s.find(bad).ok_or("missing call")?;
+            let arg = s.find("false").ok_or("missing argument")?;
+            assert_eq!(d["code"], "operand_type");
+            assert_eq!(d["span"]["start"]["offset"], call);
+            assert_eq!(d["span"]["end"]["offset"], call + 1);
+            assert_eq!(d["expected"]["types"], json!(["Int"]));
+            assert_eq!(d["actual"].as_array().map(Vec::len), Some(1));
+            let a = &d["actual"][0];
+            assert_eq!(a["type"], "Boolean");
+            assert_eq!(a["span"]["start"]["offset"], arg);
+            assert_eq!(a["span"]["end"]["offset"], arg + 5);
+        }
+    }
+    Ok(())
+}

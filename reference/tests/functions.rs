@@ -617,3 +617,30 @@ fn aliases_cycles_and_annotations_preserve_only_grounded_results() -> TestResult
     check("let a=1 in let a=2.0 in a", "Number", "2", "")?;
     Ok(())
 }
+
+#[test]
+fn arithmetic_needs_a_grounded_recursive_operand() -> TestResult {
+    for body in ["-f()", "f()+f()", "f()-f()", "f()*f()", "let a=f() in -a"] {
+        let f = format!("function f()=>{body};");
+        let g = "function g():Int=>f();";
+        for src in [
+            format!("{f}{g}0"),
+            format!("{g}{f}0"),
+            format!("{f}let n:Int=f() in n"),
+        ] {
+            let d = compile(&src)
+                .err()
+                .ok_or_else(|| format!("accepted {src}"))?;
+            assert_eq!(d.code, "unknown_result", "{src}");
+            assert_eq!(&src[d.span.start.offset..d.span.end.offset], "f");
+        }
+        compile(&format!("function f():Int=>{body};{g}0"))?;
+        check(
+            &format!("function f()=>if(true)1 else {body};{g}g()"),
+            "Int",
+            "1",
+            "",
+        )?;
+    }
+    Ok(())
+}

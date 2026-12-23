@@ -65,6 +65,46 @@ class BookAdapter(unittest.TestCase):
         )
         return cwd / "target/debug"
 
+    def test_static_errors_keep_their_site_before_any_effects(self):
+        binaries = self.build_binaries()
+        cli = binaries / "hulk"
+        adapter = binaries / "examples/book-example"
+        cases = [
+            ("function f()=>-f();function g():Int=>f();0", "unknown_result", 9),
+            ("function f()=>f()+f();function g():Int=>f();0", "unknown_result", 9),
+            ("function f()=>1;f()+false", "operand_type", 19),
+            ("true +range(1,2)", "operand_type", 5),
+            ("let x:Int=1 in print(readLine())", "operand_type", 15),
+            ("{match(1%2){Ok(_)=>1;_=>0;};true+1}", "operand_type", 32),
+            ("{(1%2)!;true+1}", "operand_type", 12),
+            ("function f(x,y:Int)=>x;f(true,false)", "operand_type", 23),
+            ("function f(x,y:Int)=>x;{f(true,false);f(true,2)}", "operand_type", 24),
+            ("{print(1);(1%2)!;true+1}", "operand_type", 21),
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "case.hulk"
+            for source, code, offset in cases:
+                with self.subTest(source=source):
+                    path.write_text(source)
+                    doc = subprocess.run([cli, "compile", path], capture_output=True,
+                                         text=True, timeout=5)
+                    self.assertEqual((doc.returncode, doc.stderr), (1, ""))
+                    report = json.loads(doc.stdout)
+                    self.assertNotIn("program", report)
+                    error, = report["diagnostics"]
+                    self.assertEqual((error["phase"], error["code"]), ("check", code))
+                    self.assertEqual(error["span"]["start"]["offset"], offset)
+                    run = subprocess.run([cli, "run", path], input="line\n", text=True,
+                                         capture_output=True, timeout=5)
+                    self.assertEqual((run.returncode, run.stdout), (1, ""))
+                    self.assertIn(f":1:{offset+1}: check[{code}]", run.stderr)
+                    request = json.dumps(dict(source=source, stdin="line\n"))
+                    obs = subprocess.run([adapter], input=request, capture_output=True,
+                                         text=True, timeout=5, check=True)
+                    self.assertEqual(obs.stderr, "")
+                    self.assertEqual(json.loads(obs.stdout), dict(
+                        status="rejected", phase="check", error=code, stdout="", stderr=""))
+
     def test_redundant_match_preserves_prompt_rejection(self):
         binaries = self.build_binaries()
         cli = binaries / "hulk"

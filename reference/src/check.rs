@@ -500,13 +500,20 @@ fn check_condition(condition: &Expr) -> Result<(), Diagnostic> {
 }
 
 fn require_type(child: &Expr, ty: Type, message: &str) -> Diagnostic {
-    let mut d = child.span.error("check", "operand_type", message);
+    mismatch(child.span, child.span, child.ty.clone(), ty, message)
+}
+
+pub(crate) fn mismatch(
+    site: Span,
+    span: Span,
+    actual: Type,
+    expected: Type,
+    message: &str,
+) -> Diagnostic {
+    let mut d = site.error("check", "operand_type", message);
     d.operands = Some(Box::new(OperandError {
-        expected: Expected::exact(ty, 1),
-        actual: vec![Operand {
-            ty: child.ty.clone(),
-            span: child.span,
-        }],
+        expected: Expected::exact(expected, 1),
+        actual: vec![Operand { ty: actual, span }],
     }));
     d
 }
@@ -876,9 +883,13 @@ fn resolve<'a>(
                             if let Some(ty) = param
                                 && !ty.accepts(&arg.ty)
                             {
-                                let mut d = require_type(arg, ty.clone(), "incompatible argument");
-                                d.span = site;
-                                return Err(d);
+                                return Err(mismatch(
+                                    site,
+                                    arg.span,
+                                    arg.ty.clone(),
+                                    ty.clone(),
+                                    "incompatible argument",
+                                ));
                             }
                         }
                         let result = signature.result.clone().ok_or_else(|| {

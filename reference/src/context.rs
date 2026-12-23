@@ -60,13 +60,15 @@ impl View {
 enum Flow {
     Slot(Var),
     Join(Vec<Node>),
+    Arithmetic(Var, Vec<Node>),
     Payload(Node, Tag),
 }
 
 enum Rule<'s, 'a> {
-    Same(Node, Var),
+    Same(Node, Var, Span),
+    AnnotatedArgument(Node, Var, Span, Span),
     Match(Node, &'s [Arm<'a>], crate::Span),
-    Print(Node),
+    Print(Node, Span),
     Assign(Node, Node),
 }
 
@@ -99,9 +101,9 @@ impl<'s, 'a> Model<'s, 'a> {
         self.slot(v)
     }
 
-    fn require(&mut self, n: Node, t: Type) {
+    fn require(&mut self, n: Node, t: Type, site: Span) {
         let v = self.sys.var(mask(&t));
-        self.rules.push(Rule::Same(n, v))
+        self.rules.push(Rule::Same(n, v, site))
     }
 
     fn visit(&mut self, n: &'s Syntax<'a>) -> Result<Node, Diagnostic> {
@@ -127,14 +129,14 @@ impl<'s, 'a> Model<'s, 'a> {
             } => {
                 let x = self.visit(&n.children[0])?;
                 if let Some(a) = hint {
-                    self.require(x, annotation(a)?)
+                    self.require(x, annotation(a)?, n.token.span)
                 }
                 self.locals.push((name, x, *mutable));
                 return Ok(x);
             }
             Form::For(t) => {
                 let src = self.visit(&n.children[0])?;
-                self.require(src, Range);
+                self.require(src, Range, n.token.span);
                 let i = self.fixed(Int);
                 self.locals.push((t.text, i, false));
                 let b = self.visit(&n.children[1])?;
@@ -157,7 +159,7 @@ impl<'s, 'a> Model<'s, 'a> {
                     }
                     if let Some(g) = &a.guard {
                         let g = self.visit(g)?;
-                        self.require(g, Boolean)
+                        self.require(g, Boolean, a.arrow)
                     }
                     bodies.push(self.visit(&a.body)?);
                     self.locals.truncate(base)
@@ -181,8 +183,13 @@ impl<'s, 'a> Model<'s, 'a> {
                     format!("{name} expects {} arguments", self.vars[i].len()),
                 ));
             }
-            for (&v, &a) in self.vars[i].iter().zip(&args) {
-                self.rules.push(Rule::Same(a, v))
+            for (j, &a) in args.iter().enumerate() {
+                let v = self.vars[i][j];
+                self.rules.push(if self.sig.entries[i].params[j].is_some() {
+                    Rule::AnnotatedArgument(a, v, n.token.span, n.children[j].span)
+                } else {
+                    Rule::Same(a, v, n.token.span)
+                });
             }
             return Ok(self.returns[i]);
         }
@@ -204,7 +211,7 @@ impl<'s, 'a> Model<'s, 'a> {
             "(" | "{" | "let" => args.last().copied().unwrap_or_else(|| self.fixed(Unit)),
             "print" | "debug" | "@" | "@@" => {
                 for &a in &args {
-                    self.rules.push(Rule::Print(a))
+                    self.rules.push(Rule::Print(a, n.token.span))
                 }
                 match name {
                     "debug" if !args.is_empty() => args[0],
@@ -216,7 +223,7 @@ impl<'s, 'a> Model<'s, 'a> {
                 let mut branches = vec![];
                 for (i, &a) in args.iter().enumerate() {
                     if i % 2 == 0 && i + 1 < args.len() {
-                        self.require(a, Boolean)
+                        self.require(a, Boolean, n.token.span)
                     } else {
                         branches.push(a)
                     }
@@ -224,7 +231,7 @@ impl<'s, 'a> Model<'s, 'a> {
                 self.flow(Flow::Join(branches))
             }
             "while" => {
-                self.require(args[0], Boolean);
+                self.require(args[0], Boolean, n.token.span);
                 let u = self.fixed(Unit);
                 self.flow(Flow::Join(vec![u, args[1]]))
             }
@@ -254,14 +261,14 @@ impl<'s, 'a> Model<'s, 'a> {
                 args[0]
             }
             "!" if matches!(n.form, Form::Not) => {
-                self.require(args[0], Boolean);
+                self.require(args[0], Boolean, n.token.span);
                 self.fixed(Boolean)
             }
             "!" => {
                 let input = self
                     .sys
                     .var(domain(&[Line, Division, Conversion, SteppedRange]));
-                self.rules.push(Rule::Same(args[0], input));
+                self.rules.push(Rule::Same(args[0], input, n.token.span));
                 let output = self.sys.var(domain(&[String, Int, Range]));
                 self.sys
                     .relation(&[input, output], |r| match ty(r[0]) {
@@ -284,7 +291,7 @@ impl<'s, 'a> Model<'s, 'a> {
                     _ => (Int, if args.len() == 3 { SteppedRange } else { Range }),
                 };
                 for &v in &args {
-                    self.require(v, a.clone())
+                    self.require(v, a.clone(), n.token.span)
                 }
                 self.fixed(r)
             }
@@ -295,11 +302,11 @@ impl<'s, 'a> Model<'s, 'a> {
                     _ => domain(&[Int, Number]),
                 };
                 let op = self.sys.var(d);
-                for a in args {
-                    self.rules.push(Rule::Same(a, op))
+                for &a in &args {
+                    self.rules.push(Rule::Same(a, op, n.token.span))
                 }
                 match name {
-                    "+" | "-" | "*" => self.slot(op),
+                    "+" | "-" | "*" => self.flow(Flow::Arithmetic(op, args)),
                     "%" => {
                         let out = self.sys.var(domain(&[Number, Division]));
                         self.sys
@@ -337,7 +344,7 @@ impl<'s, 'a> Model<'s, 'a> {
                     self.sources[i].insert(x);
                     queue.push_back((i, x));
                 }
-                Flow::Join(nodes) => {
+                Flow::Join(nodes) | Flow::Arithmetic(_, nodes) => {
                     for &n in nodes {
                         users[n].push((i, None));
                     }
@@ -353,7 +360,12 @@ impl<'s, 'a> Model<'s, 'a> {
                 if tag.is_some() && view.1.is_some() {
                     continue;
                 }
-                let x = View(view.0, tag.or(view.1));
+                // Arithmetic preserves its operands' type. Its overload
+                // slot constrains them, but cannot seed a recursive cycle.
+                let x = match self.flows[j] {
+                    Flow::Arithmetic(v, _) => View(v, None),
+                    _ => View(view.0, tag.or(view.1)),
+                };
                 if self.sources[j].insert(x) {
                     remaining = remaining.checked_sub(1).ok_or_else(|| limit(span))?;
                     queue.push_back((j, x));
@@ -414,22 +426,64 @@ impl<'s, 'a> Model<'s, 'a> {
         Ok(())
     }
 
+    fn concrete(&self, src: &[View]) -> Option<Type> {
+        if src.iter().any(|v| self.sys.domains[v.0].count_ones() != 1) {
+            return None;
+        }
+        src.iter()
+            .filter_map(|x| x.eval(self.sys.domains[x.0].trailing_zeros() as ValueId))
+            .map(ty)
+            .reduce(|a, b| a.join(&b))
+    }
+
     fn emit(&mut self, span: Span) -> Result<(), Diagnostic> {
         let mut rules = std::mem::take(&mut self.rules);
         rules.sort_by_key(|r| matches!(r, Rule::Match(..)));
         let mut first = true;
         for rule in rules {
             match rule {
-                Rule::Same(n, v) => {
-                    for x in self.inputs(n, span)? {
+                Rule::AnnotatedArgument(n, v, site, _) | Rule::Same(n, v, site) => {
+                    let src = self.inputs(n, site)?;
+                    // Keep the original site for cases where another unresolved
+                    // parameter prevents concrete verification of the program.
+                    if let Rule::AnnotatedArgument(_, _, _, arg) = rule
+                        && self.sig.conflict.is_none()
+                        && let Some(actual) = self.concrete(&src)
+                    {
+                        // Only annotated parameters have this rule. Their
+                        // domains are singletons before propagation.
+                        let expected = ty(self.sys.domains[v].trailing_zeros() as ValueId);
+                        if !expected.accepts(&actual) {
+                            self.sig.conflict = Some(crate::check::mismatch(
+                                site,
+                                arg,
+                                actual,
+                                expected,
+                                "incompatible argument",
+                            ));
+                        }
+                    }
+                    for x in src {
+                        if x.1.is_none() && self.sys.domains[x.0] & self.sys.domains[v] == 0 {
+                            self.sig.conflict.get_or_insert_with(|| {
+                                site.error("check", "operand_type", "incompatible constraints")
+                            });
+                        }
                         self.sys
                             .relation(&[x.0, v], |r| x.eval(r[0]).is_none_or(|t| t == r[1]))
                             .map_err(|_| limit(span))?
                     }
                 }
-                Rule::Print(n) => {
-                    for x in self.inputs(n, span)? {
-                        self.sys.restrict(x.0, |t| x.eval(t) != id(&Line))
+                Rule::Print(n, site) => {
+                    for x in self.inputs(n, site)? {
+                        if x.1.is_none() && self.sys.domains[x.0] == mask(&Line) {
+                            self.sig.conflict.get_or_insert_with(|| {
+                                site.error("check", "operand_type", "value cannot be printed")
+                            });
+                        }
+                        self.sys
+                            .relation(&[x.0], |r| x.eval(r[0]) != id(&Line))
+                            .map_err(|_| limit(span))?
                     }
                 }
                 Rule::Assign(dest, value) => {
@@ -478,15 +532,7 @@ impl<'s, 'a> Model<'s, 'a> {
                         }
                     }
                     let src = self.inputs(n, span)?;
-                    if src.iter().all(|v| self.sys.domains[v.0].count_ones() == 1)
-                        && let Some(t) = src
-                            .iter()
-                            .filter_map(|x| {
-                                x.eval(self.sys.domains[x.0].trailing_zeros() as ValueId)
-                            })
-                            .map(ty)
-                            .reduce(|a, b| a.join(&b))
-                    {
+                    if let Some(t) = self.concrete(&src) {
                         let mut coverage = Coverage::default();
                         for a in arms {
                             let pat = a.pattern.check(&t, 0)?;
@@ -626,7 +672,7 @@ pub(crate) fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnosti
         }
         let body = m.visit(&f.body)?;
         if let Some(t) = m.sig.entries[i].result.clone() {
-            m.require(body, t)
+            m.require(body, t, f.body.span)
         } else {
             m.flows[m.returns[i]] = Flow::Join(vec![body])
         }
@@ -649,7 +695,7 @@ pub(crate) fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnosti
     if status == Err(Failure::Limit) {
         return Err(limit(span));
     }
-    if status == Err(Failure::Conflict) {
+    if status == Err(Failure::Conflict) && m.sig.conflict.is_none() {
         // Replay only concrete signatures for structured operand diagnostics.
         // Never allow a locally valid tree to override a global contradiction.
         let mut conflict = span.error("check", "operand_type", "incompatible constraints");
@@ -679,7 +725,12 @@ pub(crate) fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnosti
                         .last()
                         .unwrap_or(&f.name.span)
                         .error("check", "operand_type", message);
-                if !sites.is_empty() && f.params.iter().any(|p| p.annotation.is_none()) {
+                if !sites.is_empty()
+                    && f.params
+                        .iter()
+                        .zip(&m.vars[i])
+                        .any(|(p, &v)| p.annotation.is_none() && involved[v])
+                {
                     return Err(conflict);
                 }
                 break;
@@ -709,7 +760,7 @@ pub(crate) fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnosti
     }
     let mut changed = false;
     for &(offset, v) in &m.digits {
-        if m.sig.conflict.is_none() && m.sys.domains[v].count_ones() > 1 {
+        if m.sys.domains[v].count_ones() > 1 {
             changed = true;
             m.sys.domains[v] = mask(&Number)
         }
@@ -718,11 +769,17 @@ pub(crate) fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnosti
         }
     }
     if changed
-        && m.sig.conflict.is_none()
-        && let Err(e) = m.sys.solve()
+        && let Err(e) = if m.sig.conflict.is_some() {
+            m.sys.solve_remaining()
+        } else {
+            m.sys.solve()
+        }
     {
         if e == Failure::Limit {
             return Err(limit(span));
+        }
+        if let Some(d) = m.sig.conflict.take() {
+            return Err(d);
         }
         return Err(span.error(
             "check",
@@ -735,8 +792,8 @@ pub(crate) fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnosti
         for x in m.inputs(m.returns[i], span)? {
             let d = m.sys.domains[x.0];
             if d.count_ones() != 1 {
-                if m.sig.conflict.is_some() {
-                    continue;
+                if let Some(d) = m.sig.conflict.take() {
+                    return Err(d);
                 }
                 return Err(f
                     .name
@@ -747,7 +804,10 @@ pub(crate) fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnosti
                 result = Some(result.map_or_else(|| ty(t), |r| r.join(&ty(t))))
             }
         }
-        if result.is_none() && m.sig.conflict.is_none() {
+        if result.is_none() {
+            if let Some(d) = m.sig.conflict.take() {
+                return Err(d);
+            }
             return Err(f
                 .name
                 .span

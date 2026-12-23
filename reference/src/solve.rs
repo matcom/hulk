@@ -158,8 +158,12 @@ impl System {
                 true
             });
             if f.rows.is_empty() {
-                self.failed = f.keys.first().copied();
-                return Err(Conflict);
+                // Keep the contradiction for the final verdict. Dropping
+                // support to zero here would erase concrete operands and
+                // prevent unrelated components from reaching a fixed point.
+                let &v = f.keys.first().ok_or(Conflict)?;
+                self.failed.get_or_insert(v);
+                continue;
             }
             for (&k, m) in f.keys.iter().zip(support) {
                 if m != self.domains[k] {
@@ -196,6 +200,17 @@ impl System {
     }
 
     pub(crate) fn solve(&mut self) -> Result<(), Failure> {
+        self.solve_remaining()?;
+        if self.failed.is_some() {
+            Err(Conflict)
+        } else {
+            Ok(())
+        }
+    }
+
+    // Only for diagnostics after failure. The empty factors still identify
+    // conflicting declarations, but do not participate in residual joins.
+    pub(crate) fn solve_remaining(&mut self) -> Result<(), Failure> {
         self.propagate()?;
         let n = self.domains.len();
         self.charge(
@@ -238,19 +253,24 @@ impl System {
         // tuples extendable to a joint solution, including cyclic components.
         let mut tables = Vec::new();
         let mut adj = vec![BTreeSet::new(); n];
-        for f in &self.factors {
+        for i in 0..self.factors.len() {
+            let f = &self.factors[i];
             let keys: Vec<_> = f
                 .keys
                 .iter()
                 .copied()
                 .filter(|v| reduced[*v].count_ones() > 1)
                 .collect();
-            if keys.len() < 2 {
+            if keys.len() < 2 || f.rows.is_empty() {
                 continue;
             }
             for &v in &keys {
                 adj[v].insert(tables.len());
             }
+            // The original rows stay live for diagnostics and defaulting.
+            // Charge the maximum projected size before building the copy.
+            self.reserve(f.rows.len(), keys.len())?;
+            let f = &self.factors[i];
             let rows: HashSet<Vec<ValueId>> = f
                 .rows
                 .iter()
@@ -515,6 +535,19 @@ mod tests {
         tiny.work = MAX_WORK;
         assert_eq!(tiny.propagate(), Ok(()));
         assert_eq!(tiny.charge(1), Err(Failure::Limit));
+        Ok(())
+    }
+
+    #[test]
+    fn reduced_tables_also_consume_cells() -> Result<(), Failure> {
+        let mut s = System::default();
+        for _ in 0..2 {
+            s.var(Domain::MAX);
+        }
+        // This leaves room for the original, joins and projections only.
+        s.cells = 998_672;
+        s.relation(&[0, 1], |r| r[0] != r[1])?;
+        assert_eq!(s.solve(), Err(Failure::Limit));
         Ok(())
     }
 }
