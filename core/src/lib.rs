@@ -5,7 +5,7 @@ mod eval;
 mod prelude;
 
 pub use eval::{ExecutionError, Value};
-pub use prelude::{Constant, Native};
+pub use prelude::{Constant, Native, show_number};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Type {

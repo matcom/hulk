@@ -145,6 +145,13 @@ impl Program {
     }
 
     fn infer(&self, expr: &Expr, scope: &Scope, vars: &[String]) -> Result<Type> {
+        // A shallow source block can expand to several nested continuations.
+        stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
+            self.infer_node(expr, scope, vars)
+        })
+    }
+
+    fn infer_node(&self, expr: &Expr, scope: &Scope, vars: &[String]) -> Result<Type> {
         let infer = |e| self.infer(e, scope, vars);
         match expr {
             Expr::Ref(n, args) => {

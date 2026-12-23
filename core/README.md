@@ -32,5 +32,12 @@ any stream. The returned value has type `A`. Static errors, explicit
 The [interaction tests](tests/prelude.rs) use in-memory streams.
 
 The evaluator keeps pending calls on an explicit stack. The checker
-traverses the syntax tree recursively. Very deep trees and destruction
-of deeply nested values remain subject to the host stack limit.
+grows the stack on demand when traversing generated continuations.
+Very deep type signatures and destruction of deeply nested values remain
+subject to the host stack limit.
+
+The [Expressions frontend](../frontend/README.md) compiles chapter 1
+programs to these trees. Its pure bindings include subtraction, multiplication,
+remainder, negation, numeric and string comparisons and string quoting.
+`showNumber` uses fixed notation for decimal exponents from −6 to 20
+inclusive and preserves signed zero.

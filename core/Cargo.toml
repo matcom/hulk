@@ -6,3 +6,5 @@ publish = false
 
 [dependencies]
 libm = "0.2"
+ryu-js = "1"
+stacker = "0.1.25"
