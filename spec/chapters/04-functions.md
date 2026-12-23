@@ -292,3 +292,15 @@ function repeat() => repeat();
 ```
 
 Here the only information about the result is that it has the same type as itself. HULK rejects the declaration. In `function repeat(): Int => repeat();`, the annotation supplies the missing type. The program then returns `42`. Calling `repeat()` would never produce an integer.
+
+An operator can provide enough information to determine a recursive result even when the function has no base case.
+
+```hulk {id=recursive-remainder}
+function f() => f() % f();
+
+0
+```
+
+The two operands and the result of `%` must all have the same type because all three are results of `f`. With `Int` operands, the remainder has type `Result<Int, DivisionByZero>`. Only `Number` satisfies all three requirements. With `+` in place of `%`, both numeric types would fit and the declaration would need an annotation.
+
+The program returns `{{case.recursive-remainder.1.value}}`. The entry expression never calls `f`. A unique result type gives no guarantee that a call will terminate.

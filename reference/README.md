@@ -167,8 +167,19 @@ signatures survive.
 A parameter chooses one concrete type. A branch union retains every
 alternative supplied by its branches. A worklist forwards each source
 and payload projection once per node. Recursive unions start empty and
-grow only from grounded sources. An unsupported cycle needs a result
-annotation. Match arms require a useful supplier, guards require Boolean
+grow only from grounded sources. The checker traces arguments through
+inferred parameters separately from their type choices. In
+`function id(x)=>x; function f()=>id(f());`, the only source of `x` is
+the result under inference. An expectation on a use of `f` cannot supply
+that result. A parameter annotation or an independent call can supply it.
+
+An operator relation within the cycle can establish a unique type.
+For `function f()=>f()%f();`, only Number gives the same type for both
+operands and the result. Integer remainder returns a checked result.
+In `f()+f()` either numeric type fits. Both this sum and a body consisting
+only of `f()` need a result annotation. Typing does not prove termination.
+
+Match arms require a useful supplier, guards require Boolean
 and only unguarded arms contribute to coverage.
 
 The solver intersects relations on identical variables, removes unsupported

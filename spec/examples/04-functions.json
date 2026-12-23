@@ -22,5 +22,6 @@
   "unknown-result": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"unknown_result"}}],
   "decimal-next": [{"stdin":"","expect":{"status":"ok","type":"Number","value":"6","stdout":"","stderr":""}}],
   "context-next": [{"stdin":"","expect":{"status":"ok","type":"Int","value":"6","stdout":"","stderr":""}}],
-  "conflicting-next": [{"stdin":"","expect":{"status":"rejected","phase":"check","error":"operand_type","stdout":"","stderr":""}}]
+  "conflicting-next": [{"stdin":"","expect":{"status":"rejected","phase":"check","error":"operand_type","stdout":"","stderr":""}}],
+  "recursive-remainder": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Number","value":"0"}}]
 }
