@@ -2,7 +2,11 @@
 
 ## Chapters and normative appendices
 
-Every current chapter is provisional, including its prose, syntax, typing
+[Appendix A](appendices/core.md) defines HULK Core. Every other feature is a
+syntactic extension. Its specification gives a translation to Core, including
+any inference and additional static checks. Core checks the explicit result.
+
+Every numbered chapter is provisional, including its prose, syntax, typing
 rules, examples, expected results and diagnostics. Publication and passing
 tests establish agreement with a particular implementation. They impose no
 compatibility requirement on HULK Core. Only rules explicitly adopted in
@@ -40,6 +44,9 @@ Only add a chapter to `scriptorium.yaml` when the compiler supports it.
 Keep drafts and their provisional cases outside the published project and
 `examples/`. The `--chapter 1` option requires the first chapter to exist.
 Every chapter in the project runs on every check.
+
+The `hulk-core` blocks in Appendix A present abstract syntax and derivations.
+They are separate from the source programs run by the reference compiler.
 
 Give each complete HULK fence a unique `hulk {id=average}` label within
 its chapter. Write independent expectations in `examples/<chapter-stem>.json`.

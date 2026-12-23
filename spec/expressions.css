@@ -39,7 +39,7 @@ code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
 .tp-author:empty { display: none; }
 body.document { counter-reset: chapter part contents; }
 .toc-l1 { color: var(--accent-dark); }
-.toc-l1:not([href="#preface"])::before {
+.toc-l1:not([href="#preface"]):not([href^="#appendix-"])::before {
   counter-increment: contents;
   content: counter(contents, decimal-leading-zero);
   color: var(--accent);
@@ -81,5 +81,6 @@ body.document { counter-reset: chapter part contents; }
 }
 @media print {
   .unit:has(#design-principles) { break-before: page; }
+  .unit:has(#expressions-and-evaluation), .unit:has(#recursion-and-translation) { break-before: page; }
   .unit h3 { margin: 2mm 0 0; }
 }
