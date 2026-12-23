@@ -48,7 +48,7 @@ When a programmer requires a guarantee in advance, HULK must establish it before
 
 ## How to read this book
 
-The numbered chapters are provisional. Their syntax, typing rules and examples may change. Appendix A defines HULK Core and is normative. Each extension of the language takes its meaning from its translation into Core.
+The numbered chapters are provisional. Their syntax, typing rules and examples may change. The two normative appendices define HULK Core (A) and the Prelude and execution model (B). Each extension of the language takes its meaning from its translation into Core.
 
 *Programming HULK* describes the language from the point of view of someone writing programs in it. Each chapter builds on the preceding ones. The calculation of a class average introduces expressions and later illustrates how a name can stand for a result. Euclid’s algorithm first appears as a loop, then as a function and finally as a recursive definition.
 
@@ -56,4 +56,4 @@ The table of contents also supports reading by topic. The section on parameter i
 
 The examples distinguish the value of a program from the text it prints. A program can calculate a result without displaying it. When a program fails, the explanation distinguishes an error detected before execution from one encountered after the program has already done some work.
 
-The examples in the numbered chapters also serve as tests. Each build checks that the reference compiler produces the results and diagnostics described in this edition. Appendix A derives its examples directly from the rules of Core.
+The examples in the numbered chapters also serve as tests. Each build checks that the reference compiler produces the results and diagnostics described in this edition. The appendices use Core notation to derive results and trace interactions with the executor.

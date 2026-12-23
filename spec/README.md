@@ -5,6 +5,8 @@
 [Appendix A](appendices/core.md) defines HULK Core. Every other feature is a
 syntactic extension. Its specification gives a translation to Core, including
 any inference and additional static checks. Core checks the explicit result.
+[Appendix B](appendices/prelude.md) defines the Prelude and execution model.
+Both appendices are normative.
 
 Every numbered chapter is provisional, including its prose, syntax, typing
 rules, examples, expected results and diagnostics. Publication and passing

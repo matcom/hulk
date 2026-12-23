@@ -15,6 +15,7 @@ files:
   - chapters/03-loops.md
   - chapters/04-functions.md
   - appendices/core.md
+  - appendices/prelude.md
 outputs:
   print:
     format: pdf

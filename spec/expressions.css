@@ -46,10 +46,10 @@ body.document { counter-reset: chapter part contents; }
   font-family: var(--heading-font), sans-serif;
 }
 @media print {
-  .toc-entry { margin: .65mm 0; }
+  .toc-entry { margin: .25mm 0; }
   .toc-l2 { margin-left: 9mm; }
   .toc-lead { align-self: center; height: 0; transform: none; }
-  .toc-l1 { margin-top: 3mm; }
+  .toc-l1 { margin-top: 2mm; }
   .book-bar { display: none; }
 }
 @media screen {

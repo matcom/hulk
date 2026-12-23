@@ -141,7 +141,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p class="direction"><strong>Normative · Appendix A. HULK Core.</strong> The definition in <code>spec/appendices/core.md</code> governs the pure functional language. Every other HULK feature is a syntactic extension. Its translation resolves inference and any additional checks before the Core checker verifies the explicit program. The questions below concern that translation.</p>
 <p><strong>Every numbered chapter is provisional.</strong> The source language may change. Publication, passing tests and reference compiler behavior impose no compatibility requirements on Core. For example, the chapter on functions still permits partial annotations and requires a single concrete signature per function.</p>
 </div>
-<p class="q" id="q0a"><b>0a</b>How do sequencing, input, output and failure translate to Core values, and how does the runtime interpret those values?</p>
+<p class="direction" id="q0a"><strong>Normative · Appendix B. The Prelude and the execution model.</strong> See <code>spec/appendices/prelude.md</code> for pure native bindings and the interpretation of <code>IO</code> values. Sequencing uses <code>bind</code>. Only the executor performs input and output.</p>
 <p class="q" id="q0b"><b>0b</b>How are recursive groups generalized? Which constraints can appear in an inferred signature?</p>
 <p class="q" id="q0c"><b>0c</b>Which numeric types and defaults apply to literals? How do native signatures relate operand and result types for checked arithmetic?</p>
 </section>
