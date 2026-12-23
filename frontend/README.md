@@ -16,6 +16,46 @@ stays silent. Both commands exit 0 on success, 1 on error and 2 for invalid
 command usage. Diagnostics include the file and, for source errors, the
 one-based line and Unicode scalar column.
 
+## Inspect a phase
+
+```bash
+printf '%s\n' 'readLine()!' > read.hulk
+frontend/target/debug/hulk compile read.hulk --until evaluate > action.json
+printf 'one\ntwo\n' | frontend/target/debug/hulk resume action.json --until execute
+```
+
+The first command that invokes HULK leaves stdin untouched. The second
+reports `one` as the returned string and `one\n` as the consumed input.
+Use `run` for direct terminal I/O. Both inspection commands write one
+[Appendix C](../spec/appendices/phases.md) document to stdout. A language
+failure exits 1 with diagnostics. File and document errors go to stderr.
+
+A successful document can resume at any later phase. Version 1 fixes the
+chapter 1 rules and Prelude, including the native bindings. Use documents
+from a trusted compiler. A saved continuation is executable code.
+
+| Phase | Result |
+| --- | --- |
+| `lexer` | Tokens with original spelling, decoded literals and half-open UTF-8 byte ranges |
+| `parser` | Postorder nodes indexed from zero, with ordered children, expression span and diagnostic site |
+| `resolve` | The same nodes with names bound to immutable global Prelude symbols |
+| `typecheck` | Source types and chosen operations. Chapter 1 has no implicit numeric conversions |
+| `lower` | Constants and Core terms in postorder. Each term records its source origin |
+| `corecheck` | Independently inferred types indexed like the terms. The final type belongs to the entry |
+| `evaluate` | Checked code and a pending action with indexed values and environments |
+| `execute` | Result type, returned value or failure, consumed input and captured output streams |
+
+Each Core form consumes its immediate subtrees from the end of a stack
+and pushes one expression. `Apply(n)` consumes the callee and its n
+arguments. `Match` consumes the subject and one body per arm. On import
+the compiler checks Core again and compares the recorded types.
+
+Numbers use 16 hexadecimal digits for the binary64 bits, most significant
+digit first. The root and field indices select entries in `values`.
+A closure references an environment and a code index. Code indices enumerate
+functions and their nested lambdas in preorder, then entry lambdas.
+The fixed Prelude contributes `pure`, `bind` and its read and write lambdas.
+
 ## Translation
 
 `hulk_frontend::compile(source)` returns a checked `hulk_core::Program`.
@@ -33,7 +73,7 @@ A failed selection yields `Fail`. The executor stops before the next read.
 
 `Program::check` gives the entry type, `evaluate` returns the pending action
 without touching a device, and `execute` runs it on the supplied streams.
-The frontend uses only the Core library at runtime. The previous compiler
+The previous compiler
 still verifies the numbered chapters independently.
 
 ## Tests

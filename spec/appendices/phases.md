@@ -2,13 +2,13 @@
 
 Each phase of the HULK compiler produces a result that can be inspected independently. A failure in a later phase leaves earlier results available. For example, in `print(80 + 91) / 2`, the parser groups the expression and the resolver identifies the declaration of `print` before the type checker rejects the division.
 
-This appendix specifies a target interface for the reference compiler. Appendices A and B govern the language. The current chapter 1 frontend supports `check` and `run`. Phase inspection is planned. The eight phases below describe the interpreter path.
+The chapter 1 frontend implements the eight interpreter phases below. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A and B govern the language.
 
 ## Stopping at a phase
 
 ```bash
-hulk compile example.hulk --until parser
-hulk compile example.hulk --until typecheck
+hulk compile example.hulk --until parser > tree.json
+hulk resume tree.json --until typecheck
 ```
 
 The compiler stops at the requested phase or the first failure. It writes one JSON document to standard output, including any diagnostics. Success exits with status 0 and failure with status 1.
