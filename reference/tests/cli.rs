@@ -618,3 +618,116 @@ fn compound_arguments_are_checked_at_their_own_call() -> TestResult {
     }
     Ok(())
 }
+
+fn bad_argument(source: &str, call: &str, arg: &str, expected: &str, actual: &str) -> TestResult {
+    let d = &report(Some(source.as_bytes()), 1)?["diagnostics"][0];
+    let site = source.find(call).ok_or("no failing call")?;
+    let start = site + call.find(arg).ok_or("no argument")?;
+    assert_eq!(d["phase"], "check");
+    assert_eq!(d["code"], "operand_type", "{source}");
+    assert_eq!(d["span"]["start"]["offset"], site, "{source}");
+    assert_eq!(d["span"]["end"]["offset"], site + 1);
+    assert_eq!(
+        d["expected"],
+        json!({"types":[expected],"same_type":false}),
+        "{source}"
+    );
+    assert_eq!(d["actual"].as_array().map(Vec::len), Some(1));
+    let a = &d["actual"][0];
+    assert_eq!(a["type"], actual, "{source}");
+    assert_eq!(a["span"]["start"]["offset"], start);
+    assert_eq!(a["span"]["end"]["offset"], start + arg.len());
+    Ok(())
+}
+
+#[test]
+fn irrelevant_subject_alternatives_do_not_hide_a_concrete_payload() -> TestResult {
+    for other in ["1", "1.0", "1%2"] {
+        for subject in [
+            format!("if(true)readLine() else {other}"),
+            format!("if(true){other} else readLine()"),
+        ] {
+            for (params, bad, good) in [
+                ("x,y:Int", "f(1,s)", "f(1,2)"),
+                ("y:Int,x", "f(s,1)", "f(2,1)"),
+            ] {
+                let src = format!(
+                    "function f({params})=>x+y;match({subject}){{Some(?s)=>{bad};_=>{good};}}"
+                );
+                bad_argument(&src, bad, "s", "Int", "String")?;
+                report(Some(src.replace(bad, good).as_bytes()), 0)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn match_suppliers_constrain_arguments_before_call_expectations() -> TestResult {
+    for (expected, other, actual, valid) in [
+        ("Number", "0.0", "Number | Int", "1.0"),
+        ("Int", "false", "Int | Boolean", "1"),
+    ] {
+        for subject in ["1%2", "div(1,2)"] {
+            let arg = format!("match({subject}){{Ok(?i)=>i;_=>{other};}}");
+            let standalone = report(Some(arg.as_bytes()), 0)?;
+            assert_eq!(standalone["program"]["root"]["type"], actual);
+            for (params, body, bad, good) in [
+                (
+                    format!("y:{expected}"),
+                    "y",
+                    format!("f({arg})"),
+                    format!("f({valid})"),
+                ),
+                (
+                    format!("x,y:{expected}"),
+                    "x",
+                    format!("f(1,{arg})"),
+                    format!("f(1,{valid})"),
+                ),
+                (
+                    format!("y:{expected},x"),
+                    "x",
+                    format!("f({arg},true)"),
+                    format!("f({valid},true)"),
+                ),
+            ] {
+                for entry in [
+                    bad.clone(),
+                    format!("{{{bad};{good}}}"),
+                    format!("{{{good};{bad}}}"),
+                ] {
+                    let src = format!("function f({params})=>{body};{entry}");
+                    bad_argument(&src, &bad, &arg, expected, actual)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn joint_suppliers_preserve_only_guaranteed_payload_types() -> TestResult {
+    // At least one remainder must be checked. Either way Ok carries Int.
+    let arg = "match(if(true)1%2 else 3%4){Ok(?i)=>i;_=>0.0;}";
+    let call = format!("f({arg})");
+    bad_argument(
+        &format!("function f(y:Number)=>y;{call}"),
+        &call,
+        arg,
+        "Number",
+        "Number | Int",
+    )?;
+
+    // A checked range can supply Ok by itself. The Int payload from
+    // remainder is optional and the Range requirement rules it out.
+    let s =
+        "function f(y:Range)=>y;match(if(true)1%2 else range(0,1,1)){Ok(?i)=>f(i);_=>range(0,1);}";
+    let doc = report(Some(s.as_bytes()), 0)?;
+    assert_eq!(doc["program"]["root"]["type"], "Range");
+    assert_eq!(
+        doc["program"]["root"]["arms"][0]["pattern"]["argument"]["type"],
+        "Range"
+    );
+    Ok(())
+}

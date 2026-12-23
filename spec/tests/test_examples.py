@@ -70,6 +70,10 @@ class BookAdapter(unittest.TestCase):
         cli = binaries / "hulk"
         adapter = binaries / "examples/book-example"
         cases = [
+            ("function f(x,y:Int)=>x+y;match(if(true)readLine() else 1){Some(?s)=>f(1,s);_=>f(1,2);}", "operand_type", 68),
+            ("function f(y:Number)=>y;f(match(1%2){Ok(?i)=>i;_=>0.0;})", "operand_type", 24),
+            ("function f(x,y:Int)=>x;f(1,match(1%2){Ok(?i)=>i;_=>false;})", "operand_type", 23),
+            ("let r:Number=match(1%2){Ok(?i)=>i;_=>0.0;} in r", "operand_type", 4),
             ("function id(x)=>x;function f()=>id(f());let n:Int=f() in n", "unknown_result", 27),
             ("function f(x,y:Int)=>x+y;{f(1,-2.0);f(1,2)}", "operand_type", 26),
             ("function f(x,y:Int)=>x;{f(1,readLine()!);f(1,2)}", "operand_type", 24),

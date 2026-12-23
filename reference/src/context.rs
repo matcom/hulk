@@ -72,6 +72,14 @@ enum Rule<'s, 'a> {
     Assign(Node, Node),
 }
 
+struct Argument {
+    node: Node,
+    expected: Type,
+    site: Span,
+    span: Span,
+    intrinsic: Option<Type>,
+}
+
 #[derive(Default)]
 struct Model<'s, 'a> {
     sys: System,
@@ -82,6 +90,7 @@ struct Model<'s, 'a> {
     sources: Vec<BTreeSet<View>>,
     calls: Vec<(usize, Span)>,
     arguments: BTreeMap<Var, Vec<Node>>,
+    annotated: Vec<Argument>,
     rules: Vec<Rule<'s, 'a>>,
     digits: Vec<(usize, Var)>,
     sig: Signatures<'a>,
@@ -464,24 +473,87 @@ impl<'s, 'a> Model<'s, 'a> {
         Ok(())
     }
 
+    // A view contributes its projected type, not the whole subject.
+    // A branch with no matching constructor contributes nothing. An
+    // optional projection must not introduce a type on its own.
     fn concrete(&self, src: &[View]) -> Option<Type> {
-        if src.iter().any(|v| self.sys.domains[v.0].count_ones() != 1) {
+        let mut certain = 0;
+        let mut possible = 0;
+        let mut payloads = BTreeMap::<Tag, Domain>::new();
+        for &view in src {
+            let mut candidates =
+                bits(self.sys.domains[view.0]).map(|v| view.eval(v).map_or(0, |t| 1 << t));
+            let first = candidates.next()?;
+            let mut supplied = first;
+            let mut common = first;
+            for candidate in candidates {
+                common &= candidate;
+                supplied |= candidate;
+            }
+            if let Some(tag) = view.1 {
+                *payloads.entry(tag).or_default() |= supplied;
+            }
+            certain |= common;
+            possible |= supplied;
+        }
+        // Each bound constructor needs at least one supplier. If all
+        // possible suppliers agree, their payload type is determined
+        // even when the choice of supplier is still open.
+        for types in payloads.into_values() {
+            match types.count_ones() {
+                0 => return None,
+                1 => certain |= types,
+                _ => {}
+            }
+        }
+        if possible != certain {
             return None;
         }
-        src.iter()
-            .filter_map(|x| x.eval(self.sys.domains[x.0].trailing_zeros() as ValueId))
-            .map(ty)
-            .reduce(|a, b| a.join(&b))
+        bits(certain).map(ty).reduce(|a, b| a.join(&b))
+    }
+
+    // Only diagnose a call after propagation and joint solving. Keep the
+    // argument and call sites even if another parameter prevents replay.
+    fn check_arguments(&mut self) -> Result<(), Diagnostic> {
+        for arg in std::mem::take(&mut self.annotated) {
+            let actual = match arg.intrinsic {
+                Some(t) => Some(t),
+                None => {
+                    let src = self.inputs(arg.node, arg.site)?;
+                    self.concrete(&src)
+                }
+            };
+            if let Some(actual) = actual
+                && !arg.expected.accepts(&actual)
+            {
+                return Err(crate::check::mismatch(
+                    arg.site,
+                    arg.span,
+                    actual,
+                    arg.expected,
+                    "incompatible argument",
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn emit(&mut self, span: Span) -> Result<(), Diagnostic> {
         let mut rules = std::mem::take(&mut self.rules);
-        // Propagate the argument's own expression before imposing the
-        // parameter annotation. Otherwise an Int expectation could force
-        // the minus in -2.0 to Int and blame its operand or a later call.
-        let phase = |r: &Rule| match r {
-            Rule::AnnotatedArgument(..) => 1,
-            Rule::Match(..) => 2,
+        // Establish intrinsic operand types and coverage before a use can
+        // discard a constructor needed by the pattern itself. Call arguments
+        // can depend on the resulting projections. All relations still enter
+        // the same system and propagate in both directions.
+        let projected: Vec<_> = self
+            .sources
+            .iter()
+            .map(|src| src.iter().any(|v| v.1.is_some()))
+            .collect();
+        let phase = |r: &Rule| match *r {
+            Rule::Match(..) => 1,
+            Rule::Same(n, ..) | Rule::Print(n, _) if projected[n] => 2,
+            Rule::Assign(a, b) if projected[a] || projected[b] => 2,
+            Rule::AnnotatedArgument(..) => 3,
             _ => 0,
         };
         rules.sort_by_key(phase);
@@ -498,27 +570,24 @@ impl<'s, 'a> Model<'s, 'a> {
             match rule {
                 Rule::AnnotatedArgument(n, v, site, _) | Rule::Same(n, v, site) => {
                     let src = self.inputs(n, site)?;
-                    // Keep the original site for cases where another unresolved
-                    // parameter prevents concrete verification of the program.
-                    if let Rule::AnnotatedArgument(_, _, _, arg) = rule
-                        && self.sig.conflict.is_none()
-                        && let Some(actual) = self.concrete(&src)
-                    {
-                        // Only annotated parameters have this rule. Their
-                        // domains are fixed by their declarations.
+                    if let Rule::AnnotatedArgument(_, _, _, arg) = rule {
+                        // This parameter has a singleton domain fixed by its
+                        // declaration. Record the argument before a conflict
+                        // can prune its last eligible payload supplier.
                         let expected = ty(self.sys.domains[v].trailing_zeros() as ValueId);
-                        if !expected.accepts(&actual) {
-                            self.sig.conflict = Some(crate::check::mismatch(
-                                site,
-                                arg,
-                                actual,
-                                expected,
-                                "incompatible argument",
-                            ));
-                        }
+                        self.annotated.push(Argument {
+                            node: n,
+                            expected,
+                            site,
+                            span: arg,
+                            intrinsic: self.concrete(&src),
+                        });
                     }
                     for x in src {
-                        if x.1.is_none() && self.sys.domains[x.0] & self.sys.domains[v] == 0 {
+                        if matches!(rule, Rule::Same(..))
+                            && x.1.is_none()
+                            && self.sys.domains[x.0] & self.sys.domains[v] == 0
+                        {
                             self.sig.conflict.get_or_insert_with(|| {
                                 site.error("check", "operand_type", "incompatible constraints")
                             });
@@ -748,6 +817,7 @@ pub(crate) fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnosti
         return Err(limit(span));
     }
     if status == Err(Failure::Conflict) && m.sig.conflict.is_none() {
+        m.check_arguments()?;
         // Replay only concrete signatures for structured operand diagnostics.
         // Never allow a locally valid tree to override a global contradiction.
         let mut conflict = span.error("check", "operand_type", "incompatible constraints");
