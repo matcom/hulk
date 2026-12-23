@@ -1,0 +1,208 @@
+use crate::{Arm, Data, Expr, Function, Program, Type, Value};
+use Expr::{Construct, Lambda, Match, Ref};
+use Type::Var;
+
+pub enum Constant {
+    Number(f64),
+    Text(String),
+}
+
+impl Constant {
+    pub fn ty(&self) -> Type {
+        match self {
+            Self::Number(_) => Type::named("Number"),
+            Self::Text(_) => Type::named("String"),
+        }
+    }
+
+    pub(crate) fn value(&self) -> Value<'_> {
+        match self {
+            Self::Number(x) => Value::Number(*x),
+            Self::Text(s) => Value::Text(s.as_str().into()),
+        }
+    }
+}
+
+pub(crate) const OPAQUE: [&str; 2] = ["Number", "String"];
+
+#[derive(Clone, Copy, Debug)]
+pub enum Native {
+    Add,
+    Div,
+    Pow,
+    EqNumber,
+    ShowNumber,
+    Concat,
+}
+
+use Native::*;
+pub(crate) const NATIVES: [Native; 6] = [Add, Div, Pow, EqNumber, ShowNumber, Concat];
+
+impl Native {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Add => "add",
+            Div => "div",
+            Pow => "pow",
+            EqNumber => "eqNumber",
+            ShowNumber => "showNumber",
+            Concat => "concat",
+        }
+    }
+
+    pub(crate) fn ty(self) -> Type {
+        let n = Type::named("Number");
+        let s = Type::named("String");
+        match self {
+            Add | Div | Pow => Type::arrow(vec![n.clone(), n.clone()], n),
+            EqNumber => Type::arrow(vec![n.clone(), n], Type::named("Boolean")),
+            ShowNumber => Type::arrow(vec![n], s),
+            Concat => Type::arrow(vec![s.clone(), s.clone()], s),
+        }
+    }
+
+    pub(crate) fn apply<'a>(self, args: &[Value<'a>]) -> Value<'a> {
+        use Value::{Number, Tag, Text};
+        match (self, args) {
+            (Add, [Number(x), Number(y)]) => Number(x + y),
+            (Div, [Number(x), Number(y)]) => Number(x / y),
+            (Pow, [Number(x), Number(y)]) => Number(libm::pow(*x, *y)),
+            (EqNumber, [Number(x), Number(y)]) => {
+                Tag(if x == y { "True" } else { "False" }, [].into())
+            }
+            (ShowNumber, [Number(x)]) => Text(if *x == f64::INFINITY {
+                "Infinity".into()
+            } else if *x == f64::NEG_INFINITY {
+                "-Infinity".into()
+            } else {
+                x.to_string().into()
+            }),
+            (Concat, [Text(x), Text(y)]) => Text(format!("{x}{y}").into()),
+            _ => unreachable!("checked native signature"),
+        }
+    }
+}
+
+pub(crate) struct Prelude {
+    pub data: Vec<Data>,
+    pub functions: Vec<Function>,
+    pub constants: Vec<(String, Constant)>,
+}
+
+pub(crate) fn io(t: Type) -> Type {
+    Type::Data("IO".into(), vec![t])
+}
+
+fn line() -> Type {
+    Type::Data("Option".into(), vec![Type::named("String")])
+}
+
+impl Program {
+    /// Link the fixed Prelude without exposing its declarations for mutation.
+    pub fn with_prelude(entry: Expr, constants: Vec<(String, Constant)>) -> Self {
+        let a = Var("A".into());
+        let data = vec![
+            Data {
+                name: "Boolean".into(),
+                params: vec![],
+                constructors: vec![("False".into(), vec![]), ("True".into(), vec![])],
+            },
+            Data {
+                name: "Unit".into(),
+                params: vec![],
+                constructors: vec![("MkUnit".into(), vec![])],
+            },
+            Data {
+                name: "Option".into(),
+                params: vec!["A".into()],
+                constructors: vec![("None".into(), vec![]), ("Some".into(), vec![a.clone()])],
+            },
+            Data {
+                name: "Channel".into(),
+                params: vec![],
+                constructors: vec![("Stdout".into(), vec![]), ("Stderr".into(), vec![])],
+            },
+            Data {
+                name: "IO".into(),
+                params: vec!["A".into()],
+                constructors: vec![
+                    ("Done".into(), vec![a.clone()]),
+                    (
+                        "Read".into(),
+                        vec![Type::arrow(vec![line()], io(a.clone()))],
+                    ),
+                    (
+                        "Write".into(),
+                        vec![
+                            Type::named("Channel"),
+                            Type::named("String"),
+                            Type::arrow(vec![], io(a.clone())),
+                        ],
+                    ),
+                    ("Fail".into(), vec![Type::named("String")]),
+                ],
+            },
+        ];
+        let pure = Function {
+            name: "pure".into(),
+            params: vec!["A".into()],
+            inputs: vec![("x".into(), a.clone())],
+            result: io(a.clone()),
+            body: Construct("Done".into(), vec![a], vec![Expr::name("x")]),
+        };
+        let mut program = Self::new(entry);
+        program.prelude = Some(Prelude {
+            data,
+            functions: vec![pure, bind()],
+            constants,
+        });
+        program
+    }
+}
+
+// Build the Appendix B definition with explicit instantiations on recursive calls.
+fn bind() -> Function {
+    let a = Var("A".into());
+    let b = Var("B".into());
+    let resume = |args| {
+        Ref("bind".into(), vec![a.clone(), b.clone()])
+            .call(vec![Expr::name("k").call(args), Expr::name("f")])
+    };
+    let read = Lambda(
+        vec![("line".into(), line())],
+        io(b.clone()),
+        Box::new(resume(vec![Expr::name("line")])),
+    );
+    let write = Lambda(vec![], io(b.clone()), Box::new(resume(vec![])));
+    let request = |tag: &str, fields| Construct(tag.into(), vec![b.clone()], fields);
+    Function {
+        name: "bind".into(),
+        params: vec!["A".into(), "B".into()],
+        inputs: vec![
+            ("m".into(), io(a.clone())),
+            ("f".into(), Type::arrow(vec![a], io(b.clone()))),
+        ],
+        result: io(b.clone()),
+        body: Match(
+            Box::new(Expr::name("m")),
+            vec![
+                Arm(
+                    "Done".into(),
+                    vec!["x".into()],
+                    Expr::name("f").call(vec![Expr::name("x")]),
+                ),
+                Arm(
+                    "Fail".into(),
+                    vec!["s".into()],
+                    request("Fail", vec![Expr::name("s")]),
+                ),
+                Arm("Read".into(), vec!["k".into()], request("Read", vec![read])),
+                Arm(
+                    "Write".into(),
+                    vec!["c".into(), "s".into(), "k".into()],
+                    request("Write", vec![Expr::name("c"), Expr::name("s"), write]),
+                ),
+            ],
+        ),
+    }
+}

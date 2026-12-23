@@ -25,6 +25,12 @@ jobs:
       - name: Install Scriptorium
         run: |
           python -m pip install 'scriptorium[pdf] @ git+https://github.com/gia-uh/scriptorium.git@d1a79f96a11b3344d771270312e9dce8cb3abcd0'
+      - name: Check HULK Core and the Prelude
+        working-directory: core
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
+          cargo test --locked --all-targets
       - name: Test the reference compiler
         run: cargo test --locked --manifest-path reference/Cargo.toml
       - name: Verify all published examples and render both editions
