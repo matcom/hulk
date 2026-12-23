@@ -1,12 +1,40 @@
-use crate::{Error, Result};
+use crate::{Error, Result, Span};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy)]
-pub struct Token<'a> {
-    pub text: &'a str,
-    pub offset: usize,
+#[derive(Serialize, Deserialize)]
+pub struct Tokens {
+    pub tokens: Vec<Token>,
 }
 
-pub fn tokens(source: &str) -> Result<Vec<Token<'_>>> {
+#[derive(Serialize, Deserialize)]
+pub struct Token {
+    pub kind: Kind,
+    pub lexeme: String,
+    pub span: Span,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<Literal>,
+}
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Kind {
+    Number,
+    String,
+    Boolean,
+    Identifier,
+    Operator,
+    Punctuation,
+    Eof,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(untagged)]
+pub enum Literal {
+    Number { digits: String },
+    Text(String),
+    Boolean(bool),
+}
+
+pub fn tokens(source: &str) -> Result<Tokens> {
     let mut tokens = Vec::new();
     let mut rest = source;
     while let Some(c) = rest.chars().next() {
@@ -63,27 +91,47 @@ pub fn tokens(source: &str) -> Result<Vec<Token<'_>>> {
             | '<' | '>' => {}
             _ => return Err(Error::lex(offset, "unexpected_character")),
         }
+
+        let text = &start[..start.len() - rest.len()];
+        let (kind, value) = match c {
+            '0'..='9' => (
+                Kind::Number,
+                Some(Literal::Number {
+                    digits: text.into(),
+                }),
+            ),
+            '"' => (Kind::String, Some(Literal::Text(decode(text, offset)?))),
+            '(' | ')' | '{' | '}' | ';' | ',' => (Kind::Punctuation, None),
+            _ if matches!(text, "true" | "false") => {
+                (Kind::Boolean, Some(Literal::Boolean(text == "true")))
+            }
+            c if c.is_alphabetic() => (Kind::Identifier, None),
+            _ => (Kind::Operator, None),
+        };
         tokens.push(Token {
-            text: &start[..start.len() - rest.len()],
-            offset,
+            kind,
+            lexeme: text.into(),
+            span: [offset, offset + text.len()],
+            value,
         });
     }
     tokens.push(Token {
-        text: "",
-        offset: source.len(),
+        kind: Kind::Eof,
+        lexeme: String::new(),
+        span: [source.len(); 2],
+        value: None,
     });
-    Ok(tokens)
+    Ok(Tokens { tokens })
 }
-
-pub fn decode(token: Token<'_>) -> Result<String> {
+fn decode(text: &str, offset: usize) -> Result<String> {
     let mut result = String::new();
-    let mut chars = token.text[1..token.text.len() - 1].char_indices();
+    let mut chars = text[1..text.len() - 1].char_indices();
     while let Some((i, c)) = chars.next() {
         if c != '\\' {
             result.push(c);
             continue;
         }
-        let invalid = Error::lex(token.offset + 1 + i, "invalid_escape");
+        let invalid = Error::lex(offset + 1 + i, "invalid_escape");
         result.push(match chars.next() {
             Some((_, c @ ('"' | '\\'))) => c,
             Some((_, 'n')) => '\n',

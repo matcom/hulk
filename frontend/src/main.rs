@@ -30,6 +30,30 @@ fn run(path: &str, execute: bool) -> Result<(), String> {
 fn main() -> ExitCode {
     let args: Vec<_> = env::args().collect();
     match args.as_slice() {
+        [_, command, path, flag, until]
+            if matches!(command.as_str(), "compile" | "resume") && flag == "--until" =>
+        {
+            let result = fs::read_to_string(path)
+                .map_err(|e| e.to_string())
+                .and_then(|data| {
+                    hulk_frontend::inspect(
+                        path,
+                        data,
+                        command == "resume",
+                        until,
+                        &mut io::stdin().lock(),
+                        io::stdout().lock(),
+                    )
+                });
+            match result {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => {
+                    let _ = writeln!(io::stderr(), "{path}: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         [_, command, path] if matches!(command.as_str(), "run" | "check") => {
             match run(path, command == "run") {
                 Ok(()) => ExitCode::SUCCESS,
@@ -40,7 +64,10 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            let _ = writeln!(io::stderr(), "usage: hulk (check|run) FILE.hulk");
+            let _ = writeln!(
+                io::stderr(),
+                "usage: hulk (check|run) FILE.hulk | hulk (compile|resume) FILE --until PHASE"
+            );
             ExitCode::from(2)
         }
     }
