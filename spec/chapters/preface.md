@@ -48,7 +48,7 @@ When a programmer requires a guarantee in advance, HULK must establish it before
 
 ### Extensions have the same meaning on every target
 
-Suppose a teacher uses a new loop to add the grades. An interpreter and a compiled program must visit the same grades in the same order. Each language extension contributes rules only to the phases that need them. By the end of translation, ordinary HULK Core expresses the entire computation. The interpreter and every future code generator start from the same independently checked Core program.
+Every language extension has a single meaning across implementations. Given the same input, an interpreted program and its compiled versions must produce the same result or fail at the same point. They must read input and write output in the same order, including any output produced before a failure.
 
 ## How to read this book
 

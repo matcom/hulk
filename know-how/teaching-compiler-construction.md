@@ -4,6 +4,12 @@ when: outlining, writing, or reviewing a HULK compiler book chapter, lecture, or
 
 # Teaching compiler construction with HULK
 
+## Programming HULK
+
+The language reference in `spec/` uses declarative prose throughout, including the preface and appendices. Each chapter and appendix opens with the general rule or definition. Examples follow the rule and show its consequences. The preface states guarantees in terms of observable behavior. In both rendered editions, check openings, headings and prose for instructions to the reader, rhetorical questions and tutorial narration. Questions inside program strings are part of the example.
+
+## Compiler construction course
+
 Build the course around a compiler the reader extends. Introduce each formal tool at the point where it solves a problem the reader can already describe. Use the same small program to connect the problem, the formal model, the algorithm, and the implementation.
 
 ## From a concrete problem to an implementation
