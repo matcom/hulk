@@ -6,7 +6,10 @@
 syntactic extension. Its specification gives a translation to Core, including
 any inference and additional static checks. Core checks the explicit result.
 [Appendix B](appendices/prelude.md) defines the Prelude and execution model.
-Both appendices are normative.
+Both appendices are normative for the language.
+[Appendix C](appendices/phases.md) specifies the target inspection interface
+of the reference compiler. Its closing section discusses possible extension
+points. The chapter 1 frontend currently supports `check` and `run`.
 
 Every numbered chapter is provisional, including its prose, syntax, typing
 rules, examples, expected results and diagnostics. Publication and passing
