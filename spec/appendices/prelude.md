@@ -1,8 +1,8 @@
 # Appendix B. The Prelude and the execution model {.unnumbered}
 
-Consider a program that prints a prompt and then reads a line. If input ends, the prompt is already visible. How can the pure language of Appendix A describe that sequence? It can produce a value that tells an executor to write the prompt and supplies a function to compute the next request.
+The Prelude defines the types and operations available to every translated HULK program. A program describes each input or output operation as a value. The executor performs the operation and calls the continuation stored in that value to obtain the next step.
 
-This appendix is normative. The Prelude supplies the initial environment for translated programs. Core checks ordinary declarations in that environment under the rules of Appendix A. Only the executor interacts with the outside world.
+This appendix is normative. Core checks the declarations in the Prelude under the rules of Appendix A. Only the executor interacts with the outside world.
 
 ## Native bindings
 

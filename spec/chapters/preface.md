@@ -24,7 +24,7 @@ Other choices have consequences that a program can observe. If two arguments to 
 
 ## Design principles
 
-A teacher may round a class average to one decimal place. The number of students must be exact. An empty class has no average, and reporting zero would confuse the absence of a result with a particular grade. Five principles guide how HULK preserves these distinctions.
+A teacher may round a class average to one decimal place. The number of students must be exact. An empty class has no average, and reporting zero would confuse the absence of a result with a particular grade. Six principles guide how HULK preserves these distinctions across implementations.
 
 ### Safety by default
 
@@ -45,6 +45,10 @@ A programmer can rely on a guarantee wherever its stated conditions hold. Combin
 ### Guarantees hold when promised
 
 When a programmer requires a guarantee in advance, HULK must establish it before the program runs or reject the program and identify the unmet requirement. Deferring the decision until the program runs requires the programmer’s explicit consent. Giving HULK more time to establish a guarantee may allow it to accept more programs. It must never change the meaning of a program already accepted.
+
+### Extensions have the same meaning on every target
+
+Every language extension has a single meaning across implementations. Given the same input, an interpreted program and its compiled versions must produce the same result or fail at the same point. They must read input and write output in the same order, including any output produced before a failure.
 
 ## How to read this book
 

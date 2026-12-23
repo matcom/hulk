@@ -1,8 +1,8 @@
 # Appendix C. Compiler phases and intermediate representations {.unnumbered}
 
-Consider `print(80 + 91) / 2`. A reader can ask three separate questions. How did the parser group the expression? Which declaration does `print` name? Why does the division fail? Each answer first becomes available at a different phase. A reader must be able to inspect the first two answers even though the third prevents execution.
+Each phase of the HULK compiler produces a result that can be inspected independently. A failure in a later phase leaves earlier results available. For example, in `print(80 + 91) / 2`, the parser groups the expression and the resolver identifies the declaration of `print` before the type checker rejects the division.
 
-This appendix specifies a target interface for the reference compiler. Appendices A and B govern the language. The current chapter 1 frontend supports `check` and `run`. Phase inspection is planned.
+This appendix specifies a target interface for the reference compiler. Appendices A and B govern the language. The current chapter 1 frontend supports `check` and `run`. Phase inspection is planned. The eight phases below describe the interpreter path.
 
 ## Stopping at a phase
 
@@ -33,7 +33,7 @@ The lexer receives the source and settings. Each subsequent phase consumes the p
 
 ## What crosses a boundary
 
-Here is a complete example of the inspection envelope for a file containing just the digit `2`. The two offsets delimit a half-open range of UTF-8 bytes.
+For a file containing only the digit `2`, the lexer produces the following JSON document. The two offsets delimit a half-open range of UTF-8 bytes.
 
 ```json
 {
@@ -55,7 +55,7 @@ The version identifies the representation. A document carries any settings that 
 
 Node and symbol identities are deterministic within a compilation. A reference names an identity in the document. A transformed node records its source origin, including the call site for generated syntax. The original source supports diagnostics and `debug`. Later phases must be able to use earlier decisions without parsing the source again.
 
-For example, consider `let x = 2, x = x + 3 in x * x`. The resolver introduces each name after resolving its initializer. The following excerpt shows the two declarations and the three uses. Both declarations have the same spelling.
+In `let x = 2, x = x + 3 in x * x`, the resolver introduces each name after resolving its initializer. The first use of `x` therefore refers to the first declaration. Both uses in the product refer to the second.
 
 ```json
 {
@@ -75,20 +75,27 @@ The type checker can now attach types to the two identities. The translator can 
 
 The same principle applies to runtime values. A closure needs a reference to its code and the values it captured. An evaluation document must carry the reachable checked code and environments, with shared entries represented by identifiers. Native operations have symbolic names and a versioned binding. Machine addresses have no meaning in another process. Binary64 values must survive a round trip, including signed zero, infinities and NaN. A tagged hexadecimal bit pattern can represent every such value in JSON.
 
-**Independence test.** Serialize a phase result, discard the producing compiler's working state, decode the document and run the next phase. Compare its result and diagnostics with those obtained directly in memory. For execution, supply the same input and compare the observations. For example, stopping at `evaluate` on `readLine()!` must leave the line unread. After decoding, execution must read it exactly once.
+**Phase independence.** A phase must produce the same result and diagnostics from a saved JSON document in a fresh process as it does from the preceding phase’s in-memory result. Execution also requires identical input. For example, stopping at `evaluate` on `readLine()!` leaves the line unread. Execution reads it exactly once, even when it starts from the saved document.
 
 ## Where extensions enter
 
-This section is a design discussion. It leaves extension registration, ordering and the authority of extension code open. The question for each feature is which phase first has enough information to act, and when the feature can disappear into existing constructs.
+Each extension contributes rules only to the phases that need them. In `for (x in xs) print(x)`, the scope of `x` depends on the structure of the loop. Its type depends on the elements of `xs`. The compiler can resolve the name before it knows the element type.
 
-**Syntax.** A macro over existing tokens might expand after parsing. If it emits ordinary syntax, resolution and checking can proceed as usual. A new delimiter may require lexer support. A new precedence rule belongs in the parser. A temporary introduced by an expansion needs a fresh identity so that it cannot capture a caller's name.
+**Phase boundaries.** The parser recognizes the loop. The resolver binds `x` in the body and resolves `xs` in the enclosing scope. The type checker records the element type and the chosen traversal operations. The translator uses those annotations to expand the loop during `lower`. Each decision needed later travels in the phase's JSON result.
 
-**Protocols.** Consider a structural protocol that requires a method. The resolver can identify the protocol and the names in its declaration. Only the type checker can compare the required signature with the receiver's public methods. It could record the selected methods so that lowering can build a value containing ordinary Core functions.
+**Type constraints.** The initial extension mechanism allows constraints on existing types. The compiler retains its rules for inference, unification, subtyping and conversion. A structural protocol might require methods with particular signatures. A nominal interface might require a visible, explicit implementation. In either case `typecheck` records the selected operations as evidence. Then `lower` can pass ordinary Core functions to the translated code. Whether generic functions must declare their constraints or may have them inferred remains open.
 
-**Interfaces.** A nominal constraint requires an explicit implementation. The resolver can collect visible implementations. The type checker can reject overlaps and record which implementation satisfies each use. Lowering could pass the chosen operations as explicit arguments. In both examples, the Core checker would see ordinary functions and data.
+**Translation to Core.** A syntax macro over existing tokens can expand after parsing, with fresh identities for any new temporaries. A purely static check can finish in `typecheck`. A rewrite must reestablish any facts it invalidates. By the end of `lower`, only Core declarations and expressions remain. Every translated program passes through `corecheck`. Registration and ordering of extensions remain open.
 
-**A macro that depends on types.** In `for (x in xs) print(x)`, the body needs a binding for `x` before the compiler knows how to traverse `xs`. One possibility is to introduce the binding during resolution, record the traversal and element type during checking, and expand the loop during lowering. This avoids assigning a single expansion time to every macro.
+## Where code generation begins
 
-A useful test for this proposal is to add a check that rejects a program without changing any accepted program. Only the phase that has the required facts should need a new rule. A transformation that introduces bindings or changes a type has a stronger obligation. It must establish the affected facts again before handing the result on. No extension may waive Core checking.
+The planned `codegen` phase takes the result of `corecheck` and a target selection. A backend implements this phase for one target. The same checked document can feed several backends or the reference interpreter.
 
-Three questions remain. How does an extension declare the facts it needs and the annotations it produces? If two extensions rewrite the same node, who determines their order or reports a conflict? When a rewrite invalidates an earlier decision, which part of the tree must the compiler check again?
+| After `corecheck` | First step | Next step |
+| --- | --- | --- |
+| Interpret | `evaluate` constructs the entry action. | `execute` performs it. |
+| Compile | `codegen` emits a target program. | The user can run it later. |
+
+A backend chooses how to represent values, implement calls and connect Prelude operations to its runtime. Loops, protocols and interfaces have already become ordinary Core expressions and declarations. Stopping at `codegen` must produce a JSON document identifying the target and format and carrying the generated code, any required runtime bindings and diagnostics. Binary code needs a lossless encoding. Code generation requires no evaluation document and performs no program I/O.
+
+Every backend must preserve the interpreter’s observable behavior for the same checked program and input. This includes the result or failure, the input consumed and the order and destination of writes. For example, generating code for `readLine()!` leaves the input untouched. With one line available, both the interpreter and the compiled program consume that line and return its contents. At end of input, the read returns `None` and the explicit extraction fails in both versions.
