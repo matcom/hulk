@@ -48,10 +48,12 @@ When a programmer requires a guarantee in advance, HULK must establish it before
 
 ## How to read this book
 
+Every chapter in this edition is provisional. As the specification of HULK Core takes shape, any part of the language described here may change, including the syntax, the typing rules and the behavior of programs. The normative appendices will record the rules as they are adopted.
+
 *Programming HULK* describes the language from the point of view of someone writing programs in it. Each chapter builds on the preceding ones. The calculation of a class average introduces expressions and later illustrates how a name can stand for a result. Euclid’s algorithm first appears as a loop, then as a function and finally as a recursive definition.
 
 The table of contents also supports reading by topic. The section on parameter inference in Chapter 4, for instance, relies on the rule for contextual typing in Chapter 3. The HTML edition links these sections directly.
 
 The examples distinguish the value of a program from the text it prints. A program can calculate a result without displaying it. When a program fails, the explanation distinguishes an error detected before execution from one encountered after the program has already done some work.
 
-The examples also serve as tests. Each build of the book checks the programs against the reference compiler, including the ones that HULK must reject. For a student building another compiler, these programs provide a starting point for comparison. The rule that accompanies each example explains which parts of the result another implementation must reproduce.
+The examples also serve as tests. Each build checks that the reference compiler produces the results and diagnostics described in this edition. Students can use these observations to compare implementations.

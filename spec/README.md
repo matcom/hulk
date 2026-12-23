@@ -2,6 +2,13 @@
 
 ## Chapters and normative appendices
 
+Every current chapter is provisional, including its prose, syntax, typing
+rules, examples, expected results and diagnostics. Publication and passing
+tests establish agreement with a particular implementation. They impose no
+compatibility requirement on HULK Core. Only rules explicitly adopted in
+the normative appendices are canonical. When an adopted rule changes an
+example, revise the chapter, its expectations and the compiler together.
+
 The chapters follow the ideas a programmer needs to understand each feature.
 A reader can understand repetition before recursion, even when a compiler
 translates a loop into a recursive call. Each chapter explains the behavior
