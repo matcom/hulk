@@ -28,20 +28,68 @@ pub(crate) const OPAQUE: [&str; 2] = ["Number", "String"];
 #[derive(Clone, Copy, Debug)]
 pub enum Native {
     Add,
+    Sub,
+    Mul,
     Div,
+    Rem,
+    Neg,
     Pow,
     EqNumber,
+    LtNumber,
+    LeNumber,
+    EqString,
+    LtString,
+    LeString,
     ShowNumber,
+    Quote,
     Concat,
 }
 
 use Native::*;
-pub(crate) const NATIVES: [Native; 6] = [Add, Div, Pow, EqNumber, ShowNumber, Concat];
+pub(crate) const NATIVES: [Native; 16] = [
+    Add, Sub, Mul, Div, Rem, Neg, Pow, EqNumber, LtNumber, LeNumber, EqString, LtString, LeString,
+    ShowNumber, Quote, Concat,
+];
+
+/// Shortest decimal with fixed notation for exponents -6 through 20.
+pub fn show_number(x: f64) -> String {
+    if x == 0.0 && x.is_sign_negative() {
+        return "-0".into();
+    }
+    ryu_js::Buffer::new().format(x).replace("e+", "e")
+}
+
+fn quote(s: &str) -> String {
+    let mut result = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => {
+                result.push('\\');
+                result.push(c);
+            }
+            '\n' => result.push_str("\\n"),
+            '\t' => result.push_str("\\t"),
+            _ => result.push(c),
+        }
+    }
+    result.push('"');
+    result
+}
 
 impl Native {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Add => "add",
+            Sub => "sub",
+            Mul => "mul",
+            Rem => "rem",
+            Neg => "neg",
+            LtNumber => "ltNumber",
+            LeNumber => "leNumber",
+            EqString => "eqString",
+            LtString => "ltString",
+            LeString => "leString",
+            Quote => "quote",
             Div => "div",
             Pow => "pow",
             EqNumber => "eqNumber",
@@ -54,8 +102,15 @@ impl Native {
         let n = Type::named("Number");
         let s = Type::named("String");
         match self {
-            Add | Div | Pow => Type::arrow(vec![n.clone(), n.clone()], n),
-            EqNumber => Type::arrow(vec![n.clone(), n], Type::named("Boolean")),
+            Neg => Type::arrow(vec![n.clone()], n),
+            Quote => Type::arrow(vec![s.clone()], s),
+            Add | Sub | Mul | Rem | Div | Pow => Type::arrow(vec![n.clone(), n.clone()], n),
+            EqString | LtString | LeString => {
+                Type::arrow(vec![s.clone(), s], Type::named("Boolean"))
+            }
+            EqNumber | LtNumber | LeNumber => {
+                Type::arrow(vec![n.clone(), n], Type::named("Boolean"))
+            }
             ShowNumber => Type::arrow(vec![n], s),
             Concat => Type::arrow(vec![s.clone(), s.clone()], s),
         }
@@ -63,20 +118,23 @@ impl Native {
 
     pub(crate) fn apply<'a>(self, args: &[Value<'a>]) -> Value<'a> {
         use Value::{Number, Tag, Text};
+        let boolean = |value| Tag(if value { "True" } else { "False" }, [].into());
         match (self, args) {
+            (Neg, [Number(x)]) => Number(-x),
+            (Sub, [Number(x), Number(y)]) => Number(x - y),
+            (Mul, [Number(x), Number(y)]) => Number(x * y),
+            (Rem, [Number(x), Number(y)]) => Number(x % y),
             (Add, [Number(x), Number(y)]) => Number(x + y),
             (Div, [Number(x), Number(y)]) => Number(x / y),
             (Pow, [Number(x), Number(y)]) => Number(libm::pow(*x, *y)),
-            (EqNumber, [Number(x), Number(y)]) => {
-                Tag(if x == y { "True" } else { "False" }, [].into())
-            }
-            (ShowNumber, [Number(x)]) => Text(if *x == f64::INFINITY {
-                "Infinity".into()
-            } else if *x == f64::NEG_INFINITY {
-                "-Infinity".into()
-            } else {
-                x.to_string().into()
-            }),
+            (EqNumber, [Number(x), Number(y)]) => boolean(x == y),
+            (LtNumber, [Number(x), Number(y)]) => boolean(x < y),
+            (LeNumber, [Number(x), Number(y)]) => boolean(x <= y),
+            (EqString, [Text(x), Text(y)]) => boolean(x == y),
+            (LtString, [Text(x), Text(y)]) => boolean(x < y),
+            (LeString, [Text(x), Text(y)]) => boolean(x <= y),
+            (ShowNumber, [Number(x)]) => Text(show_number(*x).into()),
+            (Quote, [Text(s)]) => Text(quote(s).into()),
             (Concat, [Text(x), Text(y)]) => Text(format!("{x}{y}").into()),
             _ => unreachable!("checked native signature"),
         }

@@ -31,6 +31,12 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
           cargo test --locked --all-targets
+      - name: Check the Expressions frontend against chapter 1
+        working-directory: frontend
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
+          cargo test --locked --all-targets
       - name: Test the reference compiler
         run: cargo test --locked --manifest-path reference/Cargo.toml
       - name: Verify all published examples and render both editions
