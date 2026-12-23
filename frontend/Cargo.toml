@@ -1,0 +1,15 @@
+[package]
+name = "hulk-frontend"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "hulk"
+path = "src/main.rs"
+
+[dependencies]
+hulk-core = { path = "../core" }
+
+[dev-dependencies]
+serde_json = "1"
