@@ -409,3 +409,325 @@ fn function_documents_and_failures() -> TestResult {
     assert!(String::from_utf8(output.stderr)?.contains("1:30: runtime[empty_option]"));
     Ok(())
 }
+
+#[test]
+fn independent_requirements_do_not_hide_an_inconsistent_triangle() -> TestResult {
+    for (parameters, shared, patterns, count) in [
+        ("z", "z!", "", 10),
+        ("z,w", "z else if(true)w", "None=>1;()=>2;", 8),
+    ] {
+        let pair = |u: &str, v: &str| {
+            format!(
+                "match(if(true){shared} else if(true){u}%1 else {v}%1){{{patterns}Ok(_)=>1;0.0=>2;_=>0;}}"
+            )
+        };
+        let mut params = format!("{parameters},a,b,c");
+        let mut pairs = Vec::new();
+        for i in 0..count {
+            params.push_str(&format!(",x{i},y{i}"));
+            pairs.push(pair(&format!("x{i}"), &format!("y{i}")));
+        }
+        let pairs = pairs.join(";");
+        let triangle = [pair("a", "b"), pair("b", "c"), pair("c", "a")].join(";");
+        for body in [
+            format!("{pairs};{triangle};{pairs}"),
+            format!("{pairs};{pairs};{triangle}"),
+        ] {
+            let source = format!("function f({params}){{{body}}}()");
+            let doc = report(Some(source.as_bytes()), 1)?;
+            // Each edge needs opposite remainder overloads. An odd cycle
+            // cannot satisfy that constraint, even with independent pairs.
+            assert_eq!(doc["diagnostics"][0]["code"], "operand_type");
+            assert!(doc.get("program").is_none());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn one_signature_for_all_calls_and_all_aliases() -> TestResult {
+    let decl = "function next(x)=>x+1;";
+    for (entry, expected) in [
+        ("next(5.0)", "Number"),
+        ("let n=5,r:Int=next(n) in r", "Int"),
+        ("let n=9007199254740993,r:Int=next(n) in r", "Int"),
+    ] {
+        let doc = report(Some(format!("{decl}{entry}").as_bytes()), 0)?;
+        let f = &doc["program"]["functions"][0];
+        assert_eq!(f["parameters"][0]["type"], expected);
+        assert_eq!(f["result"], expected);
+        assert_eq!(f["body"]["children"][1]["type"], expected);
+        assert_eq!(doc["program"]["root"]["type"], expected);
+    }
+    let conflict =
+        "function unused(y)=>y;\nfunction next(x)=>x+1;\n{next(5.0);\nlet r:Int=next(5) in r}";
+    let doc = report(Some(conflict.as_bytes()), 1)?;
+    let d = &doc["diagnostics"][0];
+    assert_eq!(d["code"], "operand_type");
+    assert_eq!(d["span"]["start"]["line"], 4);
+    let message = d["message"].as_str().ok_or("missing message")?;
+    for site in ["next declared at 2:10", "call at 3:2", "call at 4:11"] {
+        assert!(message.contains(site), "{message}");
+    }
+    for entry in ["next(5)", "()"] {
+        let doc = report(Some(format!("{decl}{entry}").as_bytes()), 1)?;
+        let d = &doc["diagnostics"][0];
+        assert_eq!(d["code"], "ambiguous_parameter");
+        assert_eq!(d["span"]["start"]["column"], 15);
+        assert!(
+            d["message"]
+                .as_str()
+                .is_some_and(|s| s.ends_with("Number, Int"))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn equivalence_preserves_choices_and_dense_graphs_hit_the_limit() -> TestResult {
+    // Every pair needs at least one Option. Choosing Option for all
+    // other parameters permits every concrete type for the first.
+    for n in [5, 18] {
+        let names: Vec<_> = (0..n).map(|i| format!("x{i}")).collect();
+        let mut edges = Vec::new();
+        for (i, x) in names.iter().enumerate() {
+            for y in &names[..i] {
+                edges.push(format!("match(if(true){x} else {y}){{None=>1;_=>0;}}"));
+            }
+        }
+        let source = format!("function f({}){{{}}}()", names.join(","), edges.join(";"));
+        let doc = report(Some(source.as_bytes()), 1)?;
+        let d = &doc["diagnostics"][0];
+        if n == 5 {
+            assert_eq!(d["code"], "ambiguous_parameter");
+            assert_eq!(
+                d["message"],
+                "annotate x0: supported types are Number, Int, String, Boolean, Unit, Option<String>, Range, Result<Int, ConversionError>, Result<Int, DivisionByZero>, Result<Range, ZeroStep>, ConversionError, DivisionByZero, ZeroStep"
+            );
+        } else {
+            assert_eq!(d["code"], "inference_limit");
+        }
+        let annotated = source.replacen(
+            &names.join(","),
+            &names
+                .iter()
+                .map(|x| format!("{x}:Option<String>"))
+                .collect::<Vec<_>>()
+                .join(","),
+            1,
+        );
+        report(Some(annotated.as_bytes()), 0)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn failures_preserve_independent_types_and_operator_sites() -> TestResult {
+    for (s, site, types) in [
+        ("function f()=>1;f()+false", "+", &["Number", "Boolean"][..]),
+        ("true +range(1,2)", "+", &["Boolean", "Range"]),
+        (
+            "let x:Int=1 in print(readLine())",
+            "print",
+            &["Option<String>"],
+        ),
+        (
+            "{match(1%2){Ok(_)=>1;_=>0;};true+1}",
+            "+",
+            &["Boolean", "Number"],
+        ),
+        ("{(1%2)!;true+1}", "+", &["Boolean", "Number"]),
+        ("function f()=>1+2;f()+false", "+", &["Number", "Boolean"]),
+    ] {
+        let d = &report(Some(s.as_bytes()), 1)?["diagnostics"][0];
+        let offset = s.rfind(site).ok_or("missing site")?;
+        assert_eq!(d["code"], "operand_type", "{s}");
+        assert_eq!(d["span"]["start"]["offset"], offset, "{s}");
+        assert_eq!(d["span"]["end"]["offset"], offset + site.len(), "{s}");
+        let actual = d["actual"].as_array().ok_or("no operand evidence")?;
+        assert_eq!(actual.len(), types.len());
+        for (a, t) in actual.iter().zip(types) {
+            assert_eq!(a["type"], *t, "{s}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_annotated_argument_identifies_the_bad_call() -> TestResult {
+    for (params, body, bad, good) in [
+        ("x,y:Int", "x", "f(true,false)", "f(true,2)"),
+        ("y:Int,x", "x", "f(false,true)", "f(2,true)"),
+        ("x,y:Int", "x", "f(1,false)", "f(1,2)"),
+        ("x,y:Int", "x+y", "f(1,false)", "f(1,2)"),
+    ] {
+        for entry in [
+            bad.into(),
+            format!("{{{bad};{good}}}"),
+            format!("{{{good};{bad}}}"),
+        ] {
+            let s = format!("function f({params})=>{body};{entry}");
+            let d = &report(Some(s.as_bytes()), 1)?["diagnostics"][0];
+            let call = s.find(bad).ok_or("missing call")?;
+            let arg = s.find("false").ok_or("missing argument")?;
+            assert_eq!(d["code"], "operand_type");
+            assert_eq!(d["span"]["start"]["offset"], call);
+            assert_eq!(d["span"]["end"]["offset"], call + 1);
+            assert_eq!(d["expected"]["types"], json!(["Int"]));
+            assert_eq!(d["actual"].as_array().map(Vec::len), Some(1));
+            let a = &d["actual"][0];
+            assert_eq!(a["type"], "Boolean");
+            assert_eq!(a["span"]["start"]["offset"], arg);
+            assert_eq!(a["span"]["end"]["offset"], arg + 5);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn compound_arguments_are_checked_at_their_own_call() -> TestResult {
+    for (expr, ty) in [
+        ("-2.0", "Number"),
+        ("2.0+1.0", "Number"),
+        ("readLine()!", "String"),
+        ("1.0%2.0", "Number"),
+        ("(1.0+2.0)*2", "Number"),
+    ] {
+        for body in ["x+y", "x"] {
+            for (params, bad, good) in [
+                ("x,y:Int", format!("f(1,{expr})"), "f(1,2)"),
+                ("y:Int,x", format!("f({expr},1)"), "f(2,1)"),
+            ] {
+                for entry in [format!("{{{bad};{good}}}"), format!("{{{good};{bad}}}")] {
+                    let s = format!("function f({params})=>{body};{entry}");
+                    let d = &report(Some(s.as_bytes()), 1)?["diagnostics"][0];
+                    let call = s.find(&bad).ok_or("missing call")?;
+                    let arg = s.find(expr).ok_or("missing argument")?;
+                    assert_eq!(d["code"], "operand_type", "{s}");
+                    assert_eq!(d["span"]["start"]["offset"], call, "{s}");
+                    assert_eq!(d["span"]["end"]["offset"], call + 1);
+                    assert_eq!(d["expected"]["types"], json!(["Int"]), "{s}");
+                    assert_eq!(d["actual"].as_array().map(Vec::len), Some(1));
+                    let a = &d["actual"][0];
+                    assert_eq!(a["type"], ty);
+                    assert_eq!(a["span"]["start"]["offset"], arg);
+                    assert_eq!(a["span"]["end"]["offset"], arg + expr.len());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn bad_argument(source: &str, call: &str, arg: &str, expected: &str, actual: &str) -> TestResult {
+    let d = &report(Some(source.as_bytes()), 1)?["diagnostics"][0];
+    let site = source.find(call).ok_or("no failing call")?;
+    let start = site + call.find(arg).ok_or("no argument")?;
+    assert_eq!(d["phase"], "check");
+    assert_eq!(d["code"], "operand_type", "{source}");
+    assert_eq!(d["span"]["start"]["offset"], site, "{source}");
+    assert_eq!(d["span"]["end"]["offset"], site + 1);
+    assert_eq!(
+        d["expected"],
+        json!({"types":[expected],"same_type":false}),
+        "{source}"
+    );
+    assert_eq!(d["actual"].as_array().map(Vec::len), Some(1));
+    let a = &d["actual"][0];
+    assert_eq!(a["type"], actual, "{source}");
+    assert_eq!(a["span"]["start"]["offset"], start);
+    assert_eq!(a["span"]["end"]["offset"], start + arg.len());
+    Ok(())
+}
+
+#[test]
+fn irrelevant_subject_alternatives_do_not_hide_a_concrete_payload() -> TestResult {
+    for other in ["1", "1.0", "1%2"] {
+        for subject in [
+            format!("if(true)readLine() else {other}"),
+            format!("if(true){other} else readLine()"),
+        ] {
+            for (params, bad, good) in [
+                ("x,y:Int", "f(1,s)", "f(1,2)"),
+                ("y:Int,x", "f(s,1)", "f(2,1)"),
+            ] {
+                let src = format!(
+                    "function f({params})=>x+y;match({subject}){{Some(?s)=>{bad};_=>{good};}}"
+                );
+                bad_argument(&src, bad, "s", "Int", "String")?;
+                report(Some(src.replace(bad, good).as_bytes()), 0)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn match_suppliers_constrain_arguments_before_call_expectations() -> TestResult {
+    for (expected, other, actual, valid) in [
+        ("Number", "0.0", "Number | Int", "1.0"),
+        ("Int", "false", "Int | Boolean", "1"),
+    ] {
+        for subject in ["1%2", "div(1,2)"] {
+            let arg = format!("match({subject}){{Ok(?i)=>i;_=>{other};}}");
+            let standalone = report(Some(arg.as_bytes()), 0)?;
+            assert_eq!(standalone["program"]["root"]["type"], actual);
+            for (params, body, bad, good) in [
+                (
+                    format!("y:{expected}"),
+                    "y",
+                    format!("f({arg})"),
+                    format!("f({valid})"),
+                ),
+                (
+                    format!("x,y:{expected}"),
+                    "x",
+                    format!("f(1,{arg})"),
+                    format!("f(1,{valid})"),
+                ),
+                (
+                    format!("y:{expected},x"),
+                    "x",
+                    format!("f({arg},true)"),
+                    format!("f({valid},true)"),
+                ),
+            ] {
+                for entry in [
+                    bad.clone(),
+                    format!("{{{bad};{good}}}"),
+                    format!("{{{good};{bad}}}"),
+                ] {
+                    let src = format!("function f({params})=>{body};{entry}");
+                    bad_argument(&src, &bad, &arg, expected, actual)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn joint_suppliers_preserve_only_guaranteed_payload_types() -> TestResult {
+    // At least one remainder must be checked. Either way Ok carries Int.
+    let arg = "match(if(true)1%2 else 3%4){Ok(?i)=>i;_=>0.0;}";
+    let call = format!("f({arg})");
+    bad_argument(
+        &format!("function f(y:Number)=>y;{call}"),
+        &call,
+        arg,
+        "Number",
+        "Number | Int",
+    )?;
+
+    // A checked range can supply Ok by itself. The Int payload from
+    // remainder is optional and the Range requirement rules it out.
+    let s =
+        "function f(y:Range)=>y;match(if(true)1%2 else range(0,1,1)){Ok(?i)=>f(i);_=>range(0,1);}";
+    let doc = report(Some(s.as_bytes()), 0)?;
+    assert_eq!(doc["program"]["root"]["type"], "Range");
+    assert_eq!(
+        doc["program"]["root"]["arms"][0]["pattern"]["argument"]["type"],
+        "Range"
+    );
+    Ok(())
+}

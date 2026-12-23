@@ -1,0 +1,14 @@
+{
+  "one-greeting": [{"stdin":"Ada\n","expect":{"status":"ok","stdout":"Hello Ada\n","stderr":"","type":"Unit","value":"()"}},{"stdin":"\n","expect":{"status":"ok","stdout":"Hello \n","stderr":"","type":"Unit","value":"()"}},{"stdin":"","expect":{"status":"failed","stdout":"","stderr":"","type":"Unit","error":"empty_option"}}],
+  "greeting": [{"stdin":"Ada\n","expect":{"status":"ok","stdout":"","stderr":"","type":"String","value":"Hello Ada"}},{"stdin":"\n","expect":{"status":"ok","stdout":"","stderr":"","type":"String","value":"Hello, stranger"}},{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"String","value":"Goodbye"}}],
+  "two-greetings": [{"stdin":"Ada\nLin\n","expect":{"status":"ok","stdout":"Hello Ada\nHello Lin\n","stderr":"","type":"Unit","value":"()"}},{"stdin":"Ada\n","expect":{"status":"ok","stdout":"Hello Ada\nGoodbye\n","stderr":"","type":"Unit","value":"()"}}],
+  "guest": [{"stdin":"Ada\nLin\n","expect":{"status":"ok","stdout":"Hello Ada\nWelcome back Lin\n","stderr":"","type":"Unit","value":"()"}},{"stdin":"\n","expect":{"status":"ok","stdout":"Hello, stranger\nGoodbye\n","stderr":"","type":"Unit","value":"()"}}],
+  "missing-name": [{"stdin":"Ada\n","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"unknown_variable"}}],
+  "count-lines": [{"stdin":"Ada\n\nLin\n","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"3"}},{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"0"}}],
+  "missing-blank": [{"stdin":"Ada\n","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"non_exhaustive_match"}}],
+  "count-names": [{"stdin":"Ada\n\nLin\n","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"2"}},{"stdin":" \n","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"1"}},{"stdin":"\n","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"0"}}],
+  "two-quotients": [{"stdin":"","expect":{"status":"ok","stdout":"Ok(0)\nErr(DivisionByZero)\n","stderr":"","type":"Unit","value":"()"}}],
+  "report-quotient": [{"stdin":"","expect":{"status":"ok","stdout":"quotient 0\nzero divisor\n","stderr":"","type":"Unit","value":"()"}}],
+  "mixed-quotient": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int | String","value":"0"}}],
+  "checked-remainder": [{"stdin":"","expect":{"status":"ok","type":"Boolean","value":"true","stdout":"","stderr":""}}]
+}

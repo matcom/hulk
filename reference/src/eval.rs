@@ -40,6 +40,7 @@ pub enum Failure {
 pub enum Value {
     Int(Arc<BigInt>),
     Range(Arc<Interval>),
+    Error(Failure),
     Checked(Result<Arc<Value>, Failure>),
     Number(f64),
     Text(Arc<String>),
@@ -132,6 +133,7 @@ impl fmt::Display for Value {
         match self {
             Self::Int(n) => n.fmt(f),
             Self::Range(r) => write!(f, "Range({}, {}, {})", r.start, r.end, r.step),
+            Self::Error(tag) => write!(f, "{tag:?}"),
             Self::Checked(Ok(value)) => write!(f, "Ok({value})"),
             Self::Checked(Err(tag)) => write!(f, "Err({tag:?})"),
             Self::Number(n) => f.write_str(&number(*n)),
@@ -420,6 +422,34 @@ impl Evaluator<'_> {
         use Op::*;
         let invalid = || e.invalid_tree();
         match &e.op {
+            Match { arms } => {
+                let [subject] = e.children.as_slice() else {
+                    return Err(invalid());
+                };
+                let value = self.eval(subject)?;
+                let base = self.locals.len();
+                for arm in arms {
+                    if !arm.pattern.matches(&value, &mut self.locals) {
+                        continue;
+                    }
+                    if let Some(guard) = &arm.guard {
+                        match self.eval(guard)? {
+                            Value::Boolean(false) => {
+                                self.locals.truncate(base);
+                                continue;
+                            }
+                            Value::Boolean(true) => {}
+                            _ => return Err(invalid()),
+                        }
+                    }
+                    // Bindings own their values. No later arm can need the subject.
+                    drop(value);
+                    let result = self.eval(&arm.body);
+                    self.locals.truncate(base);
+                    return result;
+                }
+                Err(invalid())
+            }
             While | For { .. } => self.eval_loop(e),
             Int { value } => Ok(Value::integer(value.clone())),
             Invoke { function, .. } => self.invoke(e, *function),

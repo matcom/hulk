@@ -105,7 +105,7 @@ let n: Int = debug(2 + 2) in n
 
 The annotation reaches both literals through `debug` and the addition. This returns the integer `4` and writes `2 + 2 = 4` to standard error. Adding a trace preserves the type of the expression.
 
-HULK passes the expected type through parentheses and `debug`. In a block, only the last expression receives it. In a conditional, every branch receives it, including `else`. In a `let`, it reaches the body. HULK checks each initializer separately at its declaration. An expected `Int` also reaches the operand of unary minus and both operands of `+`, `-` and `*`.
+HULK passes the expected type through parentheses and `debug`. In a block, only the last expression receives it. In a conditional, every branch receives it, including `else`. In a `let`, it reaches the body. A requirement on a name also reaches its initializer. An expected `Int` reaches the operand of unary minus and both operands of `+`, `-` and `*`.
 
 When an operation requires matching operands, either operand can supply the type of the other. With `i: Int`, the literals in `i + 1`, `1 + i` and `i != 0` all have type `Int`.
 
@@ -113,7 +113,7 @@ When an operation requires matching operands, either operand can supply the type
 let i: Int = 3, step = 1 in i + step
 ```
 
-HULK fixes the type of each binding at its declaration. The initializer of `step` has no required type, so `step` is a `Number`. The addition is a type error. With `step: Int = 1`, both operands are integers.
+The annotation gives `i` type `Int`. Addition requires the same type for `step`, so its initializer supplies the integer `1`. The sum is `{{case.counter-step.1.value}}`.
 
 ## Converting a count
 
@@ -149,13 +149,13 @@ let n = Int(3.5)! in print(n)
 
 On a `Result`, postfix `!` extracts the value inside `Ok` or stops execution with a runtime error on `Err`. Here nothing prints.
 
-HULK determines the type of the operand before applying `!`.
+Extraction can determine which operation produces its operand.
 
 ```hulk {id=literal-remainder}
 (5 % 3)!
 ```
 
-Both literals default to `Number`, so the remainder is the number `2`. There is nothing to extract. With `let x: Int = 5 in x % 3`, the remainder is `Ok(2)`.
+Only integer remainder produces a result from which `!` can extract a value. Both operands have type `Int`. The remainder is `Ok(2)` and the expression returns `{{case.literal-remainder.1.value}}`.
 
 ## Ranges
 
@@ -165,7 +165,19 @@ Both literals default to `Number`, so the remainder is the number `2`. There is 
 let n = 4 in range(1, n)
 ```
 
-HULK rejects the `Number` argument before execution. The declaration `n: Int = 4` gives the bound the required type. For an existing `Number`, `range(1, Int(n)!)` converts the bound explicitly.
+The upper bound requires an `Int`. This requirement reaches the literal `4` through `n`. The range yields `1`, `2` and `3`.
+
+```hulk {id=decimal-bound}
+let n = 4.0 in range(1, n)
+```
+
+The decimal point gives `4.0` type `Number`. HULK rejects the bound before execution, even though its value is integral.
+
+```hulk {id=converted-bound}
+let n = 4.0 in range(1, Int(n)!)
+```
+
+The conversion returns `Ok(4)`. Extraction supplies the integer upper bound, so the result is `{{case.converted-bound.1.value}}`.
 
 ```hulk {id=let-bound}
 range(0, let x = 1 in 2)

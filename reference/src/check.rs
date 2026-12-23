@@ -2,7 +2,7 @@ use crate::{
     Diagnostic, Span,
     context::Signatures,
     lexer::{Kind, Token},
-    parser::{Form, Module, Syntax},
+    parser::{Annotation, Form, Module, Syntax},
 };
 use num_bigint::BigInt;
 use serde::Serialize;
@@ -52,6 +52,9 @@ pub enum Type {
     Conversion,
     Division,
     SteppedRange,
+    ConversionError,
+    DivisionByZero,
+    ZeroStep,
     Union(Vec<Type>),
 }
 
@@ -90,7 +93,26 @@ pub(crate) enum Capability {
 }
 
 impl Type {
-    fn accepts(&self, source: &Type) -> bool {
+    pub(crate) const CONCRETE: [Type; 13] = {
+        use Type::*;
+        [
+            Number,
+            Int,
+            String,
+            Boolean,
+            Unit,
+            Line,
+            Range,
+            Conversion,
+            Division,
+            SteppedRange,
+            ConversionError,
+            DivisionByZero,
+            ZeroStep,
+        ]
+    };
+
+    pub(crate) fn accepts(&self, source: &Type) -> bool {
         match (self, source) {
             (_, Self::Union(types)) => types.iter().all(|t| self.accepts(t)),
             (Self::Union(types), _) => types.contains(source),
@@ -125,9 +147,13 @@ impl Type {
             }
             Self::Boolean | Self::Unit => matches!(capability, Equality | Printing),
             Self::Line => capability == Equality,
-            Self::Range | Self::Conversion | Self::Division | Self::SteppedRange => {
-                capability == Printing
-            }
+            Self::ConversionError
+            | Self::DivisionByZero
+            | Self::ZeroStep
+            | Self::Range
+            | Self::Conversion
+            | Self::Division
+            | Self::SteppedRange => capability == Printing,
             // A mixed pair cannot satisfy the same-type comparison rule.
             Self::Union(types) => {
                 capability == Printing && types.iter().all(|t| t.supports(Printing))
@@ -164,23 +190,11 @@ impl Expected {
     }
 
     pub(crate) fn for_capability(capability: Capability) -> Self {
-        use Type::*;
         Self {
-            types: [
-                Number,
-                Int,
-                String,
-                Boolean,
-                Unit,
-                Line,
-                Range,
-                Conversion,
-                Division,
-                SteppedRange,
-            ]
-            .into_iter()
-            .filter(|ty| ty.supports(capability))
-            .collect(),
+            types: Type::CONCRETE
+                .into_iter()
+                .filter(|ty| ty.supports(capability))
+                .collect(),
             same_type: capability != Capability::Printing,
         }
     }
@@ -233,6 +247,9 @@ pub(crate) enum Op {
     },
     Assign,
     Conditional,
+    Match {
+        arms: Vec<Arm>,
+    },
     While,
     For {
         name: String,
@@ -269,13 +286,25 @@ pub(crate) enum Op {
     },
 }
 
-fn serialize_int<S: serde::Serializer>(n: &BigInt, s: S) -> Result<S::Ok, S::Error> {
+#[derive(Debug, Serialize)]
+pub(crate) struct Arm {
+    pub pattern: crate::pattern::CheckedPattern,
+    arrow: Span,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+}
+
+pub(crate) fn serialize_int<S: serde::Serializer>(n: &BigInt, s: S) -> Result<S::Ok, S::Error> {
     s.collect_str(n)
 }
 
-fn serialize_number<S: serde::Serializer>(n: &f64, s: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn serialize_number<S: serde::Serializer>(n: &f64, s: S) -> Result<S::Ok, S::Error> {
     if n.is_infinite() {
-        s.serialize_str("Infinity")
+        s.serialize_str(if n.is_sign_negative() {
+            "-Infinity"
+        } else {
+            "Infinity"
+        })
     } else {
         s.serialize_f64(*n)
     }
@@ -297,18 +326,25 @@ pub(crate) enum Builtin {
     Int,
 }
 
-pub(crate) fn annotation(t: &Token) -> Result<Type, Diagnostic> {
-    Ok(match t.text {
-        "Number" => Type::Number,
-        "Int" => Type::Int,
-        "Range" => Type::Range,
-        "String" => Type::String,
-        "Boolean" => Type::Boolean,
-        "Unit" => Type::Unit,
+pub(crate) fn annotation(t: &Annotation) -> Result<Type, Diagnostic> {
+    Ok(match (t.name, t.arguments.as_slice()) {
+        ("Option", ["String"]) => Type::Line,
+        ("Result", ["Int", "ConversionError"]) => Type::Conversion,
+        ("Result", ["Int", "DivisionByZero"]) => Type::Division,
+        ("Result", ["Range", "ZeroStep"]) => Type::SteppedRange,
+        ("ConversionError", []) => Type::ConversionError,
+        ("DivisionByZero", []) => Type::DivisionByZero,
+        ("ZeroStep", []) => Type::ZeroStep,
+        ("Number", []) => Type::Number,
+        ("Int", []) => Type::Int,
+        ("Range", []) => Type::Range,
+        ("String", []) => Type::String,
+        ("Boolean", []) => Type::Boolean,
+        ("Unit", []) => Type::Unit,
         _ => {
             return Err(t
                 .span
-                .error("check", "unknown_type", format!("unknown type {}", t.text)));
+                .error("check", "unknown_type", format!("unknown type {}", t.name)));
         }
     })
 }
@@ -353,10 +389,14 @@ pub fn verify(source: &str, tokens: &[Token], module: Module) -> Result<Program,
             body,
         });
     }
+    let root = Box::new(check(tokens, module.root, &mut Vec::new(), &signatures)?);
+    if let Some(d) = signatures.conflict {
+        return Err(d);
+    }
     Ok(Program {
         source: source.into(),
         functions,
-        root: Box::new(check(tokens, module.root, &mut Vec::new(), &signatures)?),
+        root,
     })
 }
 
@@ -460,13 +500,20 @@ fn check_condition(condition: &Expr) -> Result<(), Diagnostic> {
 }
 
 fn require_type(child: &Expr, ty: Type, message: &str) -> Diagnostic {
-    let mut d = child.span.error("check", "operand_type", message);
+    mismatch(child.span, child.span, child.ty.clone(), ty, message)
+}
+
+pub(crate) fn mismatch(
+    site: Span,
+    span: Span,
+    actual: Type,
+    expected: Type,
+    message: &str,
+) -> Diagnostic {
+    let mut d = site.error("check", "operand_type", message);
     d.operands = Some(Box::new(OperandError {
-        expected: Expected::exact(ty, 1),
-        actual: vec![Operand {
-            ty: child.ty.clone(),
-            span: child.span,
-        }],
+        expected: Expected::exact(expected, 1),
+        actual: vec![Operand { ty: actual, span }],
     }));
     d
 }
@@ -529,12 +576,63 @@ fn resolve<'a>(
         Ok(child)
     };
     let (ty, op) = match form {
+        Form::Match(arms) => {
+            let subject = unary()?;
+            let mut coverage = crate::pattern::Coverage::default();
+            let mut verified = Vec::new();
+            let mut result: Option<Type> = None;
+            for arm in arms {
+                let base = locals.len();
+                let pattern = arm.pattern.check(&subject.ty, base)?;
+                if !coverage.add(&pattern, arm.guard.is_some()) {
+                    return Err(arm.pattern.span.error(
+                        "check",
+                        "unreachable_arm",
+                        "earlier patterns cover this arm",
+                    ));
+                }
+                if let Some((name, Some(ty))) = arm.pattern.bound(Some(subject.ty.clone())) {
+                    locals.push(Local {
+                        name,
+                        ty,
+                        mutable: false,
+                    });
+                }
+                let guard = arm
+                    .guard
+                    .map(|g| check(tokens, g, locals, signatures))
+                    .transpose()?;
+                if let Some(g) = &guard {
+                    check_condition(g)?;
+                }
+                let body = check(tokens, arm.body, locals, signatures)?;
+                locals.truncate(base);
+                result = Some(result.map_or_else(|| body.ty.clone(), |ty| ty.join(&body.ty)));
+                verified.push(Arm {
+                    pattern,
+                    arrow: arm.arrow,
+                    guard,
+                    body,
+                });
+            }
+            let missing = || {
+                site.error(
+                    "check",
+                    "non_exhaustive_match",
+                    format!("patterns do not cover {}", subject.ty),
+                )
+            };
+            if !coverage.complete(&subject.ty) {
+                return Err(missing());
+            }
+            (result.ok_or_else(missing)?, Op::Match { arms: verified })
+        }
         Form::Binding {
             mutable,
             annotation,
         } => {
             let init = unary()?;
-            let annotation = annotation.map(self::annotation).transpose()?;
+            let annotation = annotation.as_ref().map(self::annotation).transpose()?;
             let ty = annotation.as_ref().unwrap_or(&init.ty);
             if !ty.accepts(&init.ty) {
                 return Err(invalid(
@@ -785,9 +883,13 @@ fn resolve<'a>(
                             if let Some(ty) = param
                                 && !ty.accepts(&arg.ty)
                             {
-                                let mut d = require_type(arg, ty.clone(), "incompatible argument");
-                                d.span = site;
-                                return Err(d);
+                                return Err(mismatch(
+                                    site,
+                                    arg.span,
+                                    arg.ty.clone(),
+                                    ty.clone(),
+                                    "incompatible argument",
+                                ));
                             }
                         }
                         let result = signature.result.clone().ok_or_else(|| {

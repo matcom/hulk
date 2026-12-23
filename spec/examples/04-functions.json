@@ -12,12 +12,16 @@
   "exact-next": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"9007199254740993"}}],
   "result-constraint": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"6"}}],
   "whole-body": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Number","value":"2.5"}}],
-  "bound-number": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"operand_type"}}],
+  "bound-number": [{"stdin":"","expect":{"status":"ok","type":"Int","value":"6","stdout":"","stderr":""}}],
   "converted-argument": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"6"}}],
-  "fixed-result": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"operand_type"}}],
+  "fixed-result": [{"stdin":"","expect":{"status":"ok","type":"Int","value":"1","stdout":"","stderr":""}}],
   "recursive-gcd": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"50"}}],
   "recursive-sum": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"6"}}],
   "parity": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Boolean","value":"false"}}],
   "recursive-union": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"String | Boolean","value":"stop"}}],
-  "unknown-result": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"unknown_result"}}]
+  "unknown-result": [{"stdin":"","expect":{"status":"rejected","stdout":"","stderr":"","phase":"check","error":"unknown_result"}}],
+  "decimal-next": [{"stdin":"","expect":{"status":"ok","type":"Number","value":"6","stdout":"","stderr":""}}],
+  "context-next": [{"stdin":"","expect":{"status":"ok","type":"Int","value":"6","stdout":"","stderr":""}}],
+  "conflicting-next": [{"stdin":"","expect":{"status":"rejected","phase":"check","error":"operand_type","stdout":"","stderr":""}}],
+  "recursive-remainder": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Number","value":"0"}}]
 }

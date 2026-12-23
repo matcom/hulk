@@ -59,7 +59,7 @@ its `name`, name `site`, `type` and zero-based frame `slot`. Local slots
 follow those read-only parameter slots. A recursive call refers to an array
 index, so even cyclic programs have finite JSON documents.
 
-The runtime walks this same tree. Every node has a full expression `span`,
+The runtime walks this same tree. Every expression has a full expression `span`,
 the principal token's `site` (for example the postfix `!`), a static `type`,
 a resolved `kind` and an array of `children` in source order. Some children are skipped at runtime. Ranges
 include the start and exclude the end. UTF-8 byte offsets start at zero.
@@ -82,13 +82,22 @@ Lines and Unicode scalar columns start at one. LF starts a new line.
 | `assign` | A writable variable and a value. Returns the stored value with the destination type. |
 | `not`, `and`, `or` | Boolean negation, short-circuit conjunction and disjunction. |
 | `conditional` | Alternating conditions and branch bodies followed by the fallback. Stop at the first true condition. |
+| `match` | One subject child, then an `arms` array in source order. Each arm has a `pattern`, an optional Boolean `guard` (null when absent), the `arrow` span and a `body` expression. |
 | `while` | A Boolean condition followed by the body. Test before each iteration. |
 | `for` | The Range source followed by the body. Evaluate the source once before introducing the read-only Int `name` at `slot`. The `binding` span locates the name. |
+
+Patterns have a full `span`, token `site`, matched `type` and `kind`.
+A `constructor` has a `name` and an `argument` pattern (null for `None`).
+A `wildcard` ignores its value. A `binding` records the read-only local
+`name`, name span `binding` and frame `slot`. Literal kinds use the expression
+encodings, including decimal strings for exact integers. Signed numeric
+patterns include the sign in the span. Negative overflow is `"-Infinity"`.
 
 The checker visits every branch. Inferred unions are flat, with duplicates
 removed. The JSON type string lists their members in the order Number,
 Int, String, Boolean, Unit, Option<String>, Range, then checked results for
-conversion, division and stepped ranges, separated by ` | `. A variable can
+conversion, division and stepped ranges, then ConversionError, DivisionByZero
+and ZeroStep, separated by ` | `. A variable can
 receive a value only if its type admits every possible source type.
 A comparison requires a valid comparison for every possible operand pair.
 
@@ -114,7 +123,7 @@ the response contains diagnostics and omits the program entirely.
 The compiler reports the first error. Match the stable phase and code
 instead of parsing message text.
 
-For `operand_type`, the main `span` locates the operator or function in a
+For a concrete `operand_type` error, the main `span` locates the operator or function in a
 call or operator expression. For an incompatible initializer it locates
 the binding name, and `actual[0].span` covers the initializer. For a
 non-Boolean condition both spans cover the condition expression.
@@ -131,8 +140,8 @@ are `Unit` at byte range [0, 8) and `Number` at [11, 12).
 | --- | --- |
 | `file` | `read_file` for inaccessible or invalid UTF-8 files, located at the start |
 | `lex` | `invalid_number`, `invalid_escape`, `unterminated_string`, `unexpected_character` |
-| `parse` | `expected_token`, `expected_name`, `expected_expression`, `chained_comparison`, `nesting_limit` |
-| `check` | `unknown_function`, `unknown_variable`, `unknown_type`, `arity`, `operand_type`, `read_only`, `invalid_target`, `duplicate_function`, `duplicate_parameter`, `ambiguous_parameter`, `unknown_result` |
+| `parse` | `expected_token`, `expected_name`, `expected_expression`, `expected_pattern`, `chained_comparison`, `nesting_limit` |
+| `check` | `unknown_function`, `unknown_variable`, `unknown_type`, `arity`, `operand_type`, `read_only`, `invalid_target`, `duplicate_function`, `duplicate_parameter`, `ambiguous_parameter`, `ambiguous_literal`, `ambiguous_result`, `inference_limit`, `unknown_result`, `unknown_constructor`, `pattern_type`, `non_exhaustive_match`, `unreachable_arm` |
 
 ## Scope and verification
 
@@ -143,13 +152,53 @@ brace. The checker collects all declarations before checking the bodies,
 including unused ones. Names within the file are unique among functions,
 and `print` and `debug` are reserved. Each parameter list has distinct names.
 
-The checker collects constraints across each body and its declared result.
-For example, `function f(x) => x + 1;` needs an annotation, while
-`function f(x): Int => x + 1;` fixes both operands at Int. Recursive
-results start with the known alternatives. A worklist revisits callers
-when a signature changes until each union stops growing. A cycle with no
-result information needs an annotation. Each call checks a fixed signature.
-An unannotated binding fixes its initializer independently of later uses.
+Every call shares the same monomorphic signature. The checker solves
+constraints from declarations, annotations, calls and local uses together.
+For `function next(x) => x + 1;`, the entry expression determines which
+signatures survive.
+
+| Entry | Outcome |
+| --- | --- |
+| `next(5)` | `ambiguous_parameter`, both Number and Int |
+| `next(5.0)` | Number → Number |
+| `let n=5,r:Int=next(n) in r` | Int → Int |
+| `{next(5.0); let r:Int=next(5) in r}` | `operand_type`, incompatible calls |
+
+A parameter chooses one concrete type. A branch union retains every
+alternative supplied by its branches. A worklist forwards each source
+and payload projection once per node. Recursive unions start empty and
+grow only from grounded sources. The checker traces arguments through
+inferred parameters separately from their type choices. In
+`function id(x)=>x; function f()=>id(f());`, the only source of `x` is
+the result under inference. An expectation on a use of `f` cannot supply
+that result. A parameter annotation or an independent call can supply it.
+
+An operator relation within the cycle can establish a unique type.
+For `function f()=>f()%f();`, only Number gives the same type for both
+operands and the result. Integer remainder returns a checked result.
+In `f()+f()` either numeric type fits. Both this sum and a body consisting
+only of `f()` need a result annotation. Typing does not prove termination.
+
+Match arms require a useful supplier, guards require Boolean
+and only unguarded arms contribute to coverage.
+
+The solver intersects relations on identical variables, removes unsupported
+values, then eliminates variables in minimum-degree order with ties by index.
+A reverse pass recovers every globally supported choice, including all
+members of interchangeable classes. Ambiguity lists the supported types
+at the parameter. Once parameters are unique, free digits default jointly
+to Number. If those defaults cannot coexist, `ambiguous_literal` requests
+an annotation. Contradictions produce a concrete diagnostic when available,
+or `operand_type` with declaration and call locations for a conflicting
+signature. A rejected solution never reaches execution.
+
+The reference compiler allows 65,536 tokens including EOF, 65,536 variables,
+250,000 propagated flow facts and 65,536 tuples per table. The cumulative
+budgets are one million table cells and eight million work units across
+construction, propagation and elimination. Work includes source visits,
+relation checks and projected tuple widths. The bounds apply per compilation.
+An incomplete search reports `inference_limit`. Adding annotations can shrink
+the domains and the tables they require.
 
 Arguments run once from left to right in the caller. Only after all succeed
 does the evaluator install a fresh frame. An extraction can fail at its
@@ -158,7 +207,8 @@ uses `stacker` to grow the native stack and reports `stack_limit` beyond
 16,384 active expression evaluations, including pending non-tail work.
 This resource limit is independent of the static tree height.
 
-Expression height is limited to 96 nodes. Use parentheses around
+Expression height and pattern depth each have a separate limit of 96 nodes.
+Use parentheses around
 nested comparisons. The call `readLine()` returns the concrete `Option<String>`. Two options compare
 equal with `==` if both are EOF or both contain the same string. An empty
 line differs from EOF. `!=` negates equality. Only Number, Int and String
@@ -166,12 +216,16 @@ support ordering. Extract the line with `!` before printing, debugging or
 concatenating it. Extraction uses Rust Option directly and reports
 `empty_option` at EOF.
 
-Local, parameter and result annotations support Number, Int, String, Boolean, Unit and Range.
-The compiler infers option, result and union types. It resolves integer
+Local, parameter and result annotations support Number, Int, String,
+Boolean, Unit, Range, Option<String>, the three concrete Result types
+below and their error types. The compiler infers unions. It resolves integer
 literal contexts before checking the tree. It reads exact digits from the
-source token. A later use cannot change a binding's inferred type.
-The postfix extraction operator leaves its operand's type unchanged
-during inference. It reports `failed_result` on an Err at runtime.
+source token. All uses of a binding constrain its initializer.
+Postfix extraction requires one concrete Option or Result type for its
+operand. When a branch fixes that type, every other branch must have the
+same type. For example, in `match(b){true=>x;false=>readLine();}!`,
+`x` must be `Option<String>` and the extraction yields a String. An Err
+stops execution with `failed_result`.
 
 The exact integer operations use arbitrary precision. A range stores three
 integers and each traversal keeps its own current value. The evaluator
@@ -186,10 +240,26 @@ using `Arc<String>`. Reads share the payload, and reassignment replaces only
 the destination slot. Moving an input line or concatenation result into
 shared storage retains its existing string buffer.
 
+[Pattern matching](../spec/chapters/05-pattern-matching.md) evaluates
+the subject once. Each arm ends with a semicolon. Only a successful
+pattern introduces its bindings, which last through the guard and body.
+A false guard discards those bindings and preserves other effects. The
+first successful arm supplies the value. The expected type reaches every
+body. Without one, the result joins all body types.
+
+Only unguarded arms contribute to coverage. The checker requires coverage
+of each union member, both constructors of each sum and their payloads,
+both Booleans and the single Unit value. Other types require a wildcard
+or binding for complete coverage. A fully covered pattern is unreachable
+even with a guard. A digit pattern uses Int for an Int subject and
+defaults to Number when both numeric types occur in the subject.
+Error payloads can be bound and displayed by name. Their individual
+error names are outside the four supported constructor patterns.
+
 The [functions chapter](../spec/chapters/04-functions.md) covers the supported
 declarations. Documentation lines beginning with `>`, other declarations,
 closures, first-class functions, general generics, user-defined sums,
-explicit constructors, pattern matching, other builtins and code generation
+constructor expressions, propagation syntax, other builtins and code generation
 are outside this slice. The proposed `@safe` check is future work.
 
 Each nested expression adds a JSON object and a children array. With the

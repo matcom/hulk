@@ -94,20 +94,22 @@ fn extraction_stops_at_its_site() -> TestResult {
 }
 
 #[test]
-fn signatures_are_independent_of_callers() -> TestResult {
-    for (source, code) in [
-        ("let n:Int = 3 in (if(true) n else 1) + 1", "operand_type"),
-        ("function f(x) => x+1; f(1.0)", "ambiguous_parameter"),
-        (
-            "function f(x) => let y=x in y/2; f(1)",
-            "ambiguous_parameter",
-        ),
+fn signatures_combine_body_and_caller_requirements() -> TestResult {
+    for (source, ty, value) in [
+        ("let n:Int = 3 in (if(true) n else 1) + 1", "Int", "4"),
+        ("function f(x) => x+1; f(1.0)", "Number", "2"),
+        ("function f(x) => let y=x in y/2; f(1)", "Number", "0.5"),
         (
             "function f(x) => x; function g(): Int => f(1); g()",
-            "ambiguous_parameter",
+            "Int",
+            "1",
         ),
-        ("function f(x: Int) => x; let n=1 in f(n)", "operand_type"),
-        ("function f() => 1; let x:Int=f() in x", "operand_type"),
+        ("function f(x: Int) => x; let n=1 in f(n)", "Int", "1"),
+        ("function f() => 1; let x:Int=f() in x", "Int", "1"),
+    ] {
+        check(source, ty, value, "")?;
+    }
+    for (source, code) in [
         ("function f(x: Int) => x := 1; 0", "read_only"),
         ("function f() => a; let a=1 in f()", "unknown_variable"),
         (
@@ -220,7 +222,7 @@ fn check_assignment(source: &str, union: &str, expected: &str) -> TestResult {
     assert_eq!(f["body"]["children"][0]["type"], union);
     let mut out = Vec::new();
     let value = run(&program, &mut &b""[..], &mut out, &mut Vec::new())?;
-    if source.contains("print(f(4))") {
+    if source.contains("print(f(") {
         assert_eq!(out, format!("{expected}\n").as_bytes());
     } else {
         assert_eq!(value.to_string(), expected);
@@ -237,13 +239,13 @@ fn union_assignments_bound_the_parameter_without_choosing_it() -> TestResult {
         ("", "y:=x; x+1", "5"),
         ("", "let mut z = if(true) true else 1 in z:=x; y:=x; x", "4"),
     ] {
-        check_assignment(
-            &format!(
-                "function f(x){annotation} => let mut y = if(true) 0 else \"\" in {{{body}}}; f(4)"
-            ),
-            "Number | String",
-            result,
-        )?;
+        let source = format!(
+            r#"function f(x){annotation} => let mut y = if(true) 0 else "" in {{{body}}}; f(4)"#
+        );
+        if body.contains("x+1") || body.contains("mut z") {
+            numeric_choices(&source)?;
+        }
+        check_assignment(&source.replace("f(4)", "f(4.0)"), "Number | String", result)?;
     }
     let source = "function f(x) => let mut y = if(true) 0 else \"\" in y:=x; f(4)";
     assert_eq!(
@@ -275,8 +277,9 @@ fn assignment_inference_is_independent_of_callee_order() -> TestResult {
             "function h() => 1; function j() => true;",
             "function j() => true; function h() => 1;",
         ] {
+            numeric_choices(&format!("{declarations} {rest} print(f(4))"))?;
             check_assignment(
-                &format!("{declarations} {rest} print(f(4))"),
+                &format!("{declarations} {rest} print(f(4.0))"),
                 "Number | Boolean",
                 "5",
             )?;
@@ -342,15 +345,22 @@ fn matching_operands_share_all_their_bounds() -> TestResult {
         "{x==y; b:=y; a:=x; x==y}",
     ] {
         let declaration = format!("{head}{body};");
+        numeric_choices(&format!("{declaration} 0"))?;
+        numeric_choices(&format!("{declaration} f(4,4)"))?;
+        let declaration = declaration.replacen(" 1 else", " 1.0 else", 1);
         let tree = serde_json::to_value(compile(&format!("{declaration} 0"))?)?;
         for slot in 0..2 {
             assert_eq!(tree["functions"][0]["parameters"][slot]["type"], "Number");
         }
         check(&format!("{declaration} f(4,4)"), "Boolean", "true", "")?;
     }
+    numeric_choices(&format!(
+        "{}{{y==z; a:=x; x==y; b:=z; z!=x}}; f(4,4,5)",
+        head.replace("x,y", "x,y,z")
+    ))?;
     check(
         &format!(
-            "{}{{y==z; a:=x; x==y; b:=z; z!=x}}; f(4,4,5)",
+            "{}{{y==z; a:=x; x==y; b:=z; z!=x}}; f(4.0,4,5)",
             head.replace("x,y", "x,y,z")
         ),
         "Boolean",
@@ -383,7 +393,8 @@ fn printability_filters_each_operand_independently() -> TestResult {
         let source = format!(
             "function f(x) => let mut a=if(true) 1 else readLine() in {{a:=x; {expr}}}; f(4)"
         );
-        let program = compile(&source)?;
+        numeric_choices(&source)?;
+        let program = compile(&source.replace("f(4)", "f(4.0)"))?;
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let actual = run(&program, &mut &b""[..], &mut stdout, &mut stderr)?;
@@ -400,7 +411,7 @@ fn printability_filters_each_operand_independently() -> TestResult {
         );
     }
     check(
-        "function f(x,y) => let mut a=if(true) 1 else readLine(), mut b=if(true) false else readLine() in {a:=x; b:=y; x @@ y}; f(4,false)",
+        "function f(x,y) => let mut a=if(true) 1 else readLine(), mut b=if(true) false else readLine() in {a:=x; b:=y; x @@ y}; f(4.0,false)",
         "String",
         "4 false",
         "",
@@ -455,7 +466,11 @@ fn loop_results_forward_constraints_to_the_body() -> TestResult {
         ] {
             let declaration = format!("function f(x){annotation} => {body};");
             for entry in ["0".to_string(), format!("f({argument})")] {
-                let program = compile(&format!("{declaration} {entry}"))?;
+                let src = format!("{declaration} {entry}");
+                if parameter == "Number" {
+                    numeric_choices(&src)?;
+                }
+                let program = compile(&src.replace(" 1 else readLine()", " 1.0 else readLine()"))?;
                 let tree = serde_json::to_value(&program)?;
                 let f = &tree["functions"][0];
                 assert_eq!(f["parameters"][0]["type"], parameter);
@@ -546,5 +561,189 @@ fn an_int_branch_constrains_the_opposite_parameter() -> TestResult {
             );
         }
     }
+    Ok(())
+}
+
+fn numeric_choices(src: &str) -> TestResult {
+    let d = compile(src)
+        .err()
+        .ok_or_else(|| format!("chose an overload for {src}"))?;
+    assert_eq!(d.code, "ambiguous_parameter", "{src}");
+    assert!(d.message.ends_with("Number, Int"), "{}", d.message);
+    Ok(())
+}
+
+#[test]
+fn aliases_cycles_and_annotations_preserve_only_grounded_results() -> TestResult {
+    let f = "function f(b:Boolean)=>let a=g(b) in a;";
+    let g = "function g(b:Boolean)=>if(b) 1 else f(true);";
+    for decl in [format!("{f}{g}"), format!("{g}{f}")] {
+        check(&format!("{decl} let n:Int=f(true) in n"), "Int", "1", "")?;
+    }
+    for (s, code) in [
+        (
+            "function f(x)=>let y=x in y;{f(true);f(1.0)}",
+            "operand_type",
+        ),
+        (
+            "function f()=>let a=g() in a;function g()=>f();let n:Int=f() in n",
+            "unknown_result",
+        ),
+        ("function f(x)=>x:=1;()", "read_only"),
+        (
+            "function f(x)=>match(x){Bad=>1;_=>0;};()",
+            "unknown_constructor",
+        ),
+        ("function f(x:Bad)=>x;()", "unknown_type"),
+        ("function f():Bad=>1;()", "unknown_type"),
+        ("function f(x)=>let a:Bad=x in a;()", "unknown_type"),
+        (
+            "match(if(true) 1%2 else 3%4){Ok(_)=>1;_=>0;}",
+            "ambiguous_literal",
+        ),
+    ] {
+        assert_eq!(
+            compile(s).err().ok_or("accepted invalid program")?.code,
+            code,
+            "{s}"
+        );
+    }
+    check(
+        "function id(x)=>x;let r:Int=id(9007199254740993) in r",
+        "Int",
+        "9007199254740993",
+        "",
+    )?;
+    check("let a=1 in let a=2.0 in a", "Number", "2", "")?;
+    Ok(())
+}
+
+#[test]
+fn arithmetic_needs_a_grounded_recursive_operand() -> TestResult {
+    for body in ["-f()", "f()+f()", "f()-f()", "f()*f()", "let a=f() in -a"] {
+        let f = format!("function f()=>{body};");
+        let g = "function g():Int=>f();";
+        for src in [
+            format!("{f}{g}0"),
+            format!("{g}{f}0"),
+            format!("{f}let n:Int=f() in n"),
+        ] {
+            let d = compile(&src)
+                .err()
+                .ok_or_else(|| format!("accepted {src}"))?;
+            assert_eq!(d.code, "unknown_result", "{src}");
+            assert_eq!(&src[d.span.start.offset..d.span.end.offset], "f");
+        }
+        compile(&format!("function f():Int=>{body};{g}0"))?;
+        check(
+            &format!("function f()=>if(true)1 else {body};{g}g()"),
+            "Int",
+            "1",
+            "",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn forwarding_a_recursive_result_does_not_ground_it() -> TestResult {
+    for body in ["x", "let y=x in y", "debug(x)"] {
+        let id = format!("function id(x)=>{body};");
+        let f = "function f()=>id(f());";
+        for declarations in [format!("{id}{f}"), format!("{f}{id}")] {
+            for entry in [
+                "let n:Int=f() in n",
+                "let n:String=f() in n",
+                "function g():Number=>f();0",
+                "()",
+            ] {
+                let s = format!("{declarations}{entry}");
+                let d = compile(&s).err().ok_or_else(|| format!("accepted {s}"))?;
+                assert_eq!(d.code, "unknown_result", "{s}");
+                assert_eq!(&s[d.span.start.offset..d.span.end.offset], "f", "{s}");
+            }
+            for grounded in [
+                declarations.replace("id(x)", "id(x:Int)"),
+                declarations.replace("function f()", "function f():Int"),
+                format!("{declarations}function other()=>id(Int(2)!);"),
+                declarations.replace("=>id(f())", "=>if(true)1 else id(f())"),
+            ] {
+                let s = format!("{grounded}let n:Int=f() in n");
+                let doc = serde_json::to_value(compile(&s)?)?;
+                for func in doc["functions"].as_array().ok_or("missing functions")? {
+                    assert_eq!(func["result"], "Int", "{s}");
+                }
+            }
+        }
+    }
+    for s in [
+        "function id(x)=>x;function pass(y)=>id(y);function f()=>pass(f());let r:Int=f() in r",
+        "function id(x)=>-x;function f()=>id(f());let r:Int=f() in r",
+        "function id(x)=>x;function f()=>id(g());function g()=>f();let r:Int=g() in r",
+    ] {
+        assert_eq!(
+            compile(s)
+                .err()
+                .ok_or("accepted an unsupported cycle")?
+                .code,
+            "unknown_result",
+            "{s}"
+        );
+    }
+    // A parameter forwarded to itself is not a recursive return.
+    compile("function f(x)=>{x/2;if(true)x else f(x)};()")?;
+    check(
+        "function id(x)=>x;function f()=>if(true)1 else id(f());let n:Int=f() in n",
+        "Int",
+        "1",
+        "",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn operator_relations_can_determine_a_recursive_signature() -> TestResult {
+    // All entries evaluate only 0. No result depends on executing recursion.
+    for (op, annotation, expected) in [
+        ("%", "", "Number"),
+        ("%", ":Number", "Number"),
+        ("%", ":Int", "operand_type"),
+        ("+", "", "unknown_result"),
+        ("+", ":Number", "Number"),
+        ("+", ":Int", "Int"),
+    ] {
+        let f = format!("function f(){annotation}=>g(){op}g();");
+        let g = "function g()=>f();";
+        for s in [
+            format!("{}0", f.replace("g()", "f()")),
+            format!("{f}{g}0"),
+            format!("{g}{f}0"),
+        ] {
+            if matches!(expected, "unknown_result" | "operand_type") {
+                assert_eq!(
+                    compile(&s)
+                        .err()
+                        .ok_or_else(|| format!("accepted {s}"))?
+                        .code,
+                    expected,
+                    "{s}"
+                );
+            } else {
+                let doc = serde_json::to_value(compile(&s)?)?;
+                for func in doc["functions"].as_array().ok_or("missing functions")? {
+                    assert_eq!(func["result"], expected, "{s}");
+                    assert_eq!(func["body"]["type"], expected, "{s}");
+                }
+                check(&s, "Number", "0", "")?;
+            }
+        }
+    }
+    assert_eq!(
+        compile("function f()=>f();0")
+            .err()
+            .ok_or("accepted a circular result")?
+            .code,
+        "unknown_result"
+    );
     Ok(())
 }

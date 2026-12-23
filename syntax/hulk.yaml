@@ -48,10 +48,19 @@ tokens:
 
   builtins:
     name: support.function.hulk
-    match: "\\b(print|sin|cos|sqrt|exp|log|rand|range)\\b"
+    match: "\\b(print|sin|cos|sqrt|exp|log|rand|range|readLine|div|Some|None|Ok|Err)\\b"
     kde_attribute: dsBuiltIn
 
+  bindings:
+    name: variable.other.pattern.hulk
+    match: '\?[^\W\d_]\w*|\b_\b'
+    kde_attribute: dsVariable
+
   operators:
+    arrow:
+      name: keyword.operator.arrow.hulk
+      match: "(=>|->)"
+      kde_attribute: dsOperator
     arithmetic:
       name: keyword.operator.arithmetic.hulk
       match: "(\\+|-|\\*|/|\\^)"
@@ -72,10 +81,6 @@ tokens:
       name: keyword.operator.concatenation.hulk
       match: "(@|@@)"
       kde_attribute: dsOperator
-    arrow:
-      name: keyword.operator.arrow.hulk
-      match: "(=>|->)"
-      kde_attribute: dsOperator
 
   macros:
     name: variable.other.macro.hulk
@@ -84,7 +89,7 @@ tokens:
 
   types:
     name: entity.name.type.hulk
-    match: "\\b(Number|String|Boolean|Object)\\b"
+    match: "\\b(Number|Int|String|Boolean|Object|Option|Result)\\b"
     kde_attribute: dsDataType
 
   complex_types:
