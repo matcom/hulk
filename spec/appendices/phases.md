@@ -2,7 +2,7 @@
 
 Consider `print(80 + 91) / 2`. A reader can ask three separate questions. How did the parser group the expression? Which declaration does `print` name? Why does the division fail? Each answer first becomes available at a different phase. A reader must be able to inspect the first two answers even though the third prevents execution.
 
-This appendix specifies a target interface for the reference compiler. Appendices A and B govern the language. The current chapter 1 frontend supports `check` and `run`. Phase inspection is planned.
+This appendix specifies a target interface for the reference compiler. Appendices A and B govern the language. The current chapter 1 frontend supports `check` and `run`. Phase inspection is planned. The eight phases below describe the interpreter path.
 
 ## Stopping at a phase
 
@@ -79,16 +79,23 @@ The same principle applies to runtime values. A closure needs a reference to its
 
 ## Where extensions enter
 
-This section is a design discussion. It leaves extension registration, ordering and the authority of extension code open. The question for each feature is which phase first has enough information to act, and when the feature can disappear into existing constructs.
+Consider a proposed loop, `for (x in xs) print(x)`. The resolver needs to know where `x` is in scope before the type checker knows how to traverse `xs`. The interpreter needs neither rule. The loop illustrates how to divide an extension across phases.
 
-**Syntax.** A macro over existing tokens might expand after parsing. If it emits ordinary syntax, resolution and checking can proceed as usual. A new delimiter may require lexer support. A new precedence rule belongs in the parser. A temporary introduced by an expansion needs a fresh identity so that it cannot capture a caller's name.
+**Introduce a rule where the decision belongs.** The parser recognizes the loop. The resolver binds `x` in the body and resolves `xs` in the enclosing scope. The type checker records the element type and the chosen traversal operations. The translator uses those annotations to expand the loop during `lower`. Each decision needed later travels in the phase's JSON result.
 
-**Protocols.** Consider a structural protocol that requires a method. The resolver can identify the protocol and the names in its declaration. Only the type checker can compare the required signature with the receiver's public methods. It could record the selected methods so that lowering can build a value containing ordinary Core functions.
+**Constrain existing types.** Initially, extensions may impose requirements on existing types. The compiler retains its rules for inference, unification, subtyping and conversion. A structural protocol might require methods with particular signatures. A nominal interface might require a visible, explicit implementation. In either case `typecheck` records the selected operations as evidence. Then `lower` can pass ordinary Core functions to the translated code. Whether generic functions must declare their constraints or may have them inferred remains open.
 
-**Interfaces.** A nominal constraint requires an explicit implementation. The resolver can collect visible implementations. The type checker can reject overlaps and record which implementation satisfies each use. Lowering could pass the chosen operations as explicit arguments. In both examples, the Core checker would see ordinary functions and data.
+**Stop when the remaining phases already understand the result.** A syntax macro over existing tokens can expand after parsing, with fresh identities for any new temporaries. A purely static check can finish in `typecheck`. A rewrite must reestablish any facts it invalidates. By the end of `lower`, every extension has translated to Core or completed its checks. No extension may waive `corecheck`. Registration and ordering of extensions remain open.
 
-**A macro that depends on types.** In `for (x in xs) print(x)`, the body needs a binding for `x` before the compiler knows how to traverse `xs`. One possibility is to introduce the binding during resolution, record the traversal and element type during checking, and expand the loop during lowering. This avoids assigning a single expansion time to every macro.
+## Where code generation begins
 
-A useful test for this proposal is to add a check that rejects a program without changing any accepted program. Only the phase that has the required facts should need a new rule. A transformation that introduces bindings or changes a type has a stronger obligation. It must establish the affected facts again before handing the result on. No extension may waive Core checking.
+The planned `codegen` phase takes the result of `corecheck` and a target selection. A backend implements this phase for one target. The same checked document can feed several backends or the reference interpreter.
 
-Three questions remain. How does an extension declare the facts it needs and the annotations it produces? If two extensions rewrite the same node, who determines their order or reports a conflict? When a rewrite invalidates an earlier decision, which part of the tree must the compiler check again?
+| After `corecheck` | First step | Next step |
+| --- | --- | --- |
+| Interpret | `evaluate` constructs the entry action. | `execute` performs it. |
+| Compile | `codegen` emits a target program. | The user can run it later. |
+
+A backend chooses how to represent values, implement calls and connect Prelude operations to its runtime. Loops, protocols and interfaces have already become ordinary Core expressions and declarations. Stopping at `codegen` must produce a JSON document identifying the target and format and carrying the generated code, any required runtime bindings and diagnostics. Binary code needs a lossless encoding. Code generation requires no evaluation document and performs no program I/O.
+
+For example, compile `readLine()!` once for each target from the same saved `corecheck` document. The input must remain untouched. Run each generated program and the interpreter with identical input. Compare the returned value or failure, input consumed and writes to each channel in order. Repeat with empty input. Each implementation must report the same failure at the same point in the sequence of effects.
