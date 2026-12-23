@@ -318,3 +318,18 @@ fn static_rejections_precede_any_effects() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn powers_of_range_indices_require_conversion() -> TestResult {
+    let s = "for(x in range(0,3)) print(x^2)";
+    let d = compile(s).err().ok_or("implicit floating conversion")?;
+    assert_eq!(d.code, "operand_type");
+    assert_eq!(&s[d.span.start.offset..d.span.end.offset], "^");
+    check(
+        "for(x in range(0,3)) print(Number(x)^2)",
+        "Unit",
+        "()",
+        "0\n1\n4\n",
+        "",
+    )
+}
