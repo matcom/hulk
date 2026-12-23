@@ -9,5 +9,6 @@
   "count-names": [{"stdin":"Ada\n\nLin\n","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"2"}},{"stdin":" \n","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"1"}},{"stdin":"\n","expect":{"status":"ok","stdout":"","stderr":"","type":"Int","value":"0"}}],
   "two-quotients": [{"stdin":"","expect":{"status":"ok","stdout":"Ok(0)\nErr(DivisionByZero)\n","stderr":"","type":"Unit","value":"()"}}],
   "report-quotient": [{"stdin":"","expect":{"status":"ok","stdout":"quotient 0\nzero divisor\n","stderr":"","type":"Unit","value":"()"}}],
-  "mixed-quotient": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int | String","value":"0"}}]
+  "mixed-quotient": [{"stdin":"","expect":{"status":"ok","stdout":"","stderr":"","type":"Int | String","value":"0"}}],
+  "checked-remainder": [{"stdin":"","expect":{"status":"ok","type":"Boolean","value":"true","stdout":"","stderr":""}}]
 }

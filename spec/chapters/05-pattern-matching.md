@@ -219,3 +219,18 @@ quotient(0, 2)
 This call returns the integer `{{case.mixed-quotient.1.value}}`. The function’s result type is `Int | String`. A call with a zero divisor would return a string. Adding an `Int` result annotation would make the second arm an error, even for the call shown here.
 
 The first version of `quotient` left the choice to its caller. One caller could display a message. Another could ask for a new divisor. Both could use the same function because it returned the division result intact.
+
+## Patterns and parameter types
+
+A pattern constrains the subject even when its arm has a guard. The guard must have type `Boolean`. A guarded arm alone cannot cover all the values its pattern describes.
+
+```hulk {id=checked-remainder}
+function even(x) => match (x % 2) {
+    Ok(?r) if r == 0 => true;
+    _ => false;
+};
+
+even(4)
+```
+
+The pattern `Ok(?r)` requires a checked remainder. Only the integer operation supplies one, so `x` and `r` both have type `Int`. The guard succeeds and the call returns `{{case.checked-remainder.1.value}}`. The second arm covers every other outcome.

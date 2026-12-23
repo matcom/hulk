@@ -122,7 +122,7 @@ The call supplies one argument for two parameters. HULK rejects it before readin
 
 ## Inferring parameter types
 
-HULK combines the requirements of every use of a parameter in the body with those of the declared result. Each unannotated parameter must have a unique type before HULK applies the default to integer literals that depend on it.
+Each function has one signature throughout the program. HULK combines the constraints from its body, annotations and every call, including calls in unused functions. Each parameter must have a unique type before an otherwise unconstrained integer literal defaults to `Number`.
 
 ```hulk {id=infer-half}
 function half(x) => x / 2;
@@ -138,7 +138,31 @@ function next(x) => x + 1;
 next(5)
 ```
 
-Both `Int` and `Number` support addition. The literal `1` fits either type. HULK needs a unique type for the parameter before it checks the call. Here the declaration needs an annotation.
+Both `Int` and `Number` support addition. The literals `1` and `5` fit either type. HULK reports `ambiguous_parameter` because both signatures satisfy the whole program.
+
+```hulk {id=decimal-next}
+function next(x) => x + 1;
+
+next(5.0)
+```
+
+The decimal point fixes the argument at `Number`. The parameter and both operands of the addition have that type. The result is `{{case.decimal-next.1.value}}`.
+
+```hulk {id=context-next}
+function next(x) => x + 1;
+
+let n = 5, result: Int = next(n) in result
+```
+
+The annotation on `result` requires integer addition in `next`. That fixes `x` at `Int`, so `n` and its initializer also have type `Int`. The program returns the integer `{{case.context-next.1.value}}`.
+
+```hulk {id=conflicting-next}
+function next(x) => x + 1;
+
+{ next(5.0); let result: Int = next(5) in result }
+```
+
+The first call requires a `Number` parameter. The second requires an `Int` result and therefore an `Int` parameter. No signature satisfies both calls. HULK reports `operand_type` before either call runs.
 
 ```hulk {id=exact-next}
 function next(x: Int) => x + 1;
@@ -170,7 +194,7 @@ Division requires `Number`, so both the addition and the division operate on num
 
 ## Passing a value with a known type
 
-A parameter can determine the type of a literal in the call. It cannot change the type of a binding that already exists.
+A parameter can determine the type of a literal through a binding.
 
 ```hulk {id=bound-number}
 function next(x: Int) => x + 1;
@@ -178,7 +202,7 @@ function next(x: Int) => x + 1;
 let n = 5 in next(n)
 ```
 
-The initializer has no expected type, so `n` has type `Number`. HULK rejects the call. The expression `let n: Int = 5 in next(n)` returns `6`.
+The parameter requires `Int`, so the initializer supplies the integer `5`. The call returns `{{case.bound-number.1.value}}`.
 
 An explicit conversion produces an integer argument while `n` retains its type.
 
@@ -190,7 +214,7 @@ let n = 5.0 in next(Int(n)!)
 
 The conversion returns `Ok(5)`. Extraction supplies the integer `5` and the call returns `{{case.converted-argument.1.value}}`. With `5.5`, the conversion returns `Err(Fractional)` and the extraction stops execution before the body runs.
 
-The signature of a function is fixed at its declaration. Neither the arguments nor the expected type of a call change that signature.
+A requirement on a call can reach a literal in the function body.
 
 ```hulk {id=fixed-result}
 function one() => 1;
@@ -198,7 +222,7 @@ function one() => 1;
 let n: Int = one() in n
 ```
 
-The literal in the body defaults to `Number`. The binding requires `Int`, so HULK rejects the program.
+The annotation on `n` requires an `Int` result from `one`. Its body supplies the integer `{{case.fixed-result.1.value}}`.
 
 ## Recursion
 
