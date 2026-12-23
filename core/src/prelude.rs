@@ -2,8 +2,9 @@ use crate::{Arm, Data, Expr, Function, Program, Type, Value};
 use Expr::{Construct, Lambda, Match, Ref};
 use Type::Var;
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub enum Constant {
-    Number(f64),
+    Number(#[serde(with = "crate::binary64")] f64),
     Text(String),
 }
 
@@ -25,7 +26,8 @@ impl Constant {
 
 pub(crate) const OPAQUE: [&str; 2] = ["Number", "String"];
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Native {
     Add,
     Sub,
@@ -116,10 +118,10 @@ impl Native {
         }
     }
 
-    pub(crate) fn apply<'a>(self, args: &[Value<'a>]) -> Value<'a> {
+    pub(crate) fn apply<'a>(self, args: &[Value<'a>]) -> Result<Value<'a>, String> {
         use Value::{Number, Tag, Text};
         let boolean = |value| Tag(if value { "True" } else { "False" }, [].into());
-        match (self, args) {
+        Ok(match (self, args) {
             (Neg, [Number(x)]) => Number(-x),
             (Sub, [Number(x), Number(y)]) => Number(x - y),
             (Mul, [Number(x), Number(y)]) => Number(x * y),
@@ -136,8 +138,8 @@ impl Native {
             (ShowNumber, [Number(x)]) => Text(show_number(*x).into()),
             (Quote, [Text(s)]) => Text(quote(s).into()),
             (Concat, [Text(x), Text(y)]) => Text(format!("{x}{y}").into()),
-            _ => unreachable!("checked native signature"),
-        }
+            _ => return Err("invalid native arguments".into()),
+        })
     }
 }
 

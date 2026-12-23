@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::rc::Rc;
 
-type Env<'a> = Rc<HashMap<&'a str, Value<'a>>>;
+pub(crate) type Env<'a> = Rc<HashMap<&'a str, Value<'a>>>;
 
 #[derive(Clone)]
 pub enum Value<'a> {
@@ -40,37 +40,41 @@ enum Task<'a> {
 impl<'a> Program {
     pub fn evaluate(&'a self) -> Result<Value<'a>, String> {
         self.check()?;
-        Ok(self.start())
+        self.start()
     }
 
-    fn start(&'a self) -> Value<'a> {
+    pub(crate) fn start(&'a self) -> Result<Value<'a>, String> {
         self.machine(vec![Task::Eval(&self.entry, Env::default())], vec![])
     }
 
-    fn lookup(&'a self, n: &str, env: &Env<'a>) -> Value<'a> {
+    fn lookup(&'a self, n: &str, env: &Env<'a>) -> Result<Value<'a>, String> {
         if let Some(v) = env.get(n) {
-            return v.clone();
+            return Ok(v.clone());
         }
         if let Some(f) = self.function(n) {
-            return Value::Closure(&f.inputs, &f.body, Env::default());
+            return Ok(Value::Closure(&f.inputs, &f.body, Env::default()));
         }
         if let Some(p) = &self.prelude {
             if let Some((_, c)) = p.constants.iter().find(|(k, _)| k == n) {
-                return c.value();
+                return Ok(c.value());
             }
             if let Some(op) = NATIVES.iter().find(|op| op.name() == n) {
-                return Value::Native(*op);
+                return Ok(Value::Native(*op));
             }
         }
-        unreachable!("checked reference")
+        Err(format!("missing capture {n}"))
     }
 
-    fn machine(&'a self, mut tasks: Vec<Task<'a>>, mut stack: Vec<Value<'a>>) -> Value<'a> {
+    fn machine(
+        &'a self,
+        mut tasks: Vec<Task<'a>>,
+        mut stack: Vec<Value<'a>>,
+    ) -> Result<Value<'a>, String> {
         use Task::*;
         while let Some(task) = tasks.pop() {
             match task {
                 Eval(expr, env) => match expr {
-                    Expr::Ref(n, _) => stack.push(self.lookup(n, &env)),
+                    Expr::Ref(n, _) => stack.push(self.lookup(n, &env)?),
                     Expr::Lambda(params, _, body) => stack.push(Value::Closure(params, body, env)),
                     Expr::Apply(f, args) => {
                         tasks.push(Apply(args.len()));
@@ -89,13 +93,13 @@ impl<'a> Program {
                 Apply(count) => {
                     let args = stack.split_off(stack.len() - count);
                     match stack.pop() {
-                        Some(Value::Closure(params, body, mut local)) => {
+                        Some(Value::Closure(params, body, mut local)) if params.len() == count => {
                             Rc::make_mut(&mut local)
                                 .extend(params.iter().map(|(n, _)| n.as_str()).zip(args));
                             tasks.push(Eval(body, local));
                         }
-                        Some(Value::Native(op)) => stack.push(op.apply(&args)),
-                        _ => unreachable!("checked callee"),
+                        Some(Value::Native(op)) => stack.push(op.apply(&args)?),
+                        _ => return Err("invalid callee".into()),
                     }
                 }
                 Construct(n, count) => {
@@ -104,10 +108,13 @@ impl<'a> Program {
                 }
                 Select(arms, mut local) => {
                     let Some(Value::Tag(n, fields)) = stack.pop() else {
-                        unreachable!("checked subject")
+                        return Err("invalid subject".into());
                     };
-                    let Some(Arm(_, names, body)) = arms.iter().find(|arm| arm.0 == n) else {
-                        unreachable!("exhaustive match")
+                    let Some(Arm(_, names, body)) = arms
+                        .iter()
+                        .find(|arm| arm.0 == n && arm.1.len() == fields.len())
+                    else {
+                        return Err("invalid constructor".into());
                     };
                     Rc::make_mut(&mut local)
                         .extend(names.iter().map(String::as_str).zip(fields.iter().cloned()));
@@ -119,7 +126,7 @@ impl<'a> Program {
             unreachable!("missing result")
         };
         debug_assert!(stack.is_empty());
-        value
+        Ok(value)
     }
 
     /// Check the entire linked program before touching any device.
@@ -129,17 +136,27 @@ impl<'a> Program {
         out: &'b mut dyn Write,
         err: &'b mut dyn Write,
     ) -> Result<Value<'a>, ExecutionError> {
-        use Value::{Tag, Text};
         let ty = self.check().map_err(ExecutionError::Static)?;
         if self.prelude.is_none() || !matches!(ty,Type::Data(n,_) if n=="IO") {
             return Err(ExecutionError::Static(
                 "execution requires Prelude IO[A]".into(),
             ));
         }
-        let mut action = self.start();
+        let action = self.start().map_err(ExecutionError::Static)?;
+        self.perform(action, input, out, err)
+    }
+
+    pub(crate) fn perform<'b>(
+        &'a self,
+        mut action: Value<'a>,
+        input: &mut dyn BufRead,
+        out: &'b mut dyn Write,
+        err: &'b mut dyn Write,
+    ) -> Result<Value<'a>, ExecutionError> {
+        use Value::{Tag, Text};
         loop {
             let Tag(tag, fields) = action else {
-                unreachable!("checked IO value")
+                return Err(ExecutionError::Static("invalid IO value".into()));
             };
             action = match (tag, &*fields) {
                 ("Done", [value]) => return Ok(value.clone()),
@@ -158,8 +175,11 @@ impl<'a> Program {
                         Tag("Some", [Text(line.into())].into())
                     };
                     self.machine(vec![Task::Apply(1)], vec![k.clone(), option])
+                        .map_err(ExecutionError::Static)?
                 }
-                ("Write", [Tag(channel, _), Text(s), k]) => {
+                ("Write", [Tag(channel, fields), Text(s), k])
+                    if fields.is_empty() && matches!(*channel, "Stdout" | "Stderr") =>
+                {
                     let dest = if *channel == "Stdout" {
                         &mut *out
                     } else {
@@ -168,8 +188,9 @@ impl<'a> Program {
                     writeln!(dest, "{s}")?;
                     dest.flush()?;
                     self.machine(vec![Task::Apply(0)], vec![k.clone()])
+                        .map_err(ExecutionError::Static)?
                 }
-                _ => unreachable!("checked Prelude action"),
+                _ => return Err(ExecutionError::Static("invalid action".into())),
             };
         }
     }

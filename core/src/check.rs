@@ -64,6 +64,11 @@ impl Program {
     }
 
     pub fn check(&self) -> Result<Type> {
+        self.check_with(&mut |_| {})
+    }
+
+    /// Visit entry types in postorder. The versioned Prelude is checked separately.
+    pub(crate) fn check_with(&self, visit: &mut impl FnMut(&Type)) -> Result<Type> {
         let mut globals = HashSet::new();
         let mut register = |name: &str| {
             if globals.insert(name.to_owned()) {
@@ -100,11 +105,11 @@ impl Program {
         }
         for f in self.functions() {
             let scope = f.inputs.iter().cloned().collect();
-            self.infer(&f.body, &scope, &f.params)
+            self.infer(&f.body, &scope, &f.params, &mut |_| {})
                 .and_then(|actual| require(&f.result, &actual))
                 .map_err(|why| format!("in {}: {why}", f.name))?;
         }
-        self.infer(&self.entry, &Scope::new(), &[])
+        self.infer(&self.entry, &Scope::new(), &[], visit)
     }
 
     fn signature(&self, inputs: &Params, result: &Type, vars: &[String]) -> Result<()> {
@@ -144,15 +149,29 @@ impl Program {
         }
     }
 
-    fn infer(&self, expr: &Expr, scope: &Scope, vars: &[String]) -> Result<Type> {
+    fn infer(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+        vars: &[String],
+        visit: &mut dyn FnMut(&Type),
+    ) -> Result<Type> {
         // A shallow source block can expand to several nested continuations.
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-            self.infer_node(expr, scope, vars)
+            let ty = self.infer_node(expr, scope, vars, visit)?;
+            visit(&ty);
+            Ok(ty)
         })
     }
 
-    fn infer_node(&self, expr: &Expr, scope: &Scope, vars: &[String]) -> Result<Type> {
-        let infer = |e| self.infer(e, scope, vars);
+    fn infer_node(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+        vars: &[String],
+        visit: &mut dyn FnMut(&Type),
+    ) -> Result<Type> {
+        let mut infer = |e| self.infer(e, scope, vars, visit);
         match expr {
             Expr::Ref(n, args) => {
                 for a in args {
@@ -185,7 +204,7 @@ impl Program {
                 self.signature(inputs, result, vars)?;
                 let mut local = scope.clone();
                 local.extend(inputs.iter().cloned());
-                require(result, &self.infer(body, &local, vars)?)?;
+                require(result, &self.infer(body, &local, vars, visit)?)?;
                 Ok(Type::arrow(
                     inputs.iter().map(|(_, t)| t.clone()).collect(),
                     result.clone(),
@@ -241,7 +260,7 @@ impl Program {
                             .cloned()
                             .zip(fields.iter().map(|t| subst(t, &d.params, &args))),
                     );
-                    let t = self.infer(body, &local, vars)?;
+                    let t = self.infer(body, &local, vars, visit)?;
                     if let Some(prev) = &result {
                         require(prev, &t)?;
                     }
