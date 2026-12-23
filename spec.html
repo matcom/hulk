@@ -108,7 +108,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p>Simple programs and verified concurrent programs follow the same rules. The compiler infers types and lifetimes where possible. Declared guarantees are binding.</p></div>
 <details class="guide" id="remaining"><summary>Remaining decisions</summary>
 <p>The appendices record the formal rules as each feature enters the book. The reference compiler checks the examples. Where a rule leaves room for a choice, its implementation illustrates one possible choice.</p>
-<p><strong>Appendices.</strong> <a href="#q0a">Core and effects</a> · <a href="#q0b">Generalization</a> · <a href="#q0c">Numeric types</a></p>
+<p><strong>Extensions.</strong> <a href="#q0a">Effects</a> · <a href="#q0b">Generalization</a> · <a href="#q0c">Numeric types</a></p>
 <p><strong>01 · Programs.</strong> <a href="#q1a">Tokens</a> · <a href="#q1b">Grouping expressions</a> · <a href="#q1c">Built-in values</a> · <a href="#q1d">Modules and library</a></p>
 <p><strong>02 · Functions.</strong> <a href="#q2c">Inference and exports</a> · <a href="#q2d">Closures</a></p>
 <p><strong>03 · Data.</strong> <a href="#q3c">Type compatibility and generics</a> · <a href="#q3d">Failures</a> · <a href="#q3f">Ownership</a></p>
@@ -138,11 +138,10 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <pre><span class="key">function</span> identity(x) =&gt; x;
 { identity(<span class="key">true</span>); identity(<span class="str">"hello"</span>); }</pre>
 <p>The inferred signature is <code>∀T. T → T</code>. The first call returns <code>true</code> and the second returns <code>"hello"</code>. A single binding of the result of a call still holds one value. A conflict over its type must identify the incompatible requirements and their source locations.</p>
-<p><strong>HULK Core.</strong> A translation into a pure functional language defines the meaning of source programs. HULK retains assignment, loops and input and output. Strict operators translate to applications of typed functions. For example, the average above becomes <code>_div(_add(80, 90), 2)</code> in illustrative Core notation and evaluates to <code>85</code>. The names stand for native operations with declared signatures.</p>
-<p>The translation preserves values, evaluation order, failure and the observable sequence of effects. In <code>false &amp; debug(true)</code> the right operand is checked but never evaluated. The result is <code>false</code> and there is no trace. A strict two-argument call would produce a trace. A loop returns its last body value, or <code>()</code> after zero iterations. A write that precedes a failing extraction remains visible.</p>
-<p class="direction"><strong>Every current chapter is provisional.</strong> Any part of the language described in the chapters may change as HULK Core takes shape. Publication, examples, passing tests and the behavior of the reference compiler impose no compatibility requirements. Only rules explicitly adopted in the normative appendices are canonical. For example, the published chapter on functions still permits partial annotations and requires a single concrete signature per function.</p>
+<p class="direction"><strong>Normative · Appendix A. HULK Core.</strong> The definition in <code>spec/appendices/core.md</code> governs the pure functional language. Every other HULK feature is a syntactic extension. Its translation resolves inference and any additional checks before the Core checker verifies the explicit program. The questions below concern that translation.</p>
+<p><strong>Every numbered chapter is provisional.</strong> The source language may change. Publication, passing tests and reference compiler behavior impose no compatibility requirements on Core. For example, the chapter on functions still permits partial annotations and requires a single concrete signature per function.</p>
 </div>
-<p class="q" id="q0a"><b>0a</b>Which Core forms express sequencing, input, output and failure?</p>
+<p class="q" id="q0a"><b>0a</b>How do sequencing, input, output and failure translate to Core values, and how does the runtime interpret those values?</p>
 <p class="q" id="q0b"><b>0b</b>How are recursive groups generalized? Which constraints can appear in an inferred signature?</p>
 <p class="q" id="q0c"><b>0c</b>Which numeric types and defaults apply to literals? How do native signatures relate operand and result types for checked arithmetic?</p>
 </section>
