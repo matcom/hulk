@@ -25,6 +25,7 @@ a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
 nav{display:grid;grid-template-columns:repeat(3,1fr);margin:1rem 0 .6rem;gap:.15rem .9rem}
 nav a{padding:.32rem 0;border-top:1px solid var(--rule)}
+nav a[href="#appendices"]{grid-column:1/-1}
 .bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:.2rem;padding:.4rem 0;background:white;border-bottom:1px solid var(--rule)}
 .bar a{margin-left:auto;padding:.45rem 0}
 button{color:var(--muted);background:none;cursor:pointer;border:none;padding:.48rem .7rem;border-radius:.32rem}
@@ -83,6 +84,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <small>HULK · Working draft</small>
 <h1>Language specification</h1>
 <nav aria-label="Contents">
+<a href="#appendices">Programming HULK · Chapters and appendices</a>
 <a href="#programs">01 · Programs &amp; values</a>
 <a href="#control">02 · Functions &amp; control</a>
 <a href="#data">03 · Data &amp; ownership</a>
@@ -104,8 +106,9 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p>The specification covers the six areas below. Foreign-language interoperability is out of scope. Each compiler ships a minimal <code>builtin.hulk</code> for essential operations such as I/O, concurrency and exclusive ownership. Higher-level utilities live in ordinary HULK modules.</p>
 <div class="direction"><strong>One language · inference by default</strong>
 <p>Simple programs and verified concurrent programs follow the same rules. The compiler infers types and lifetimes where possible. Declared guarantees are binding.</p></div>
-<details class="guide" id="remaining"><summary>Remaining decisions · six sections</summary>
-<p>Show how to write each construct and explain what the example does. Include a failure case when it helps distinguish valid code from a mistake. The reference implementation is where the language will be formalized.</p>
+<details class="guide" id="remaining"><summary>Remaining decisions</summary>
+<p>The appendices record the formal rules as each feature enters the book. The reference compiler checks the examples. Where a rule leaves room for a choice, its implementation illustrates one possible choice.</p>
+<p><strong>Appendices.</strong> <a href="#q0a">Core and effects</a> · <a href="#q0b">Generalization</a> · <a href="#q0c">Numeric types</a></p>
 <p><strong>01 · Programs.</strong> <a href="#q1a">Tokens</a> · <a href="#q1b">Grouping expressions</a> · <a href="#q1c">Built-in values</a> · <a href="#q1d">Modules and library</a></p>
 <p><strong>02 · Functions.</strong> <a href="#q2c">Inference and exports</a> · <a href="#q2d">Closures</a></p>
 <p><strong>03 · Data.</strong> <a href="#q3c">Type compatibility and generics</a> · <a href="#q3d">Failures</a> · <a href="#q3f">Ownership</a></p>
@@ -121,6 +124,28 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p><strong>Compatibility.</strong> Current rules for <code>let mut</code>, aliases, iterators, immutable vectors and data patterns take precedence. The historical <code>repeat</code> guard ran once at zero, so the example uses <code>left &gt; 0</code>.</p></details>
 <p class="guide">Spec contains the agreed behavior. Open lists the remaining questions. Examples marked provisional are still under discussion.</p>
 </aside>
+<section id="appendices">
+<h2>Chapters and appendices</h2>
+<div class="overview">
+<small>Agreed · Programming HULK</small>
+<p>The chapters follow the concepts a programmer needs. The normative appendices grow alongside them. The six sections below group the working notes by subject.</p>
+</div>
+<div class="rule">
+<p><em>Programming HULK</em> introduces each feature when a reader can understand its behavior from familiar ideas. A loop can appear before recursion even if its translation uses a recursive function. The chapter explains when the loop stops and what value it produces. A reader can use it without knowing how a compiler represents it.</p>
+<p>Each feature extends the relevant normative appendices in the same edition. A chapter gives examples of the rule, including the result or diagnostic. An appendix states the rule for all programs in its scope. The reference compiler exercises these examples. An implementation choice becomes a language requirement only when the specification adopts it.</p>
+<p><strong>Grammars.</strong> The lexical and syntactic grammars define the forms a program can take and how its parts group. In <code>(80 + 90) / 2</code> the parentheses make the sum the left operand of division. Without them, division binds first.</p>
+<p><strong>Type inference.</strong> A function has a type scheme. A concrete signature has no type parameters. A declaration gives the complete signature, including the result, or leaves the entire signature to inference. Local bindings can still carry annotations. The body and its dependencies determine the inferred scheme. Each independent call instantiates it afresh.</p>
+<pre><span class="key">function</span> identity(x) =&gt; x;
+{ identity(<span class="key">true</span>); identity(<span class="str">"hello"</span>); }</pre>
+<p>The inferred signature is <code>∀T. T → T</code>. The first call returns <code>true</code> and the second returns <code>"hello"</code>. A single binding of the result of a call still holds one value. A conflict over its type must identify the incompatible requirements and their source locations.</p>
+<p><strong>HULK Core.</strong> A translation into a pure functional language defines the meaning of source programs. HULK retains assignment, loops and input and output. Strict operators translate to applications of typed functions. For example, the average above becomes <code>_div(_add(80, 90), 2)</code> in illustrative Core notation and evaluates to <code>85</code>. The names stand for native operations with declared signatures.</p>
+<p>The translation preserves values, evaluation order, failure and the observable sequence of effects. In <code>false &amp; debug(true)</code> the right operand is checked but never evaluated. The result is <code>false</code> and there is no trace. A strict two-argument call would produce a trace. A loop returns its last body value, or <code>()</code> after zero iterations. A write that precedes a failing extraction remains visible.</p>
+<p class="direction"><strong>Every current chapter is provisional.</strong> Any part of the language described in the chapters may change as HULK Core takes shape. Publication, examples, passing tests and the behavior of the reference compiler impose no compatibility requirements. Only rules explicitly adopted in the normative appendices are canonical. For example, the published chapter on functions still permits partial annotations and requires a single concrete signature per function.</p>
+</div>
+<p class="q" id="q0a"><b>0a</b>Which Core forms express sequencing, input, output and failure?</p>
+<p class="q" id="q0b"><b>0b</b>How are recursive groups generalized? Which constraints can appear in an inferred signature?</p>
+<p class="q" id="q0c"><b>0c</b>Which numeric types and defaults apply to literals? How do native signatures relate operand and result types for checked arithmetic?</p>
+</section>
 <section id="programs">
 <h2><a href="#programs">01</a>Programs, values and modules</h2>
 <div class="overview">
@@ -221,7 +246,7 @@ pre,p,.q{break-inside:avoid}h1{font-size:23pt}
 <p>This returns <code>true</code>. HULK can infer the Boolean result from the comparison. Removing <code>: String</code> leaves the type of <code>s</code> unknown. Several types could have a <code>reversed</code> method, and the call below the declaration cannot settle which one the author meant.</p>
 <p><strong>Declaring and calling functions.</strong> Parentheses delimit the parameter list even when it is empty. A result annotation follows the list. An expression body starts with <code>=&gt;</code> and ends with a semicolon. A block body ends at its closing brace. A function without a result annotation takes its result type from its body. Each call supplies one argument per parameter and evaluates them once, left to right. The body runs only after every argument has produced a value. An extraction inside a function can halt execution at that site. Earlier reads and writes stand.</p>
 <p>Function names are unique in their module and parameter names are distinct within a function. A function cannot replace <code>print</code> or <code>debug</code>. HULK checks even unused bodies.</p>
-<details><summary>When a function needs an annotation</summary>
+<details><summary>Published edition · When a function needs an annotation</summary>
 <p>HULK collects constraints from all uses of each parameter in the body and from the declared result before defaulting dependent integer literals. Each unannotated parameter needs a unique type. Calling a function checks its signature and cannot specialize it. In <code>function next(x) =&gt; x + 1;</code>, both <code>Int</code> and <code>Number</code> fit, so the declaration is ambiguous. A result annotation of <code>Int</code> determines that <code>x</code> is an integer. In <code>function f(x) =&gt; { x + 1; x / 2 };</code>, division requires <code>Number</code> throughout.</p>
 <p>In <code>let y = x in y + 1</code>, the addition constrains <code>y</code>. It cannot reach back through the unannotated binding to determine the type of <code>x</code>.</p>
 <pre><span class="key">function</span> <span class="fn">even</span>(n: <span class="key">Number</span>) =&gt;

@@ -1,5 +1,35 @@
 # Programming HULK
 
+## Chapters and normative appendices
+
+Every current chapter is provisional, including its prose, syntax, typing
+rules, examples, expected results and diagnostics. Publication and passing
+tests establish agreement with a particular implementation. They impose no
+compatibility requirement on HULK Core. Only rules explicitly adopted in
+the normative appendices are canonical. When an adopted rule changes an
+example, revise the chapter, its expectations and the compiler together.
+
+The chapters follow the ideas a programmer needs to understand each feature.
+A reader can understand repetition before recursion, even when a compiler
+translates a loop into a recursive call. Each chapter explains the behavior
+first and then illustrates the syntax with programs and their observations.
+Compiler construction belongs in the separate compiler book.
+
+The [working specification](../spec.html#appendices) records agreed decisions
+and open questions between editions. As a feature enters the book, extend the
+relevant appendices with the rules it needs. The grammars define its syntax,
+the inference appendix defines how it acquires a type, and HULK Core defines
+its meaning by translation into a pure functional language. A chapter can
+link to these rules without requiring the reader to study them first.
+
+For example, the loop chapter shows what happens after zero iterations.
+The typing rule accounts for `Unit` alongside the body type. The Core
+translation preserves the final condition test and the value `()` when the
+body never runs. The same example checks that all three accounts agree.
+Open design alternatives stay in the working specification until settled.
+
+## Building and checking the book
+
 Run `make -C spec book` from the repository root with Rust and Scriptorium
 (including its PDF dependencies) installed. The [book workflow](../.github/workflows/book.yml)
 pins the renderer. The command tests the checker, builds the reference adapter,
