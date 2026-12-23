@@ -432,7 +432,7 @@ a.ref-fig::after, a.ref-aud::after {
 pre.output { white-space:pre-wrap; color:var(--muted); border-left:3px solid var(--brand); }
 .math-display { text-align:center; margin:4mm 0; }
 .math-display svg { max-width:100%; }
-:root{--rule:#e5e7eb;--mono-font:'JetBrains Mono';--accent-dark:#17483d;--ink:#1a1a1a;--heading-font:Inter;--body-font:'Source Serif 4';--audio-label:"Audio";--accent:#226454;--muted:#6b7280;--figure-label:"Figure";}
+:root{--accent-dark:#17483d;--mono-font:'JetBrains Mono';--rule:#e5e7eb;--heading-font:Inter;--body-font:'Source Serif 4';--accent:#226454;--figure-label:"Figure";--ink:#1a1a1a;--audio-label:"Audio";--muted:#6b7280;}
 code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
 @media print {
   body.document { font-size: 10pt; line-height: 1.35; }
@@ -620,10 +620,11 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div><div class="unit"><h3 id="guarantees-hold-when-promised">Guarantees hold when promised</h3>
 </div><div class="unit"><p>When a programmer requires a guarantee in advance, HULK must establish it before the program runs or reject the program and identify the unmet requirement. Deferring the decision until the program runs requires the programmer’s explicit consent. Giving HULK more time to establish a guarantee may allow it to accept more programs. It must never change the meaning of a program already accepted.</p>
 </div><div class="unit"><h2 id="how-to-read-this-book">How to read this book</h2>
+</div><div class="unit"><p>Every chapter in this edition is provisional. As the specification of HULK Core takes shape, any part of the language described here may change, including the syntax, the typing rules and the behavior of programs. The normative appendices will record the rules as they are adopted.</p>
 </div><div class="unit"><p><em>Programming HULK</em> describes the language from the point of view of someone writing programs in it. Each chapter builds on the preceding ones. The calculation of a class average introduces expressions and later illustrates how a name can stand for a result. Euclid’s algorithm first appears as a loop, then as a function and finally as a recursive definition.</p>
 </div><div class="unit"><p>The table of contents also supports reading by topic. The section on parameter inference in Chapter 4, for instance, relies on the rule for contextual typing in Chapter 3. The HTML edition links these sections directly.</p>
 </div><div class="unit"><p>The examples distinguish the value of a program from the text it prints. A program can calculate a result without displaying it. When a program fails, the explanation distinguishes an error detected before execution from one encountered after the program has already done some work.</p>
-</div><div class="unit"><p>The examples also serve as tests. Each build of the book checks the programs against the reference compiler, including the ones that HULK must reject. For a student building another compiler, these programs provide a starting point for comparison. The rule that accompanies each example explains which parts of the result another implementation must reproduce.</p>
+</div><div class="unit"><p>The examples also serve as tests. Each build checks that the reference compiler produces the results and diagnostics described in this edition. Students can use these observations to compare implementations.</p>
 </div><div class="pagebreak"></div><div class="unit"><h1 id="expressions">Expressions</h1>
 </div><div class="unit"><p>An <em>expression</em> is a computation that produces a value when it finishes normally. In HULK, a function body, a conditional, a loop or an entire program can be a single expression.</p>
 </div><div class="unit"><p>Optional declarations precede the <em>entry expression</em> of a program. The final semicolon is optional.</p>
