@@ -81,6 +81,7 @@ struct Model<'s, 'a> {
     flows: Vec<Flow>,
     sources: Vec<BTreeSet<View>>,
     calls: Vec<(usize, Span)>,
+    arguments: BTreeMap<Var, Vec<Node>>,
     rules: Vec<Rule<'s, 'a>>,
     digits: Vec<(usize, Var)>,
     sig: Signatures<'a>,
@@ -188,6 +189,7 @@ impl<'s, 'a> Model<'s, 'a> {
                 self.rules.push(if self.sig.entries[i].params[j].is_some() {
                     Rule::AnnotatedArgument(a, v, n.token.span, n.children[j].span)
                 } else {
+                    self.arguments.entry(v).or_default().push(a);
                     Rule::Same(a, v, n.token.span)
                 });
             }
@@ -333,7 +335,7 @@ impl<'s, 'a> Model<'s, 'a> {
 
     // Compute the least fixed point once. A cycle with no seed contributes
     // nothing. Payloads cannot themselves be constructors in this subset.
-    fn propagate_sources(&mut self, span: Span) -> Result<(), Diagnostic> {
+    fn propagate_sources(&mut self, span: Span) -> Result<Vec<bool>, Diagnostic> {
         self.sources.resize_with(self.flows.len(), BTreeSet::new);
         let mut users = vec![Vec::new(); self.flows.len()];
         let mut queue = std::collections::VecDeque::new();
@@ -372,7 +374,43 @@ impl<'s, 'a> Model<'s, 'a> {
                 }
             }
         }
-        Ok(())
+
+        // A parameter's choice stays a single slot. Only the grounding
+        // graph follows arguments into unannotated parameters. Otherwise
+        // returning an argument could invent a source for the very result
+        // that was passed in, or turn the parameter into a branch union.
+        for (i, flow) in self.flows.iter().enumerate() {
+            if let Flow::Slot(v) = flow
+                && let Some(args) = self.arguments.get(v)
+            {
+                for &arg in args {
+                    users[arg].push((i, None));
+                }
+            }
+        }
+        // Parameters that only forward one another can still be constrained
+        // by their bodies. Only paths from unannotated returns need evidence
+        // independent of those returns. Each pass visits each edge at most once.
+        let mut reach = |mut marked: Vec<bool>| -> Result<Vec<bool>, Diagnostic> {
+            let mut work: Vec<_> = (0..marked.len()).filter(|&i| marked[i]).collect();
+            while let Some(i) = work.pop() {
+                self.sys
+                    .charge(1 + users[i].len())
+                    .map_err(|_| limit(span))?;
+                for &(j, _) in &users[i] {
+                    if !std::mem::replace(&mut marked[j], true) {
+                        work.push(j);
+                    }
+                }
+            }
+            Ok(marked)
+        };
+        let mut depends = vec![false; users.len()];
+        for &n in &self.returns {
+            depends[n] = matches!(self.flows[n], Flow::Join(_));
+        }
+        let depends = reach(depends)?;
+        reach(depends.into_iter().map(|b| !b).collect())
     }
 
     fn inputs(&mut self, n: Node, span: Span) -> Result<Vec<View>, Diagnostic> {
@@ -438,9 +476,25 @@ impl<'s, 'a> Model<'s, 'a> {
 
     fn emit(&mut self, span: Span) -> Result<(), Diagnostic> {
         let mut rules = std::mem::take(&mut self.rules);
-        rules.sort_by_key(|r| matches!(r, Rule::Match(..)));
-        let mut first = true;
+        // Propagate the argument's own expression before imposing the
+        // parameter annotation. Otherwise an Int expectation could force
+        // the minus in -2.0 to Int and blame its operand or a later call.
+        let phase = |r: &Rule| match r {
+            Rule::AnnotatedArgument(..) => 1,
+            Rule::Match(..) => 2,
+            _ => 0,
+        };
+        rules.sort_by_key(phase);
+        let mut current = 0;
         for rule in rules {
+            if phase(&rule) != current {
+                current = phase(&rule);
+                match self.sys.propagate() {
+                    Ok(()) => {}
+                    Err(Failure::Conflict) => return Ok(()),
+                    Err(Failure::Limit) => return Err(limit(span)),
+                }
+            }
             match rule {
                 Rule::AnnotatedArgument(n, v, site, _) | Rule::Same(n, v, site) => {
                     let src = self.inputs(n, site)?;
@@ -451,7 +505,7 @@ impl<'s, 'a> Model<'s, 'a> {
                         && let Some(actual) = self.concrete(&src)
                     {
                         // Only annotated parameters have this rule. Their
-                        // domains are singletons before propagation.
+                        // domains are fixed by their declarations.
                         let expected = ty(self.sys.domains[v].trailing_zeros() as ValueId);
                         if !expected.accepts(&actual) {
                             self.sig.conflict = Some(crate::check::mismatch(
@@ -518,19 +572,6 @@ impl<'s, 'a> Model<'s, 'a> {
                     }
                 }
                 Rule::Match(n, arms, site) => {
-                    if first {
-                        first = false;
-                        if let Err(e) = self.sys.propagate() {
-                            if e == Failure::Limit {
-                                return Err(site.error(
-                                    "check",
-                                    "inference_limit",
-                                    "add an annotation",
-                                ));
-                            }
-                            return Ok(());
-                        }
-                    }
                     let src = self.inputs(n, span)?;
                     if let Some(t) = self.concrete(&src) {
                         let mut coverage = Coverage::default();
@@ -680,15 +721,26 @@ pub(crate) fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnosti
     m.locals.clear();
     m.visit(&module.root)?;
     let span = module.root.span;
-    m.propagate_sources(span)?;
-    for (i, &n) in m.returns.iter().enumerate() {
-        if m.sources[n].is_empty() {
-            return Err(module.functions[i].name.span.error(
-                "check",
-                "unknown_result",
-                "recursive return needs an annotation",
-            ));
-        }
+    let grounded = m.propagate_sources(span)?;
+    let unsupported = |i: usize| {
+        let n = m.returns[i];
+        m.sources[n].is_empty() || !grounded[n]
+    };
+    // Report the recursive definition rather than a forwarding helper
+    // whose result depends on the same cycle, in either declaration order.
+    let recursive = m.calls.iter().find_map(|&(i, site)| {
+        let body = module.functions[i].body.span;
+        (unsupported(i)
+            && body.start.offset <= site.start.offset
+            && site.end.offset <= body.end.offset)
+            .then_some(i)
+    });
+    if let Some(i) = recursive.or_else(|| (0..m.returns.len()).find(|&i| unsupported(i))) {
+        return Err(module.functions[i].name.span.error(
+            "check",
+            "unknown_result",
+            "recursive return needs an annotation",
+        ));
     }
     m.emit(span)?;
     let status = m.sys.solve();

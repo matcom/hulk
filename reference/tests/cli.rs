@@ -583,3 +583,38 @@ fn an_annotated_argument_identifies_the_bad_call() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn compound_arguments_are_checked_at_their_own_call() -> TestResult {
+    for (expr, ty) in [
+        ("-2.0", "Number"),
+        ("2.0+1.0", "Number"),
+        ("readLine()!", "String"),
+        ("1.0%2.0", "Number"),
+        ("(1.0+2.0)*2", "Number"),
+    ] {
+        for body in ["x+y", "x"] {
+            for (params, bad, good) in [
+                ("x,y:Int", format!("f(1,{expr})"), "f(1,2)"),
+                ("y:Int,x", format!("f({expr},1)"), "f(2,1)"),
+            ] {
+                for entry in [format!("{{{bad};{good}}}"), format!("{{{good};{bad}}}")] {
+                    let s = format!("function f({params})=>{body};{entry}");
+                    let d = &report(Some(s.as_bytes()), 1)?["diagnostics"][0];
+                    let call = s.find(&bad).ok_or("missing call")?;
+                    let arg = s.find(expr).ok_or("missing argument")?;
+                    assert_eq!(d["code"], "operand_type", "{s}");
+                    assert_eq!(d["span"]["start"]["offset"], call, "{s}");
+                    assert_eq!(d["span"]["end"]["offset"], call + 1);
+                    assert_eq!(d["expected"]["types"], json!(["Int"]), "{s}");
+                    assert_eq!(d["actual"].as_array().map(Vec::len), Some(1));
+                    let a = &d["actual"][0];
+                    assert_eq!(a["type"], ty);
+                    assert_eq!(a["span"]["start"]["offset"], arg);
+                    assert_eq!(a["span"]["end"]["offset"], arg + expr.len());
+                }
+            }
+        }
+    }
+    Ok(())
+}

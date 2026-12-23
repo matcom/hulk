@@ -644,3 +644,106 @@ fn arithmetic_needs_a_grounded_recursive_operand() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn forwarding_a_recursive_result_does_not_ground_it() -> TestResult {
+    for body in ["x", "let y=x in y", "debug(x)"] {
+        let id = format!("function id(x)=>{body};");
+        let f = "function f()=>id(f());";
+        for declarations in [format!("{id}{f}"), format!("{f}{id}")] {
+            for entry in [
+                "let n:Int=f() in n",
+                "let n:String=f() in n",
+                "function g():Number=>f();0",
+                "()",
+            ] {
+                let s = format!("{declarations}{entry}");
+                let d = compile(&s).err().ok_or_else(|| format!("accepted {s}"))?;
+                assert_eq!(d.code, "unknown_result", "{s}");
+                assert_eq!(&s[d.span.start.offset..d.span.end.offset], "f", "{s}");
+            }
+            for grounded in [
+                declarations.replace("id(x)", "id(x:Int)"),
+                declarations.replace("function f()", "function f():Int"),
+                format!("{declarations}function other()=>id(Int(2)!);"),
+                declarations.replace("=>id(f())", "=>if(true)1 else id(f())"),
+            ] {
+                let s = format!("{grounded}let n:Int=f() in n");
+                let doc = serde_json::to_value(compile(&s)?)?;
+                for func in doc["functions"].as_array().ok_or("missing functions")? {
+                    assert_eq!(func["result"], "Int", "{s}");
+                }
+            }
+        }
+    }
+    for s in [
+        "function id(x)=>x;function pass(y)=>id(y);function f()=>pass(f());let r:Int=f() in r",
+        "function id(x)=>-x;function f()=>id(f());let r:Int=f() in r",
+        "function id(x)=>x;function f()=>id(g());function g()=>f();let r:Int=g() in r",
+    ] {
+        assert_eq!(
+            compile(s)
+                .err()
+                .ok_or("accepted an unsupported cycle")?
+                .code,
+            "unknown_result",
+            "{s}"
+        );
+    }
+    // A parameter forwarded to itself is not a recursive return.
+    compile("function f(x)=>{x/2;if(true)x else f(x)};()")?;
+    check(
+        "function id(x)=>x;function f()=>if(true)1 else id(f());let n:Int=f() in n",
+        "Int",
+        "1",
+        "",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn operator_relations_can_determine_a_recursive_signature() -> TestResult {
+    // All entries evaluate only 0. No result depends on executing recursion.
+    for (op, annotation, expected) in [
+        ("%", "", "Number"),
+        ("%", ":Number", "Number"),
+        ("%", ":Int", "operand_type"),
+        ("+", "", "unknown_result"),
+        ("+", ":Number", "Number"),
+        ("+", ":Int", "Int"),
+    ] {
+        let f = format!("function f(){annotation}=>g(){op}g();");
+        let g = "function g()=>f();";
+        for s in [
+            format!("{}0", f.replace("g()", "f()")),
+            format!("{f}{g}0"),
+            format!("{g}{f}0"),
+        ] {
+            if matches!(expected, "unknown_result" | "operand_type") {
+                assert_eq!(
+                    compile(&s)
+                        .err()
+                        .ok_or_else(|| format!("accepted {s}"))?
+                        .code,
+                    expected,
+                    "{s}"
+                );
+            } else {
+                let doc = serde_json::to_value(compile(&s)?)?;
+                for func in doc["functions"].as_array().ok_or("missing functions")? {
+                    assert_eq!(func["result"], expected, "{s}");
+                    assert_eq!(func["body"]["type"], expected, "{s}");
+                }
+                check(&s, "Number", "0", "")?;
+            }
+        }
+    }
+    assert_eq!(
+        compile("function f()=>f();0")
+            .err()
+            .ok_or("accepted a circular result")?
+            .code,
+        "unknown_result"
+    );
+    Ok(())
+}
