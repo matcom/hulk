@@ -291,13 +291,14 @@ fn coverage_constrains_each_unknown_union_member() -> TestResult {
         )?;
         for arms in ["None=>0;_=>1;", "Some(?s) if s==\"\"=>0;_=>1;"] {
             let source = format!("{prefix}{{{arms}}}{suffix}");
-            assert_eq!(
-                compile(&source)
-                    .err()
-                    .ok_or("inferred ambiguous union member")?
-                    .code,
-                "ambiguous_parameter"
-            );
+            check(
+                &source,
+                "",
+                "Number",
+                if arms.starts_with("None") { "0" } else { "1" },
+                "",
+            )?;
+            ambiguous_without_call(&source)?;
         }
     }
     check(
@@ -724,6 +725,13 @@ fn matching_operands_constrain_all_ok_suppliers() -> TestResult {
                 assert_eq!(f["body"]["arms"][0]["pattern"]["argument"]["type"], "Int");
                 check(&format!("{decl}{call}"), "", "Number", value, "")?;
                 let ambiguous = decl.replace(equality, "true") + call;
+                // A bare x supplied by digits cannot be a Result. With
+                // two remainders either operand can supply Ok instead.
+                if left == "x" {
+                    check(&ambiguous, "", "Number", value, "")?;
+                    ambiguous_without_call(&ambiguous)?;
+                    continue;
+                }
                 assert_eq!(
                     compile(&ambiguous)
                         .err()
@@ -774,10 +782,8 @@ fn extraction_cannot_supply_a_constructor() -> TestResult {
     );
     check(&format!("{decl}f(readLine())"), "Ada\n", "Number", "1", "")?;
     let independent = decl.replace("x!", "readLine()") + "f(readLine())";
-    assert_eq!(
-        compile(&independent).err().ok_or("specialized x")?.code,
-        "ambiguous_parameter"
-    );
+    check(&independent, "Ada", "Number", "1", "")?;
+    ambiguous_without_call(&independent)?;
     Ok(())
 }
 
@@ -864,13 +870,14 @@ fn mutual_calls_forward_the_original_match_source() -> TestResult {
             "",
         )?;
         let independent = decl.replace("else g()", "else readLine()");
-        assert_eq!(
-            compile(&format!("{independent}()"))
-                .err()
-                .ok_or("used a call argument to fix x")?
-                .code,
-            "ambiguous_parameter"
-        );
+        check(
+            &format!("{independent}g()"),
+            "Ada",
+            "Number | Option<String>",
+            r#"Some("Ada")"#,
+            "",
+        )?;
+        compile(&format!("{independent}()"))?;
     }
     Ok(())
 }
@@ -889,15 +896,15 @@ fn let_preserves_extraction_outputs_without_specializing_the_initializer() -> Te
     let other = call.replace("true", "false");
     check(&other, "Ada\n", "Number", "0", "")?;
     empty_option(&other)?;
-    for src in [
-        call.replace("x!", "readLine()"),
-        "function f(x)=>let a=x! in a==\"\";()".into(),
-    ] {
-        assert_eq!(
-            compile(&src).err().ok_or("specialized initializer")?.code,
-            "ambiguous_parameter"
-        );
-    }
+    let direct = call.replace("x!", "readLine()");
+    check(&direct, "Ada", "Number", "1", "")?;
+    ambiguous_without_call(&direct)?;
+    let via_alias = r#"function f(x)=>let a=x! in a=="";()"#;
+    let tree = serde_json::to_value(compile(via_alias)?)?;
+    assert_eq!(
+        tree["functions"][0]["parameters"][0]["type"],
+        "Option<String>"
+    );
     Ok(())
 }
 
@@ -927,13 +934,8 @@ fn recursive_payloads_only_supply_their_possible_types() -> TestResult {
         check(&call, "Ada\n", result, r#"Some("Ada")"#, "")?;
         check(&call, "", result, "Ok(1)", "")?;
         let independent = call.replace("_=>();", "_=>readLine();");
-        assert_eq!(
-            compile(&independent)
-                .err()
-                .ok_or("ignored independent Option")?
-                .code,
-            "ambiguous_parameter"
-        );
+        check(&independent, "Ada", result, r#"Some("Ada")"#, "")?;
+        ambiguous_without_call(&independent)?;
     }
     Ok(())
 }
@@ -981,13 +983,8 @@ fn extraction_requires_the_same_concrete_sum_across_arms() -> TestResult {
         "operand_type"
     );
     let ambiguous = "function f(x,y)=>match(true){true=>x;false=>y;}!;f(readLine(),readLine())";
-    assert_eq!(
-        compile(ambiguous)
-            .err()
-            .ok_or("specialized extraction from arguments")?
-            .code,
-        "ambiguous_parameter"
-    );
+    check(ambiguous, "first\nsecond", "String", "first", "")?;
+    ambiguous_without_call(ambiguous)?;
     Ok(())
 }
 
@@ -1081,13 +1078,8 @@ fn projected_operands_must_agree_in_guards_and_bodies() -> TestResult {
                 )?;
             }
             let control = decl.replace(equality, "true") + "f(readLine(),div(2,1))";
-            assert_eq!(
-                compile(&control)
-                    .err()
-                    .ok_or("specialized a permutation")?
-                    .code,
-                "ambiguous_parameter"
-            );
+            check(&control, "", result, success, "")?;
+            ambiguous_without_call(&control)?;
         }
     }
     Ok(())
@@ -1150,13 +1142,8 @@ fn matching_extractions_constrain_both_source_parameters() -> TestResult {
         assert_eq!(error.code, "empty_option");
     }
     let control = "function f(x,y)=>match(if(true)x else y){Some(_) if true =>1;_=>0;};f(readLine(),readLine())";
-    assert_eq!(
-        compile(control)
-            .err()
-            .ok_or("specialized a constant guard")?
-            .code,
-        "ambiguous_parameter"
-    );
+    check(control, "line", "Number", "1", "")?;
+    ambiguous_without_call(control)?;
     let distinct = "function f(x,y){
         match(x){Err(?e)=>let a:ConversionError=e in ();Ok(_)=>();};
         match(y){Err(?e)=>let b:DivisionByZero=e in ();Ok(_)=>();};
@@ -1164,13 +1151,8 @@ fn matching_extractions_constrain_both_source_parameters() -> TestResult {
     } f(Int(2),div(4,2))";
     check(distinct, "", "Boolean", "true", "")?;
     let ambiguous = "function f(x,y)=>x! == y!;f(Int(2),div(4,2))";
-    assert_eq!(
-        compile(ambiguous)
-            .err()
-            .ok_or("specialized from the call")?
-            .code,
-        "ambiguous_parameter"
-    );
+    check(ambiguous, "", "Boolean", "true", "")?;
+    ambiguous_without_call(ambiguous)?;
     check("Int(2)! == div(4,2)!", "", "Boolean", "true", "")
 }
 
@@ -1212,25 +1194,18 @@ fn recursive_payload_constraints_reach_the_original_result_slots() -> TestResult
             let control = format!(
                 "function f(x,b:Boolean)=>if(b)x else match({subject}){{{tag}(?v)=>x;_=>x;}};f({arg},false)"
             );
-            assert_eq!(
-                compile(&control)
-                    .err()
-                    .ok_or("specialized an unconstrained payload")?
-                    .code,
-                "ambiguous_parameter"
-            );
+            check(&control, "", sum, value, "")?;
+            ambiguous_without_call(&control)?;
         }
     }
     for source in [
         "function f(x,b:Boolean)=>if(b)x else match(f(x,true)){Ok(?v)=>let a=v in let r:Range=a in x;_=>x;};()",
         "function g(y)=>y;function f(x)=>match(g(x)){Ok(?v)=>let a:Range=v in x;_=>x;};()",
     ] {
+        let tree = serde_json::to_value(compile(source)?)?;
         assert_eq!(
-            compile(source)
-                .err()
-                .ok_or("constrained an independent source")?
-                .code,
-            "ambiguous_parameter"
+            tree["functions"][0]["parameters"][0]["type"],
+            "Result<Range, ZeroStep>"
         );
     }
     Ok(())
@@ -1351,5 +1326,37 @@ fn mutual_remainder_can_forward_a_payload_through_another_helper() -> TestResult
         compile(&format!("{decl}()"))?;
         check(&format!("{decl}f(3,false)"), "", "Int", "3", "")?;
     }
+    Ok(())
+}
+
+fn ambiguous_without_call(source: &str) -> TestResult {
+    let (head, _) = source.rsplit_once(";f(").ok_or("missing entry call")?;
+    let d = compile(&format!("{head};()"))
+        .err()
+        .ok_or_else(|| format!("unique without call: {head}"))?;
+    assert_eq!(d.code, "ambiguous_parameter", "{source}");
+    Ok(())
+}
+
+#[test]
+fn integer_pattern_uses_number_only_when_the_subject_contains_it() -> TestResult {
+    // Adjacent integers above 2^53 round to the same binary64 value.
+    // They remain distinct with Int. Both patterns must be useful.
+    let decl = "function f(x)=>match(x){9007199254740992=>0;9007199254740993=>1;_=>2;};";
+    check(&format!("{decl}f(9007199254740993)"), "", "Number", "1", "")?;
+    let mixed = decl.replace("match(x)", "match(if(true)x else Int(0)!)");
+    let d = compile(&format!("{mixed}()"))
+        .err()
+        .ok_or("chose an unrelated type")?;
+    assert_eq!(d.code, "ambiguous_parameter");
+    assert!(!d.message.contains("Number"));
+    assert!(d.message.contains("Int, String"));
+    check(
+        &format!("{mixed}f(9007199254740993)"),
+        "",
+        "Number",
+        "1",
+        "",
+    )?;
     Ok(())
 }

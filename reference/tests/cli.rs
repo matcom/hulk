@@ -435,8 +435,88 @@ fn independent_requirements_do_not_hide_an_inconsistent_triangle() -> TestResult
         ] {
             let source = format!("function f({params}){{{body}}}()");
             let doc = report(Some(source.as_bytes()), 1)?;
-            assert_eq!(doc["diagnostics"][0]["code"], "ambiguous_parameter");
+            // Each edge needs opposite remainder overloads. An odd cycle
+            // cannot satisfy that constraint, even with independent pairs.
+            assert_eq!(doc["diagnostics"][0]["code"], "operand_type");
+            assert!(doc.get("program").is_none());
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn one_signature_for_all_calls_and_all_aliases() -> TestResult {
+    let decl = "function next(x)=>x+1;";
+    for (entry, expected) in [
+        ("next(5.0)", "Number"),
+        ("let n=5,r:Int=next(n) in r", "Int"),
+        ("let n=9007199254740993,r:Int=next(n) in r", "Int"),
+    ] {
+        let doc = report(Some(format!("{decl}{entry}").as_bytes()), 0)?;
+        let f = &doc["program"]["functions"][0];
+        assert_eq!(f["parameters"][0]["type"], expected);
+        assert_eq!(f["result"], expected);
+        assert_eq!(f["body"]["children"][1]["type"], expected);
+        assert_eq!(doc["program"]["root"]["type"], expected);
+    }
+    let conflict =
+        "function unused(y)=>y;\nfunction next(x)=>x+1;\n{next(5.0);\nlet r:Int=next(5) in r}";
+    let doc = report(Some(conflict.as_bytes()), 1)?;
+    let d = &doc["diagnostics"][0];
+    assert_eq!(d["code"], "operand_type");
+    assert_eq!(d["span"]["start"]["line"], 4);
+    let message = d["message"].as_str().ok_or("missing message")?;
+    for site in ["next declared at 2:10", "call at 3:2", "call at 4:11"] {
+        assert!(message.contains(site), "{message}");
+    }
+    for entry in ["next(5)", "()"] {
+        let doc = report(Some(format!("{decl}{entry}").as_bytes()), 1)?;
+        let d = &doc["diagnostics"][0];
+        assert_eq!(d["code"], "ambiguous_parameter");
+        assert_eq!(d["span"]["start"]["column"], 15);
+        assert!(
+            d["message"]
+                .as_str()
+                .is_some_and(|s| s.ends_with("Number, Int"))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn equivalence_preserves_choices_and_dense_graphs_hit_the_limit() -> TestResult {
+    // Every pair needs at least one Option. Choosing Option for all
+    // other parameters permits every concrete type for the first.
+    for n in [5, 18] {
+        let names: Vec<_> = (0..n).map(|i| format!("x{i}")).collect();
+        let mut edges = Vec::new();
+        for (i, x) in names.iter().enumerate() {
+            for y in &names[..i] {
+                edges.push(format!("match(if(true){x} else {y}){{None=>1;_=>0;}}"));
+            }
+        }
+        let source = format!("function f({}){{{}}}()", names.join(","), edges.join(";"));
+        let doc = report(Some(source.as_bytes()), 1)?;
+        let d = &doc["diagnostics"][0];
+        if n == 5 {
+            assert_eq!(d["code"], "ambiguous_parameter");
+            assert_eq!(
+                d["message"],
+                "annotate x0: supported types are Number, Int, String, Boolean, Unit, Option<String>, Range, Result<Int, ConversionError>, Result<Int, DivisionByZero>, Result<Range, ZeroStep>, ConversionError, DivisionByZero, ZeroStep"
+            );
+        } else {
+            assert_eq!(d["code"], "inference_limit");
+        }
+        let annotated = source.replacen(
+            &names.join(","),
+            &names
+                .iter()
+                .map(|x| format!("{x}:Option<String>"))
+                .collect::<Vec<_>>()
+                .join(","),
+            1,
+        );
+        report(Some(annotated.as_bytes()), 0)?;
     }
     Ok(())
 }

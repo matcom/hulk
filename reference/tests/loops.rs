@@ -250,13 +250,43 @@ fn stop_only_at_extraction_and_preserve_earlier_effects() -> TestResult {
 }
 
 #[test]
+fn integer_context_reaches_loop_inputs_and_bodies() -> TestResult {
+    check(
+        "for (i in range(0, (5 % 2)!)) print(i)",
+        "Unit",
+        "()",
+        "0\n",
+        "",
+    )?;
+    check(
+        "let r = 5 % 3 in for (i in range(0,r!)) print(i)",
+        "Unit",
+        "()",
+        "0\n1\n",
+        "",
+    )?;
+    check(
+        "for (i in range(0, let x = 1 in x)) print(i)",
+        "Unit",
+        "()",
+        "0\n",
+        "",
+    )?;
+    check("let n = 1 in range(0,n)", "Range", "Range(0, 1, 1)", "", "")?;
+    check(
+        "let mut due: Int = 0 in for (h in range(0,0)) let rate = if (h <= 2) 10 else 15 in due := due + rate",
+        "Int | Unit",
+        "()",
+        "",
+        "",
+    )?;
+    Ok(())
+}
+#[test]
 fn static_rejections_precede_any_effects() -> TestResult {
     for source in [
         "let first: Int = 40 in (for (ticket in range(first, first+2)) {print(ticket); ticket}) + 1",
         "let n: Int = for (k in range(0,1)) debug(k) in print(n)",
-        "for (i in range(0, (5 % 2)!)) print(i)",
-        "let r = 5 % 3 in for (i in range(0,r!)) print(i)",
-        "for (i in range(0, let x = 1 in x)) print(i)",
         "for (i in range(1,2)) i / i",
         "for (i in range(1,2)) i ^ i",
         "for (i in range(1,2,1)) i",
@@ -265,8 +295,6 @@ fn static_rejections_precede_any_effects() -> TestResult {
         "range(0, 2.0)",
         "range(1e0, 2)",
         "let mut n: Int = 1 in n := 1.0",
-        "let n = 1 in range(0,n)",
-        "let mut due: Int = 0 in for (h in range(0,0)) let rate = if (h <= 2) 10 else 15 in due := due + rate",
     ] {
         let d = compile(source)
             .err()

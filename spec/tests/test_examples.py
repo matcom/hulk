@@ -105,9 +105,24 @@ class BookAdapter(unittest.TestCase):
         for copies, shared in [(1, ["a"]), (2, []), (2, ["a"])]:
             wide = match_slots(xs + shared, "None=>1;_=>0;")
             cases.append((xs + ys + list("abcd"), comparisons * copies + [wide] + triples))
+        # Each pair needs an Option and one value for the wildcard.
+        # Each exhaustive triple needs Option, Unit and Boolean. Enumerate
+        # these classes independently of the compiler, including controls
+        # with the last constraint removed.
+        from itertools import product
+        for width, edges in [(2, ["ab", "bc", "ca"]), (3, ["abc", "abd", "acd"])]:
+            def solutions(groups):
+                return sum(all(len({values[ord(v)-97] for v in group}) == width
+                               for group in groups)
+                           for values in product(range(width), repeat=width+1))
+            self.assertEqual(solutions(edges), 0)
+            self.assertGreater(solutions(edges[:-1]), 1)
+        cases = [(params, body, "operand_type") for params, body in cases]
+        cases += [(list("abc"), triangle[:-1], "ambiguous_parameter"),
+                  (list("abcd"), triples[:-1], "ambiguous_parameter")]
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "case.hulk"
-            for params, body in cases:
+            for params, body, code in cases:
                 source = "function z(" + ",".join(params) + "){" + ";".join(body) + "}()"
                 path.write_text(source)
                 for mode in ("compile", "run", "adapter"):
@@ -118,15 +133,15 @@ class BookAdapter(unittest.TestCase):
                                                 text=True, timeout=1)
                         self.assertEqual(result.returncode, 0 if mode == "adapter" else 1)
                         if mode == "run":
-                            self.assertIn("check[ambiguous_parameter]", result.stderr)
+                            self.assertIn(f"check[{code}]", result.stderr)
                         elif mode == "compile":
                             doc = json.loads(result.stdout)
                             self.assertFalse(doc["ok"])
-                            self.assertEqual(doc["diagnostics"][0]["code"], "ambiguous_parameter")
+                            self.assertEqual(doc["diagnostics"][0]["code"], code)
                         else:
                             doc = json.loads(result.stdout)
                             self.assertEqual(doc["status"], "rejected")
-                            self.assertEqual(doc["error"], "ambiguous_parameter")
+                            self.assertEqual(doc["error"], code)
 
     @unittest.skipUnless(sys.platform == "linux", "requires Linux RLIMIT_AS")
     def test_inference_through_repeated_match_bindings(self):

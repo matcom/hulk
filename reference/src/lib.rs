@@ -5,6 +5,7 @@ mod eval;
 mod lexer;
 mod parser;
 mod pattern;
+mod solve;
 
 pub use check::{Expected, Operand, OperandError, Program, Type};
 pub use eval::{Failure, Interval, Value, run};
@@ -72,6 +73,13 @@ impl Span {
 
 pub fn compile(source: &str) -> Result<Program, Diagnostic> {
     let tokens = lexer::lex(source)?;
+    if let Some(t) = tokens.get(65536) {
+        return Err(t.span.error(
+            "check",
+            "inference_limit",
+            "program exceeds inference input budget",
+        ));
+    }
     // The parser bounds expression height, but nested arms also keep
     // pattern and guard state live on each recursive compiler frame.
     stacker::maybe_grow(4 * 1024 * 1024, 8 * 1024 * 1024, || {

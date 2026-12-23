@@ -389,10 +389,14 @@ pub fn verify(source: &str, tokens: &[Token], module: Module) -> Result<Program,
             body,
         });
     }
+    let root = Box::new(check(tokens, module.root, &mut Vec::new(), &signatures)?);
+    if let Some(d) = signatures.conflict {
+        return Err(d);
+    }
     Ok(Program {
         source: source.into(),
         functions,
-        root: Box::new(check(tokens, module.root, &mut Vec::new(), &signatures)?),
+        root,
     })
 }
 

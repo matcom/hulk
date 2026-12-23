@@ -123,7 +123,7 @@ the response contains diagnostics and omits the program entirely.
 The compiler reports the first error. Match the stable phase and code
 instead of parsing message text.
 
-For `operand_type`, the main `span` locates the operator or function in a
+For a concrete `operand_type` error, the main `span` locates the operator or function in a
 call or operator expression. For an incompatible initializer it locates
 the binding name, and `actual[0].span` covers the initializer. For a
 non-Boolean condition both spans cover the condition expression.
@@ -141,7 +141,7 @@ are `Unit` at byte range [0, 8) and `Number` at [11, 12).
 | `file` | `read_file` for inaccessible or invalid UTF-8 files, located at the start |
 | `lex` | `invalid_number`, `invalid_escape`, `unterminated_string`, `unexpected_character` |
 | `parse` | `expected_token`, `expected_name`, `expected_expression`, `expected_pattern`, `chained_comparison`, `nesting_limit` |
-| `check` | `unknown_function`, `unknown_variable`, `unknown_type`, `arity`, `operand_type`, `read_only`, `invalid_target`, `duplicate_function`, `duplicate_parameter`, `ambiguous_parameter`, `unknown_result`, `unknown_constructor`, `pattern_type`, `non_exhaustive_match`, `unreachable_arm` |
+| `check` | `unknown_function`, `unknown_variable`, `unknown_type`, `arity`, `operand_type`, `read_only`, `invalid_target`, `duplicate_function`, `duplicate_parameter`, `ambiguous_parameter`, `ambiguous_literal`, `ambiguous_result`, `inference_limit`, `unknown_result`, `unknown_constructor`, `pattern_type`, `non_exhaustive_match`, `unreachable_arm` |
 
 ## Scope and verification
 
@@ -152,13 +152,42 @@ brace. The checker collects all declarations before checking the bodies,
 including unused ones. Names within the file are unique among functions,
 and `print` and `debug` are reserved. Each parameter list has distinct names.
 
-The checker collects constraints across each body and its declared result.
-For example, `function f(x) => x + 1;` needs an annotation, while
-`function f(x): Int => x + 1;` fixes both operands at Int. Recursive
-results start with the known alternatives. A worklist revisits callers
-when a signature changes until each union stops growing. A cycle with no
-result information needs an annotation. Each call checks a fixed signature.
-An unannotated binding fixes its initializer independently of later uses.
+Every call shares the same monomorphic signature. The checker solves
+constraints from declarations, annotations, calls and local uses together.
+For `function next(x) => x + 1;`, the entry expression determines which
+signatures survive.
+
+| Entry | Outcome |
+| --- | --- |
+| `next(5)` | `ambiguous_parameter`, both Number and Int |
+| `next(5.0)` | Number → Number |
+| `let n=5,r:Int=next(n) in r` | Int → Int |
+| `{next(5.0); let r:Int=next(5) in r}` | `operand_type`, incompatible calls |
+
+A parameter chooses one concrete type. A branch union retains every
+alternative supplied by its branches. A worklist forwards each source
+and payload projection once per node. Recursive unions start empty and
+grow only from grounded sources. An unsupported cycle needs a result
+annotation. Match arms require a useful supplier, guards require Boolean
+and only unguarded arms contribute to coverage.
+
+The solver intersects relations on identical variables, removes unsupported
+values, then eliminates variables in minimum-degree order with ties by index.
+A reverse pass recovers every globally supported choice, including all
+members of interchangeable classes. Ambiguity lists the supported types
+at the parameter. Once parameters are unique, free digits default jointly
+to Number. If those defaults cannot coexist, `ambiguous_literal` requests
+an annotation. Contradictions produce a concrete diagnostic when available,
+or `operand_type` with declaration and call locations for a conflicting
+signature. A rejected solution never reaches execution.
+
+The reference compiler allows 65,536 tokens including EOF, 65,536 variables,
+250,000 propagated flow facts and 65,536 tuples per table. The cumulative
+budgets are one million table cells and eight million work units across
+construction, propagation and elimination. Work includes source visits,
+relation checks and projected tuple widths. The bounds apply per compilation.
+An incomplete search reports `inference_limit`. Adding annotations can shrink
+the domains and the tables they require.
 
 Arguments run once from left to right in the caller. Only after all succeed
 does the evaluator install a fresh frame. An extraction can fail at its
@@ -180,7 +209,7 @@ Local, parameter and result annotations support Number, Int, String,
 Boolean, Unit, Range, Option<String>, the three concrete Result types
 below and their error types. The compiler infers unions. It resolves integer
 literal contexts before checking the tree. It reads exact digits from the
-source token. A later use cannot change a binding's inferred type.
+source token. All uses of a binding constrain its initializer.
 Postfix extraction requires one concrete Option or Result type for its
 operand. When a branch fixes that type, every other branch must have the
 same type. For example, in `match(b){true=>x;false=>readLine();}!`,
