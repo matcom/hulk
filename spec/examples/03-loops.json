@@ -15,6 +15,8 @@
   "extract-conversion": [{"stdin":"","expect":{"status":"failed","type":"Unit","error":"failed_result","stdout":"","stderr":""}}],
   "literal-remainder": [{"stdin":"","expect":{"status":"ok","type":"Int","value":"2","stdout":"","stderr":""}}],
   "bound-type": [{"stdin":"","expect":{"status":"ok","type":"Range","value":"Range(1, 4, 1)","stdout":"","stderr":""}}],
+  "decimal-bound": [{"stdin":"","expect":{"status":"rejected","phase":"check","error":"operand_type","stdout":"","stderr":""}}],
+  "converted-bound": [{"stdin":"","expect":{"status":"ok","type":"Range","value":"Range(1, 4, 1)","stdout":"","stderr":""}}],
   "let-bound": [{"stdin":"","expect":{"status":"ok","type":"Range","value":"Range(0, 2, 1)","stdout":"","stderr":""}}],
   "range-sum": [{"stdin":"","expect":{"status":"ok","type":"Int","value":"6","stdout":"","stderr":""}}],
   "exact-bound": [{"stdin":"","expect":{"status":"ok","type":"Unit","value":"()","stdout":"9007199254740992\n","stderr":""}}],

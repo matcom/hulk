@@ -165,7 +165,19 @@ Only integer remainder produces a result from which `!` can extract a value. Bot
 let n = 4 in range(1, n)
 ```
 
-The upper bound requires an `Int`. This requirement reaches the literal `4` through `n`. The range yields `1`, `2` and `3`. With `n = 4.0`, the bound has type `Number` and requires an explicit conversion such as `Int(n)!`.
+The upper bound requires an `Int`. This requirement reaches the literal `4` through `n`. The range yields `1`, `2` and `3`.
+
+```hulk {id=decimal-bound}
+let n = 4.0 in range(1, n)
+```
+
+The decimal point gives `4.0` type `Number`. HULK rejects the bound before execution, even though its value is integral.
+
+```hulk {id=converted-bound}
+let n = 4.0 in range(1, Int(n)!)
+```
+
+The conversion returns `Ok(4)`. Extraction supplies the integer upper bound, so the result is `{{case.converted-bound.1.value}}`.
 
 ```hulk {id=let-bound}
 range(0, let x = 1 in 2)

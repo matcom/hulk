@@ -86,7 +86,7 @@ let mut x = 2, step = 3 in {
 
 An assignment returns the value it stores and has the type of the destination. HULK finds the destination first, then evaluates the right side once. If that evaluation fails, the assignment makes no write.
 
-Each `mut` applies only to the name that follows it. Here `step := 4` is an error because `step` is read-only. The initial `2` gives `x` the fixed type `Number`, so `x := "five"` is also an error. HULK rejects both before execution.
+Each `mut` applies only to the name that follows it. Here `step := 4` is an error because `step` is read-only. Here no use requires an integer, so `2` defaults to `Number`. The assignment `x := "five"` would store a string in a numeric variable. HULK rejects both before execution.
 
 Assignments can form a chain because each assignment returns a value. The operator `:=` has the lowest precedence and associates to the right.
 
