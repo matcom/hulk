@@ -176,6 +176,12 @@ impl Lowered {
         }
         let mut program = Program::with_prelude(stack.remove(0), self.constants.clone());
         for data in &self.data {
+            if data.name.starts_with("$State")
+                && data.params.len() >= 2
+                && crate::translate::state_data(data.params.len()) == *data
+            {
+                continue;
+            }
             let Ok(ty @ Ty::Union(_)) = Ty::try_from(data.name.clone()) else {
                 return Err(Error::core(0, "invalid_translation"));
             };

@@ -98,7 +98,7 @@ pub fn tokens(source: &str) -> Result<Tokens> {
                 }
             }
             '@' if rest.starts_with('@') => rest = &rest[1..],
-            '=' | '!' | '<' | '>' if rest.starts_with('=') => rest = &rest[1..],
+            ':' | '=' | '!' | '<' | '>' if rest.starts_with('=') => rest = &rest[1..],
             '(' | ')' | '{' | '}' | ';' | ',' | '+' | '-' | '*' | '/' | '%' | '^' | '@' | '!'
             | '<' | '>' | '=' | ':' | '&' | '|' => {}
             _ => return Err(Error::lex(offset, "unexpected_character")),
@@ -113,6 +113,7 @@ pub fn tokens(source: &str) -> Result<Tokens> {
                 }),
             ),
             '"' => (Kind::String, Some(Literal::Text(decode(text, offset)?))),
+            _ if text == ":=" => (Kind::Operator, None),
             '(' | ')' | '{' | '}' | ';' | ',' | ':' => (Kind::Punctuation, None),
             _ if matches!(text, "true" | "false") => {
                 (Kind::Boolean, Some(Literal::Boolean(text == "true")))

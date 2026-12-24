@@ -44,13 +44,13 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
         let kind = match node.kind.clone() {
             // Postorder visits the initializer before Bind and the body before Let.
             Bind {
-                declaration: name,
+                declaration: binding,
                 annotation,
             } => {
                 let declaration = Declaration {
                     id: next_id,
-                    name,
-                    mutable: false,
+                    name: binding.name,
+                    mutable: binding.mutable,
                 };
                 next_id += 1;
                 locals.push(declaration.clone());
@@ -177,6 +177,7 @@ pub enum Operation {
         annotation: Option<Annotation>,
     },
     Local(usize),
+    Assign(usize),
     Number(#[serde(with = "hulk_core::binary64")] f64),
     Text(String),
     Boolean(bool),
@@ -253,6 +254,7 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
     use Operation as Op;
     use Ty::*;
     let mut types = vec![];
+    let mut writable = vec![];
     tree.nodes.iter().all(|node| {
         let args: Vec<_> = node
             .children
@@ -272,15 +274,34 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
                 Some(t) => *t,
                 None => return false,
             },
-            (Op::Bind { annotation, .. }, [t]) => {
+            (
+                Op::Bind {
+                    annotation,
+                    declaration,
+                },
+                [t],
+            ) => {
                 if annotation
                     .as_ref()
                     .is_some_and(|a| annotated(a).ok() != Some(*t))
                 {
                     return false;
                 }
+                writable.push(declaration.mutable);
                 types.push(*t);
                 *t
+            }
+            (Op::Assign(destination), [target, value]) => {
+                let Op::Local(id) = tree.nodes[node.children[0]].kind.operation else {
+                    return false;
+                };
+                if *destination != id
+                    || writable.get(id) != Some(&true)
+                    || target.join(*value) != *target
+                {
+                    return false;
+                }
+                *target
             }
             (Op::Let, [.., body]) => *body,
             (Op::Block, _) => args.last().copied().unwrap_or(Unit),
@@ -327,6 +348,7 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
     use Syntax::*;
     use Ty::*;
     let mut types = vec![];
+    let mut writable = vec![];
     let mut nodes: Vec<Node<Typed>> = vec![];
     for node in tree.nodes {
         let args: Vec<_> = node.children.iter().map(|&i| nodes[i].kind.ty).collect();
@@ -362,6 +384,7 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
                 {
                     return Err(bad);
                 }
+                writable.push(declaration.mutable);
                 types.push(*init);
                 (
                     *init,
@@ -417,6 +440,24 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
             (Neg, [Number]) => (Number, Op::Neg),
             (Extract(s), [Line]) => (Text, Op::Extract(s.clone())),
             (Binary(op), [a, b]) => match op.as_str() {
+                ":=" => {
+                    let target = &nodes[node.children[0]];
+                    let [start, end] = target.span;
+                    let invalid = |code| Error {
+                        end: Some(end),
+                        ..Error::check(start, code)
+                    };
+                    let Op::Local(id) = target.kind.operation else {
+                        return Err(invalid("invalid_target"));
+                    };
+                    if !writable[id] {
+                        return Err(invalid("read_only"));
+                    }
+                    if a.join(*b) != *a {
+                        return Err(bad);
+                    }
+                    (*a, Op::Assign(id))
+                }
                 "@" | "@@" => {
                     printable(*a)?;
                     printable(*b)?;

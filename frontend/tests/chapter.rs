@@ -59,7 +59,6 @@ fn published_expressions() -> Result<(), Box<dyn std::error::Error>> {
         include_str!("../../spec/chapters/01-expressions.md"),
         serde_json::from_str(include_str!("../../spec/examples/01-expressions.json"))?,
         11,
-        &[],
     )
 }
 
@@ -70,8 +69,7 @@ fn published_bindings_and_conditionals() -> Result<(), Box<dyn std::error::Error
         serde_json::from_str(include_str!(
             "../../spec/examples/02-variables-and-conditionals.json"
         ))?,
-        12,
-        &["update-x", "assignment-value", "chained-assignment"],
+        15,
     )
 }
 
@@ -79,7 +77,6 @@ fn examples(
     chapter: &str,
     mut cases: serde_json::Map<String, Json>,
     expected: usize,
-    deferred: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut count = 0;
     for block in chapter.split("```hulk {id=").skip(1) {
@@ -88,9 +85,6 @@ fn examples(
         let runs = cases
             .remove(id)
             .ok_or("unregistered or duplicate example")?;
-        if deferred.contains(&id) {
-            continue;
-        }
         for run in runs.as_array().ok_or("missing runs")? {
             assert_eq!(
                 observe(source, run["stdin"].as_str().ok_or("missing stdin")?),

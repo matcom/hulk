@@ -68,7 +68,7 @@ struct Observation {
     site: Span,
 }
 
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 const PHASES: [&str; 8] = [
     "lexer",
     "parser",
@@ -99,13 +99,18 @@ fn valid_span(text: &str, [a, b]: Span) -> bool {
 }
 enum Role<'a> {
     Let,
-    Bind(&'a str, Option<&'a Declaration>, &'a Option<Annotation>),
+    Bind(
+        &'a str,
+        bool,
+        Option<&'a Declaration>,
+        &'a Option<Annotation>,
+    ),
     Name(&'a str),
     Local(usize),
     Invalid,
     Conditional,
     Not,
-    Logical(&'a str),
+    Infix(&'a str),
     Extract,
     Other,
 }
@@ -159,7 +164,7 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 layers = bindings.len();
                 locals.truncate(locals.len() - layers);
             }
-            Bind(name, declaration, annotation) => {
+            Bind(name, mutable, declaration, annotation) => {
                 let [init] = node.children.as_slice() else {
                     return false;
                 };
@@ -167,7 +172,12 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 if name.is_empty()
                     || name != site
                     || node.site[1] > init_start
-                    || declaration.is_some_and(|d| d.id != next_id || d.mutable)
+                    || declaration.is_some_and(|d| d.id != next_id)
+                    || if mutable {
+                        !text[node.span[0]..node.site[0]].starts_with("mut")
+                    } else {
+                        node.span[0] != node.site[0]
+                    }
                     || annotation.as_ref().is_some_and(|a| {
                         a.span[0] < node.site[1]
                             || a.span[1] > init_start
@@ -204,7 +214,7 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                     return false;
                 }
             }
-            Logical(op) => {
+            Infix(op) => {
                 let [left, right] = node.children.as_slice() else {
                     return false;
                 };
@@ -281,10 +291,10 @@ impl Document {
                 Syntax::Bind {
                     declaration,
                     annotation,
-                } => Role::Bind(declaration, None, annotation),
+                } => Role::Bind(&declaration.name, declaration.mutable, None, annotation),
                 Syntax::Conditional => Role::Conditional,
                 Syntax::Not => Role::Not,
-                Syntax::Binary(op) if matches!(op.as_str(), "&" | "|") => Role::Logical(op),
+                Syntax::Binary(op) if matches!(op.as_str(), "&" | "|" | ":=") => Role::Infix(op),
                 Syntax::Extract(_) => Role::Extract,
                 _ => Role::Other,
             }),
@@ -293,7 +303,12 @@ impl Document {
                 Syntax::Bind {
                     declaration,
                     annotation,
-                } => Role::Bind(&declaration.name, Some(declaration), annotation),
+                } => Role::Bind(
+                    &declaration.name,
+                    declaration.mutable,
+                    Some(declaration),
+                    annotation,
+                ),
                 Syntax::Name(Symbol::Local(id)) => Role::Local(*id),
                 Syntax::Call {
                     name: Symbol::Local(_),
@@ -301,7 +316,7 @@ impl Document {
                 } => Role::Invalid,
                 Syntax::Conditional => Role::Conditional,
                 Syntax::Not => Role::Not,
-                Syntax::Binary(op) if matches!(op.as_str(), "&" | "|") => Role::Logical(op),
+                Syntax::Binary(op) if matches!(op.as_str(), "&" | "|" | ":=") => Role::Infix(op),
                 Syntax::Extract(_) => Role::Extract,
                 _ => Role::Other,
             }),
@@ -311,12 +326,18 @@ impl Document {
                     Operation::Bind {
                         declaration,
                         annotation,
-                    } => Role::Bind(&declaration.name, Some(declaration), annotation),
+                    } => Role::Bind(
+                        &declaration.name,
+                        declaration.mutable,
+                        Some(declaration),
+                        annotation,
+                    ),
                     Operation::Local(id) => Role::Local(*id),
                     Operation::Conditional => Role::Conditional,
                     Operation::Not => Role::Not,
-                    Operation::And => Role::Logical("&"),
-                    Operation::Or => Role::Logical("|"),
+                    Operation::Assign(_) => Role::Infix(":="),
+                    Operation::And => Role::Infix("&"),
+                    Operation::Or => Role::Infix("|"),
                     Operation::Extract(_) => Role::Extract,
                     _ => Role::Other,
                 }) && check::valid_types(t)
@@ -425,7 +446,7 @@ fn token_len(rest: &str) -> usize {
             .take_while(|c| lex::name_continuation(*c))
             .map(char::len_utf8)
             .sum()
-    } else if ["==", "!=", "<=", ">=", "@@"]
+    } else if [":=", "==", "!=", "<=", ">=", "@@"]
         .iter()
         .any(|op| rest.starts_with(op))
     {
@@ -442,6 +463,8 @@ fn diagnostic(text: &str, e: Error, phase: &str) -> Diagnostic {
         phase: phase.into(),
         code: e.code.into(),
         message: match e.code {
+            "invalid_target" => "Expected a variable as the assignment destination.",
+            "read_only" => "Cannot assign to a read-only variable.",
             "operand_type" => "The operator does not accept these operand types.",
             "not_printable" => "This value has no printable representation.",
             "unknown_name" => "This name is not in scope.",

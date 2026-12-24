@@ -32,7 +32,13 @@ pub struct Annotation {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
-pub enum Syntax<N = String, D = String> {
+pub struct Binding {
+    pub name: String,
+    pub mutable: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub enum Syntax<N = String, D = Binding> {
     Let,
     Bind {
         declaration: D,
@@ -101,6 +107,7 @@ impl<'a> Parser<'a> {
 
     fn binding(&mut self, depth: usize) -> Result<usize> {
         let start = self.pos;
+        let mutable = self.take("mut");
         let name = self.identifier()?;
         let annotation = if self.take(":") {
             let ty = self.identifier()?;
@@ -117,7 +124,10 @@ impl<'a> Parser<'a> {
             start,
             name.span,
             Syntax::Bind {
-                declaration: name.lexeme.clone(),
+                declaration: Binding {
+                    name: name.lexeme.clone(),
+                    mutable,
+                },
                 annotation,
             },
             vec![value],
@@ -269,6 +279,7 @@ impl<'a> Parser<'a> {
         loop {
             let op = self.peek();
             let prec = match op.lexeme.as_str() {
+                ":=" => 0,
                 "|" => 1,
                 "&" => 2,
                 "==" | "!=" | "<" | "<=" | ">" | ">=" => 3,
@@ -292,7 +303,14 @@ impl<'a> Parser<'a> {
             if op.lexeme == "!" {
                 lhs = self.node(start, op.span, Extract(self.label(start)), vec![lhs])?;
             } else {
-                let right = self.expr(if op.lexeme == "^" { prec } else { prec + 1 }, depth + 1)?;
+                let right = self.expr(
+                    if matches!(op.lexeme.as_str(), "^" | ":=") {
+                        prec
+                    } else {
+                        prec + 1
+                    },
+                    depth + 1,
+                )?;
                 lhs = self.node(start, op.span, Binary(op.lexeme.clone()), vec![lhs, right])?;
             }
         }

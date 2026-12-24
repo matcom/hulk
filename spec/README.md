@@ -9,7 +9,7 @@ any inference and additional static checks. Core checks the explicit result.
 Both appendices are normative for the language.
 [Appendix C](appendices/phases.md) specifies the inspection interface
 of the reference compiler. Its closing section discusses possible extension
-points. The chapter 1 frontend supports `check`, `run`,
+points. The frontend for chapters 1 and 2 supports `check`, `run`,
 `compile` and `resume`.
 
 Every numbered chapter is provisional, including its prose, syntax, typing

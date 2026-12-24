@@ -1,7 +1,7 @@
 # HULK expressions
 
 This crate translates [Expressions](../spec/chapters/01-expressions.md)
-and the immutable bindings, Boolean operators and conditionals with union results in [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
+and [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
 to [HULK Core](../core/README.md). Run from the repository root with Rust 2024.
 
 ```bash
@@ -31,8 +31,8 @@ Use `run` for direct terminal I/O. Both inspection commands write one
 [Appendix C](../spec/appendices/phases.md) document to stdout. A language
 failure exits 1 with diagnostics. File and document errors go to stderr.
 
-A successful document can resume at any later phase. Version 4 adds
-union types and generated data declarations to version 3's conditionals.
+A successful document can resume at any later phase. Version 5 adds
+per-binding mutability, assignment and explicit state to version 4.
 The Prelude and native bindings stay the same. Regenerate earlier documents
 from source before resuming. Use documents from a trusted compiler. A saved continuation is executable code.
 
@@ -87,6 +87,15 @@ body. Calls look up Prelude functions separately. Translation nests
 `bind` continuations with fresh parameters `$local0` and `$local1`. Each
 initializer runs once in order, even when its parameter goes unused.
 
+A binding starts at the optional `mut`. Its declaration carries `name` and
+`mutable` from the parser onward. For `let mut x = 1, y = 2 in x := y`,
+only `x` is writable. The parser groups `x := y := a | b` as
+`x := (y := (a | b))`. The checker diagnoses a nonlocal expression as
+`invalid_target`, a read-only local as `read_only`, and an incompatible
+right side as `operand_type`. The latter points at `:=`. Every possible
+right-side type must belong to the destination type. The assignment
+itself retains that full type.
+
 Prefix `!` negates a Boolean and has the precedence of unary minus.
 Comparisons bind more tightly than `&`, which binds more tightly than `|`.
 Each `Conditional` has three children in order, the condition, the true
@@ -114,7 +123,15 @@ The false arm returns `pure(False)`. For `a | b`, the true arm returns
 `pure(True)` and only the false arm evaluates `b`. A conditional selects
 between two translated actions in the same way.
 
-Each subtree produces an explicit `IO[A]`. For example, the translator
+A subtree that updates locals returns an IO action carrying its result
+and the new values in a generated product. For example, after `x := 3`
+with a numeric destination, `$Pack1(3, 3)` carries the expression value
+and the next value of `x`. A match in the continuation binds both fields.
+An unsuccessful right side never reaches the constructor. An arm without
+a write forwards the incoming value. Both arms share the continuation.
+At the end of a scope, the translator drops the fields for its own locals.
+
+Each subtree without updates produces an explicit `IO[A]`. For example, the translator
 binds the left and right sides of `readLine()! > readLine()!` in that order.
 Only after both reads succeed does it apply `ltString` to the second value
 and the first. Postfix `!` selects between `Some` and `None` with a Core match.
@@ -132,7 +149,10 @@ cargo test --locked --manifest-path frontend/Cargo.toml --all-targets
 ```
 
 The chapter tests compare the Markdown examples with the expectations for
-[chapter 1](../spec/examples/01-expressions.json) and the twelve supported examples
+[chapter 1](../spec/examples/01-expressions.json) and all fifteen examples
 of [chapter 2](../spec/examples/02-variables-and-conditionals.json).
-They check the type, returned value, streams and failures. Other tests run
+They check the type, returned value, streams and failures. The phase tests
+compare fresh-process resumption with direct compilation on all 28 forward
+pairs for each accepted program and through the first failing phase for
+each rejection. Other tests run
 the CLI and exercise the rules described in the chapter text.

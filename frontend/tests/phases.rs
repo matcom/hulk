@@ -507,8 +507,8 @@ fn annotation_types_and_prelude_calls() -> Result {
     assert_eq!(doc["result"]["stdout"], "ok\n");
     assert_eq!(doc["result"]["stderr"], "b = true\n");
     let mut old = c.run("compile", src, "lexer", "", 0)?;
-    assert_eq!(old["version"], 4);
-    old["version"] = json!(3);
+    assert_eq!(old["version"], 5);
+    old["version"] = json!(4);
     c.reject(&old)
 }
 
@@ -815,4 +815,172 @@ fn unions_are_rechecked_before_io() -> Result {
         .ok_or("capture")?;
     captured["Tag"]["name"] = constructors[1][0].clone();
     case.reject(&pending)
+}
+
+#[test]
+fn published_programs_replay_through_success_or_first_failure() -> Result {
+    for (chapter, registry, expected) in [
+        (
+            include_str!("../../spec/chapters/01-expressions.md"),
+            include_str!("../../spec/examples/01-expressions.json"),
+            [9, 1, 1],
+        ),
+        (
+            include_str!("../../spec/chapters/02-variables-and-conditionals.md"),
+            include_str!("../../spec/examples/02-variables-and-conditionals.json"),
+            [13, 2, 0],
+        ),
+    ] {
+        let cases: Value = serde_json::from_str(registry)?;
+        let mut counts = [0; 3];
+        for block in chapter.split("```hulk {id=").skip(1) {
+            let (id, body) = block.split_once("}\n").ok_or("missing id")?;
+            let (source, _) = body.split_once("\n```").ok_or("missing fence")?;
+            for run in cases[id].as_array().ok_or("missing runs")? {
+                let input = run["stdin"].as_str().ok_or("missing input")?;
+                let want = &run["expect"];
+                let (index, stop, status) = match want["status"].as_str() {
+                    Some("ok") => (0, "execute", 0),
+                    Some("rejected") => (1, "typecheck", 1),
+                    Some("failed") => (2, "execute", 1),
+                    _ => return Err("unknown status".into()),
+                };
+                counts[index] += 1;
+                let doc = replay(source, input, stop, status)?;
+                if status == 1 {
+                    assert_eq!(doc["diagnostics"][0]["code"], want["error"]);
+                    assert_eq!(doc["diagnostics"][0]["phase"], stop);
+                }
+                if stop == "execute" {
+                    let result = &doc["result"];
+                    assert_eq!(result["stdin"], input);
+                    assert_eq!(result["stdout"], want["stdout"]);
+                    assert_eq!(result["stderr"], want["stderr"]);
+                    assert_eq!(result["source_type"], want["type"]);
+                    assert_eq!(result["failure"].is_null(), status == 0);
+                } else {
+                    assert!(doc["result"].is_null());
+                }
+            }
+        }
+        assert_eq!(counts, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn updates_follow_condition_order_and_lexical_scope() -> Result {
+    let source = r#"let mut x = 0, mut y = 1, saved = (x := y + 1) in {
+        if ((x := x + 1) == 0) y := 100
+        elif ((y := x + 1) == 4) x := x + y else y := 200;
+        false & ((x := 300) == 0);
+        true | ((y := 400) == 0);
+        let mut x = x + 1 in print(x := x + 1);
+        print(saved); print(x); print(y);
+        print((x := (x := 10) + 1) + x)
+    }"#;
+    let doc = replay(source, "", "execute", 0)?;
+    assert_eq!(doc["result"]["stdout"], "9\n2\n7\n4\n22\n");
+    let chain = r#"let mut x = false, mut y = false in {x := y := false | true & true; print(x); print(y)}"#;
+    assert_eq!(
+        replay(chain, "", "execute", 0)?["result"]["stdout"],
+        "true\ntrue\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn assignment_widens_once_and_stops_on_failure() -> Result {
+    let src = r#"let mut x = if (true) 0 elif (false) false else "" in {
+        print(x := if (true) debug(readLine()!) else 1);
+        readLine(); x
+    }"#;
+    let success = replay(src, "one\ntwo\nextra\n", "execute", 0)?;
+    let obs = &success["result"];
+    assert_eq!(obs["stdin"], "one\ntwo\n");
+    assert_eq!(obs["stdout"], "one\n");
+    assert_eq!(obs["stderr"], "readLine()! = \"one\"\n");
+    assert_eq!(obs["source_type"], "Number | String | Boolean");
+    assert_eq!(obs["concrete_type"], "String");
+    assert_eq!(obs["value"]["values"][0]["Text"], "one");
+    let bad = r#"let mut x = "old" in {x := {print(x); readLine()!}; print(x)}"#;
+    let failed = replay(bad, "", "execute", 1)?;
+    assert_eq!(failed["result"]["stdout"], "old\n");
+    assert_eq!(failed["diagnostics"][0]["code"], "empty_option");
+    Ok(())
+}
+
+#[test]
+fn only_writable_locals_accept_compatible_values() -> Result {
+    for (src, code, site) in [
+        ("let mut x=1, y=2 in y := 3", "read_only", "y"),
+        ("let mut x=1 in let x=2 in x := 3", "read_only", "x"),
+        ("let mut x=1 in (x + 1) := 3", "invalid_target", "(x + 1)"),
+        ("let mut x=1 in x := false", "operand_type", ":="),
+        (
+            "let mut x=if (true) 1 else false in x := \"bad\"",
+            "operand_type",
+            ":=",
+        ),
+        (
+            "let mut x=if (true) 1 else false in (x := 2) + 1",
+            "operand_type",
+            "+",
+        ),
+    ] {
+        let doc = replay(src, "", "typecheck", 1)?;
+        let error = &doc["diagnostics"][0];
+        assert_eq!(error["code"], code);
+        let start = src.rfind(site).ok_or("site")?;
+        assert_eq!(error["span"], json!([start, start + site.len()]));
+    }
+    Ok(())
+}
+
+#[test]
+fn saved_assignments_check_mutability_target_and_state_shape() -> Result {
+    let c = Case::new();
+    let src = "let mut é=1 in é := 2";
+    for (phase, path, value) in [
+        (
+            "parser",
+            "/nodes/1/kind/Bind/declaration/mutable",
+            json!(false),
+        ),
+        ("resolve", "/nodes/4/site", json!([18, 19])),
+        ("typecheck", "/nodes/4/kind/operation/Assign", json!(1)),
+        ("lower", "/data/0/constructors/0/1/1", json!({"Var":"T0"})),
+    ] {
+        let mut saved = c.run("compile", src, phase, "", 0)?;
+        *saved["result"].pointer_mut(path).ok_or("field")? = value;
+        c.reject(&saved)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn successive_branches_share_the_rest_of_the_block() -> Result {
+    let c = Case::new();
+    let size = |n| -> Result<usize> {
+        let arm = "if (true) x := x + 1 else x := x - 1;";
+        let src = format!("let mut x=0 in {{{}x}}", arm.repeat(n));
+        let doc = c.run("compile", &src, "lower", "", 0)?;
+        Ok(doc["result"]["terms"].as_array().ok_or("terms")?.len())
+    };
+    assert!(size(32)? <= 2 * size(16)?);
+    Ok(())
+}
+
+#[test]
+fn suspended_condition_passes_updates_to_either_arm() -> Result {
+    let source = r#"let mut x = 1, mut y = 2 in {
+        if ((x := 3) == 3 & readLine()! == "left") x := y + x else y := x + 4;
+        print(x); print(y); x + y
+    }"#;
+    for (input, expected) in [("left\n", "5\n2\n"), ("right\n", "3\n7\n")] {
+        let doc = replay(source, input, "execute", 0)?;
+        assert_eq!(doc["result"]["stdin"], input);
+        assert_eq!(doc["result"]["stdout"], expected);
+    }
+    Ok(())
 }

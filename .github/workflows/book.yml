@@ -31,7 +31,7 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
           cargo test --locked --all-targets
-      - name: Check the Expressions frontend against chapter 1
+      - name: Check the frontend and replay chapters 1 and 2 in fresh processes
         working-directory: frontend
         run: |
           cargo fmt --check
