@@ -1,5 +1,18 @@
 use crate::{Error, Result, Span};
 use serde::{Deserialize, Serialize};
+use unicode_general_category::{GeneralCategory, get_general_category};
+
+pub(crate) fn letter(c: char) -> bool {
+    use GeneralCategory::*;
+    matches!(
+        get_general_category(c),
+        UppercaseLetter | LowercaseLetter | TitlecaseLetter | ModifierLetter | OtherLetter
+    )
+}
+
+pub(crate) fn name_continuation(c: char) -> bool {
+    c == '_' || letter(c) || get_general_category(c) == GeneralCategory::DecimalNumber
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Tokens {
@@ -48,9 +61,7 @@ pub fn tokens(source: &str) -> Result<Tokens> {
         rest = &rest[c.len_utf8()..];
         match c {
             c if c.is_whitespace() => continue,
-            c if c.is_alphabetic() => {
-                rest = rest.trim_start_matches(|x: char| x.is_alphanumeric() || x == '_')
-            }
+            c if letter(c) => rest = rest.trim_start_matches(name_continuation),
             '0'..='9' => {
                 let digits = |x: char| x.is_ascii_digit();
                 rest = rest.trim_start_matches(digits);
@@ -113,7 +124,7 @@ pub fn tokens(source: &str) -> Result<Tokens> {
             {
                 (Kind::Keyword, None)
             }
-            c if c.is_alphabetic() => (Kind::Identifier, None),
+            c if letter(c) => (Kind::Identifier, None),
             _ => (Kind::Operator, None),
         };
         tokens.push(Token {

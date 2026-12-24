@@ -376,9 +376,9 @@ fn execute(p: Pending, input: &mut dyn BufRead) -> crate::Result<Observation> {
 fn diagnostic(text: &str, e: Error, phase: &str) -> Diagnostic {
     let start = e.offset;
     let rest = &text[start..];
-    let len = if rest.starts_with(char::is_alphabetic) {
+    let len = if rest.starts_with(lex::letter) {
         rest.chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .take_while(|c| lex::name_continuation(*c))
             .map(char::len_utf8)
             .sum()
     } else if ["==", "!=", "<=", ">=", "@@"]

@@ -531,3 +531,20 @@ fn binding_depth_is_checked_before_lowering() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn identifiers_use_letters_and_decimal_digits() -> Result {
+    let case = Case::new();
+    for name in ["ñ", "ñ٢", "字٣", "under_score"] {
+        let source = format!("let {name} = 1 in {name}");
+        case.run("compile", &source, "execute", "", 0)?;
+    }
+    for (name, start) in [("x½", 5), ("\u{0345}x", 4), ("x\u{0345}", 5), ("٢x", 4)] {
+        let source = format!("let {name} = 1 in {name}");
+        let failure = case.run("compile", &source, "execute", "", 1)?;
+        assert_eq!(failure["phase"], "lexer");
+        assert_eq!(failure["diagnostics"][0]["code"], "unexpected_character");
+        assert_eq!(failure["diagnostics"][0]["span"], json!([start, start + 2]));
+    }
+    Ok(())
+}
