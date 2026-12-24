@@ -98,6 +98,40 @@ impl Fragment {
 pub struct Branch(pub String, pub Vec<String>, pub Fragment);
 
 impl Lowered {
+    // Chapter 1 emits a reference to a constant immediately before each Fail.
+    pub fn valid_sites(&self, text: &str) -> bool {
+        let mut count = 0;
+        for (i, t) in self.terms.iter().enumerate() {
+            if !matches!(&t.form,Form::Construct(name,_,_) if name=="Fail") {
+                continue;
+            }
+            count += 1;
+            let Some(Term {
+                form: Form::Ref(id, _),
+                ..
+            }) = i.checked_sub(1).and_then(|j| self.terms.get(j))
+            else {
+                return false;
+            };
+            let Some((_, Constant::Text(message))) =
+                self.constants.iter().find(|(name, _)| name == id)
+            else {
+                return false;
+            };
+            let Some(&[start, end]) = self.failure_sites.get(message) else {
+                return false;
+            };
+            if text.get(start..end) != Some("!") || start < t.origin[0] || end > t.origin[1] {
+                return false;
+            }
+            let (line, col) = crate::location(text, start);
+            if !message.starts_with(&format!("{line}:{col}: runtime empty_option: ")) {
+                return false;
+            }
+        }
+        count == self.failure_sites.len()
+    }
+
     fn program(&self) -> Result<Program> {
         let mut stack: Vec<Expr> = vec![];
         for term in &self.terms {

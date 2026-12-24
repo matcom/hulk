@@ -77,7 +77,76 @@ pub enum Operation {
     Neg,
     Arithmetic(Arithmetic),
     Concat { space: bool },
-    Compare { operator: String, operand: Ty },
+    Compare { operator: Comparison, operand: Ty },
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub enum Comparison {
+    #[serde(rename = "==")]
+    Eq,
+    #[serde(rename = "!=")]
+    Ne,
+    #[serde(rename = "<")]
+    Lt,
+    #[serde(rename = "<=")]
+    Le,
+    #[serde(rename = ">")]
+    Gt,
+    #[serde(rename = ">=")]
+    Ge,
+}
+impl TryFrom<String> for Comparison {
+    type Error = &'static str;
+    fn try_from(op: String) -> std::result::Result<Self, Self::Error> {
+        match op.as_str() {
+            "==" => Ok(Self::Eq),
+            "!=" => Ok(Self::Ne),
+            "<" => Ok(Self::Lt),
+            "<=" => Ok(Self::Le),
+            ">" => Ok(Self::Gt),
+            ">=" => Ok(Self::Ge),
+            _ => Err("unknown comparison"),
+        }
+    }
+}
+
+impl Comparison {
+    pub fn accepts(self, t: Ty) -> bool {
+        matches!(self, Self::Eq | Self::Ne) || matches!(t, Ty::Number | Ty::Text)
+    }
+}
+
+// Child indices have already been checked by the document reader.
+pub fn valid_types(tree: &Tree<Typed>) -> bool {
+    use Operation as Op;
+    use Ty::*;
+    tree.nodes.iter().all(|node| {
+        let args: Vec<_> = node
+            .children
+            .iter()
+            .map(|&i| tree.nodes[i].kind.ty)
+            .collect();
+        let ty = match (&node.kind.operation, args.as_slice()) {
+            (Op::Number(_), []) | (Op::Neg, [Number]) | (Op::Arithmetic(_), [Number, Number]) => {
+                Number
+            }
+            (Op::Text(_), []) | (Op::Extract(_), [Line]) => Text,
+            (Op::Boolean(_), []) => Boolean,
+            (Op::Block, _) => args.last().copied().unwrap_or(Unit),
+            (Op::ReadLine, []) => Line,
+            (Op::Print, [t]) if *t != Line => Unit,
+            (Op::Debug(_), [t]) if *t != Line => *t,
+            (Op::Concat { .. }, [a, b]) if *a != Line && *b != Line => Text,
+            (Op::Compare { operator, operand }, [a, b])
+                if a == operand && b == operand && operator.accepts(*operand) =>
+            {
+                Boolean
+            }
+            _ => return false,
+        };
+        ty == node.kind.ty
+    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -169,13 +238,15 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
                     (Text, Op::Concat { space: op == "@@" })
                 }
                 _ if a != b => return Err(bad),
-                "==" | "!=" | "<" | ">" | "<=" | ">="
-                    if matches!(a, Number | Text) || matches!(op.as_str(), "==" | "!=") =>
-                {
+                "==" | "!=" | "<" | "<=" | ">" | ">=" => {
+                    let operator = Comparison::try_from(op.clone()).map_err(|_| bad)?;
+                    if !operator.accepts(*a) {
+                        return Err(bad);
+                    }
                     (
                         Boolean,
                         Op::Compare {
-                            operator: op.clone(),
+                            operator,
                             operand: *a,
                         },
                     )

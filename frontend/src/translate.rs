@@ -1,6 +1,6 @@
 use crate::{
     Error, Result,
-    check::{Operation as Op, Ty, Typed},
+    check::{Comparison, Operation as Op, Ty, Typed},
     ir::{Branch as Arm, Fragment as Expr, Lowered},
     location,
     parse::Tree,
@@ -231,7 +231,7 @@ impl Translator<'_> {
                         Action::pure(Text, concat(a, self.show(right.ty, "b", false, at)?))
                     }
                     Op::Compare { operator, operand } => {
-                        Action::pure(Boolean, compare(&operator, operand).ok_or(bad)?)
+                        Action::pure(Boolean, compare(operator, operand).ok_or(bad)?)
                     }
                     _ => return Err(bad),
                 };
@@ -258,10 +258,11 @@ fn not(x: Expr) -> Expr {
     branches(x, tag("False"), tag("True"))
 }
 
-fn compare(op: &str, ty: Ty) -> Option<Expr> {
-    let eq = matches!(op, "==" | "!=");
+fn compare(op: Comparison, ty: Ty) -> Option<Expr> {
+    use Comparison::*;
+    let eq = matches!(op, Eq | Ne);
     // Reverse already-bound values for greater-than. Reads stay in source order.
-    let pair = if matches!(op, ">" | ">=") {
+    let pair = if matches!(op, Gt | Ge) {
         vec![name("b"), name("a")]
     } else {
         vec![name("a"), name("b")]
@@ -270,7 +271,7 @@ fn compare(op: &str, ty: Ty) -> Option<Expr> {
         Number => call(
             if eq {
                 "eqNumber"
-            } else if op.len() == 1 {
+            } else if matches!(op, Lt | Gt) {
                 "ltNumber"
             } else {
                 "leNumber"
@@ -280,7 +281,7 @@ fn compare(op: &str, ty: Ty) -> Option<Expr> {
         Text => call(
             if eq {
                 "eqString"
-            } else if op.len() == 1 {
+            } else if matches!(op, Lt | Gt) {
                 "ltString"
             } else {
                 "leString"
@@ -292,7 +293,7 @@ fn compare(op: &str, ty: Ty) -> Option<Expr> {
         Line if eq => line_equality(),
         _ => return None,
     };
-    Some(if op == "!=" { not(result) } else { result })
+    Some(if op == Ne { not(result) } else { result })
 }
 
 fn line_equality() -> Expr {

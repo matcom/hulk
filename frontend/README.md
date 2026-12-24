@@ -55,6 +55,10 @@ digit first. The root and field indices select entries in `values`.
 A closure references an environment and a code index. Code indices enumerate
 functions and their nested lambdas in preorder, then entry lambdas.
 The fixed Prelude contributes `pure`, `bind` and its read and write lambdas.
+A closure inside a generic function also records the concrete type arguments
+in `args`. Before any I/O, `resume` checks the pending action against the
+verified entry type, including every captured binding and continuation.
+References to the same shared string reuse one index in `values`.
 
 ## Translation
 

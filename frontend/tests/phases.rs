@@ -19,6 +19,30 @@ impl Case {
             NEXT.fetch_add(1, Ordering::Relaxed)
         )))
     }
+    fn reject(&self, doc: &Value) -> Result {
+        let data = doc.to_string();
+        fs::write(&self.0, &data)?;
+        let out = Command::new(env!("CARGO_BIN_EXE_hulk"))
+            .arg("resume")
+            .arg(&self.0)
+            .args(["--until", "execute"])
+            .output()?;
+        assert_eq!(out.status.code(), Some(1));
+        assert!(
+            out.stdout.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(String::from_utf8_lossy(&out.stderr).contains("document"));
+        let mut input = &b"abc\n"[..];
+        let mut output = vec![];
+        let error =
+            hulk_frontend::inspect("saved.json", data, true, "execute", &mut input, &mut output);
+        assert_eq!(input, b"abc\n");
+        assert!(output.is_empty());
+        assert!(error.is_err_and(|e| e.contains("document")));
+        Ok(())
+    }
     fn run(
         &self,
         command: &str,
@@ -48,10 +72,6 @@ impl Case {
             "{command} {phase}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        if out.stdout.is_empty() {
-            assert!(String::from_utf8_lossy(&out.stderr).contains("document"));
-            return Ok(Value::Null);
-        }
         assert!(out.stderr.is_empty());
         Ok(serde_json::from_slice(&out.stdout)?)
     }
@@ -198,7 +218,7 @@ fn malformed_documents_are_rejected() -> Result {
     ] {
         let mut saved = case.run("compile", "print(1)", phase, "", 0)?;
         *saved.pointer_mut(path).ok_or("missing reference")? = json!(999);
-        case.run("resume", &saved.to_string(), "execute", "", 1)?;
+        case.reject(&saved)?;
     }
     Ok(())
 }
@@ -225,5 +245,98 @@ fn evaluation_leaves_input_unread() -> Result {
         vec![]
     )?);
     assert_eq!(input, b"two\n");
+    Ok(())
+}
+
+#[test]
+fn restored_actions_must_match_verified_types_before_io() -> Result {
+    let c = Case::new();
+    let read = c.run("compile", "readLine()!", "evaluate", "", 0)?;
+    for (path, value) in [
+        ("/result/action/values/4/Tag/fields/0", json!(1)),
+        ("/result/action/values/4/Tag/fields/0", json!(2)),
+        ("/result/action/values/4/Tag/fields/0", json!(999)),
+        ("/result/action/values/3/Closure/code", json!(999)),
+        ("/result/action/values/3/Closure/args", json!([])),
+        (
+            "/result/action/values/3/Closure/args/0",
+            json!({"Data":["Unit",[]]}),
+        ),
+        (
+            "/result/action/values/1/Closure/args/0",
+            json!({"Data":["Number",[]]}),
+        ),
+        ("/result/action/values/3/Closure/environment", json!(999)),
+        ("/result/action/environments/2/f", json!(1)),
+        ("/result/action/values/4/Tag/name", json!("Write")),
+    ] {
+        let mut saved = read.clone();
+        *saved.pointer_mut(path).ok_or("missing path")? = value;
+        c.reject(&saved)?;
+    }
+    let mut missing = read;
+    missing["result"]["action"]["environments"][2]
+        .as_object_mut()
+        .ok_or("scope")?
+        .remove("f");
+    c.reject(&missing)?;
+    let mut done = c.run("compile", "1", "evaluate", "", 0)?;
+    done["result"]["action"]["values"][0] = json!({"Text":"x"});
+    c.reject(&done)
+}
+
+#[test]
+fn comparison_requires_a_known_operation_and_matching_types() -> Result {
+    let c = Case::new();
+    for (expr, key, value) in [
+        ("1==2", "operand", "Unit"),
+        ("2>1", "operator", "?"),
+        ("true==true", "operator", "<"),
+    ] {
+        let mut saved = c.run("compile", expr, "typecheck", "", 0)?;
+        saved["result"]["nodes"][2]["kind"]["operation"]["Compare"][key] = json!(value);
+        c.reject(&saved)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn extraction_sites_are_required_and_valid_in_every_core_document() -> Result {
+    let c = Case::new();
+    for (phase, path) in [
+        ("lower", "/result"),
+        ("corecheck", "/result/core"),
+        ("evaluate", "/result/checked/core"),
+    ] {
+        let saved = c.run("compile", r#"{print("é");readLine()!}"#, phase, "", 0)?;
+        for range in [None, Some([80, 81]), Some([8, 9]), Some([0, 0])] {
+            let mut changed = saved.clone();
+            let sites = changed.pointer_mut(path).ok_or("core")?["failure_sites"]
+                .as_object_mut()
+                .ok_or("sites")?;
+            if let Some(span) = range {
+                *sites.values_mut().next().ok_or("no extraction")? = json!(span);
+            } else {
+                sites.clear();
+            }
+            c.reject(&changed)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn shared_text_has_one_value_id() -> Result {
+    let c = Case::new();
+    for depth in [1, 94] {
+        let src = format!("{}print(\"foo\"){}", "{".repeat(depth), ";1}".repeat(depth));
+        let doc = c.run("compile", &src, "evaluate", "", 0)?;
+        let values = doc["result"]["action"]["values"]
+            .as_array()
+            .ok_or("values")?;
+        assert_eq!(values.iter().filter(|v| v["Text"] == "foo").count(), 1);
+        let resumed = c.run("resume", &doc.to_string(), "execute", "", 0)?;
+        assert_eq!(resumed["result"]["stdout"], "foo\n");
+    }
     Ok(())
 }

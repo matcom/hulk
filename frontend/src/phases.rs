@@ -119,8 +119,11 @@ impl Document {
             return false;
         }
         let text = &self.source.text;
-        let core =
-            |c: &Lowered| !c.terms.is_empty() && c.terms.iter().all(|t| valid_span(text, t.origin));
+        let core = |c: &Lowered| {
+            !c.terms.is_empty()
+                && c.valid_sites(text)
+                && c.terms.iter().all(|t| valid_span(text, t.origin))
+        };
         match &self.stage {
             Stage::Lexer(t) => {
                 let Some((eof, rest)) = t.tokens.split_last() else {
@@ -150,7 +153,7 @@ impl Document {
             }
             Stage::Parser(t) => valid_tree(t, text),
             Stage::Resolve(t) => valid_tree(t, text),
-            Stage::Typecheck(t) => valid_tree(t, text),
+            Stage::Typecheck(t) => valid_tree(t, text) && check::valid_types(t),
             Stage::Lower(c) => core(c),
             Stage::Corecheck(c) => core(&c.core),
             Stage::Evaluate(p) => core(&p.checked.core),
@@ -218,7 +221,10 @@ fn execute(p: Pending, input: &mut dyn BufRead) -> crate::Result<Observation> {
     let (mut out, mut err) = (vec![], vec![]);
     let (value, failure) = match program.resume(&p.action, &mut input, &mut out, &mut err) {
         Ok(v) => (Some(program.snapshot(&v).map_err(|_| bad)?), None),
-        Err(ExecutionError::Failure(s)) => (None, Some(s)),
+        Err(ExecutionError::Failure(s)) if p.checked.core.failure_sites.contains_key(&s) => {
+            (None, Some(s))
+        }
+        Err(ExecutionError::Failure(_)) => return Err(bad),
         Err(ExecutionError::Device(e)) => (None, Some(format!("input: {e}"))),
         Err(ExecutionError::Static(_)) => return Err(bad),
     };
@@ -321,6 +327,9 @@ pub fn inspect(
         i += 1;
     }
     let success = match stage {
+        Err(e) if resume && e.phase == "core" => {
+            return Err(format!("invalid phase document: {}", e.code));
+        }
         Err(e) => {
             let phase = PHASES[i];
             let diag = diagnostic(&source.text, e, phase);

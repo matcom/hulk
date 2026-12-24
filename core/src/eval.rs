@@ -4,7 +4,14 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::rc::Rc;
 
-pub(crate) type Env<'a> = Rc<HashMap<&'a str, Value<'a>>>;
+pub(crate) type Env<'a> = Rc<Bindings<'a>>;
+
+#[derive(Clone, Default)]
+pub struct Bindings<'a> {
+    pub(crate) values: HashMap<&'a str, Value<'a>>,
+    pub(crate) params: &'a [String],
+    pub(crate) args: Vec<Type>,
+}
 
 #[derive(Clone)]
 pub enum Value<'a> {
@@ -29,7 +36,7 @@ impl From<io::Error> for ExecutionError {
 }
 
 // Each task consumes its operands from the value stack and leaves one result.
-// Runtime values carry no type arguments after checking.
+// Closures retain the enclosing type arguments for snapshot validation.
 enum Task<'a> {
     Eval(&'a Expr, Env<'a>),
     Apply(usize),
@@ -47,12 +54,21 @@ impl<'a> Program {
         self.machine(vec![Task::Eval(&self.entry, Env::default())], vec![])
     }
 
-    fn lookup(&'a self, n: &str, env: &Env<'a>) -> Result<Value<'a>, String> {
-        if let Some(v) = env.get(n) {
+    fn lookup(&'a self, n: &str, args: &[Type], env: &Env<'a>) -> Result<Value<'a>, String> {
+        if let Some(v) = env.values.get(n) {
             return Ok(v.clone());
         }
         if let Some(f) = self.function(n) {
-            return Ok(Value::Closure(&f.inputs, &f.body, Env::default()));
+            let args = args
+                .iter()
+                .map(|t| crate::check::subst(t, env.params, &env.args))
+                .collect();
+            let local = Bindings {
+                values: HashMap::new(),
+                params: &f.params,
+                args,
+            };
+            return Ok(Value::Closure(&f.inputs, &f.body, Rc::new(local)));
         }
         if let Some(p) = &self.prelude {
             if let Some((_, c)) = p.constants.iter().find(|(k, _)| k == n) {
@@ -74,7 +90,7 @@ impl<'a> Program {
         while let Some(task) = tasks.pop() {
             match task {
                 Eval(expr, env) => match expr {
-                    Expr::Ref(n, _) => stack.push(self.lookup(n, &env)?),
+                    Expr::Ref(n, args) => stack.push(self.lookup(n, args, &env)?),
                     Expr::Lambda(params, _, body) => stack.push(Value::Closure(params, body, env)),
                     Expr::Apply(f, args) => {
                         tasks.push(Apply(args.len()));
@@ -95,6 +111,7 @@ impl<'a> Program {
                     match stack.pop() {
                         Some(Value::Closure(params, body, mut local)) if params.len() == count => {
                             Rc::make_mut(&mut local)
+                                .values
                                 .extend(params.iter().map(|(n, _)| n.as_str()).zip(args));
                             tasks.push(Eval(body, local));
                         }
@@ -117,6 +134,7 @@ impl<'a> Program {
                         return Err("invalid constructor".into());
                     };
                     Rc::make_mut(&mut local)
+                        .values
                         .extend(names.iter().map(String::as_str).zip(fields.iter().cloned()));
                     tasks.push(Eval(body, local));
                 }
