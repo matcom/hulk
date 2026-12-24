@@ -1,4 +1,4 @@
-//! Translate chapter 1 source into explicit, independently checked HULK Core.
+//! Translate source expressions into explicit, independently checked HULK Core.
 mod check;
 mod phases;
 pub use phases::inspect;

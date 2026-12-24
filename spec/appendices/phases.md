@@ -2,7 +2,7 @@
 
 Each phase of the HULK compiler produces a result that can be inspected independently. A failure in a later phase leaves earlier results available. For example, in `print(80 + 91) / 2`, the parser groups the expression and the resolver identifies the declaration of `print` before the type checker rejects the division.
 
-The chapter 1 frontend implements the eight interpreter phases below. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A and B govern the language.
+The frontend implements the eight interpreter phases below for chapter 1 and immutable bindings in chapter 2. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A and B govern the language.
 
 ## Stopping at a phase
 
@@ -37,7 +37,7 @@ For a file containing only the digit `2`, the lexer produces the following JSON 
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "phase": "lexer",
   "source": {"file": "two.hulk", "text": "2"},
   "diagnostics": [],
@@ -51,7 +51,7 @@ For a file containing only the digit `2`, the lexer produces the following JSON 
 }
 ```
 
-The version identifies the representation. A document carries any settings that differ from its version's defaults. A consumer rejects incompatible versions, malformed references and missing required information. A diagnostic names its phase, code, message and primary span. It may also cite related spans. Static failure sets `result` to `null`. Execution failure retains its observations.
+The version identifies the representation. Version 2 adds local declarations and references to the phase trees. The frontend rejects version 1 documents. A document carries any settings that differ from its version's defaults. A consumer rejects incompatible versions, malformed references and missing required information. A diagnostic names its phase, code, message and primary span. It may also cite related spans. Static failure sets `result` to `null`. Execution failure retains its observations.
 
 Node and symbol identities are deterministic within a compilation. A reference names an identity in the document. A transformed node records its source origin, including the call site for generated syntax. The original source supports diagnostics and `debug`. Later phases must be able to use earlier decisions without parsing the source again.
 
@@ -70,6 +70,8 @@ In `let x = 2, x = x + 3 in x * x`, the resolver introduces each name after reso
   ]
 }
 ```
+
+The excerpt groups declarations and uses for clarity. In the frontend document, each declaration occupies a `Bind` node whose `site` gives the name span. IDs count from zero in the order that initializers finish in the postorder tree. A name refers to its declaration through `Local`. A `Let` node lists the bindings followed by the body and closes their scope.
 
 The type checker can now attach types to the two identities. The translator can generate a different parameter for each binding without searching for another occurrence of the string `x`.
 

@@ -48,8 +48,8 @@ impl Action {
         }
     }
 
-    // Only the continuation can see the parameter. Each source subtree is
-    // closed, so its own bindings may safely reuse the same local names.
+    // The continuation alone sees the parameter. Source locals use $local IDs
+    // so generated temporaries cannot capture a reference.
     fn bind(self, param: &str, next: Self) -> Self {
         let ty = next.ty;
         let k = Expr::lambda(vec![(param.into(), self.ty.core())], ty.io(), next.expr);
@@ -88,6 +88,7 @@ fn sequence(items: &mut impl Iterator<Item = Action>, count: usize) -> Action {
 
 struct Translator<'a> {
     source: &'a str,
+    bindings: Vec<usize>,
     failure_sites: std::collections::BTreeMap<String, crate::Span>,
     constants: Vec<(String, Constant)>,
 }
@@ -95,6 +96,7 @@ struct Translator<'a> {
 pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
     let mut tr = Translator {
         source,
+        bindings: vec![],
         constants: vec![],
         failure_sites: Default::default(),
     };
@@ -104,8 +106,9 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
         let bad = Error::core(at, "invalid_translation");
         let start = actions.len().checked_sub(node.children.len()).ok_or(bad)?;
         let args = actions.split_off(start);
-        let mut action = tr.lower(node.kind.operation, args, node.site)?;
-        if node.kind.ty != action.ty {
+        let ty = node.kind.ty;
+        let mut action = tr.lower(node.kind, args, node.site)?;
+        if ty != action.ty {
             return Err(bad);
         }
         action.expr.locate(node.span);
@@ -146,12 +149,26 @@ impl Translator<'_> {
         })
     }
 
-    fn lower(&mut self, op: Op, args: Vec<Action>, site: crate::Span) -> Result<Action> {
+    fn lower(&mut self, typed: Typed, args: Vec<Action>, site: crate::Span) -> Result<Action> {
         let at = site[0];
         let bad = Error::core(at, "invalid_translation");
         let count = args.len();
         let mut args = args.into_iter();
-        let result = match op {
+        let result = match typed.operation {
+            Op::Local(id) => Action::pure(typed.ty, name(&format!("$local{id}"))),
+            Op::Bind { declaration, .. } => {
+                self.bindings.push(declaration.id);
+                args.next().ok_or(bad)?
+            }
+            Op::Let => {
+                // Wrap the body from right to left so the first initializer runs first.
+                let mut body = args.next_back().ok_or(bad)?;
+                for init in args.by_ref().rev() {
+                    let id = self.bindings.pop().ok_or(bad)?;
+                    body = init.bind(&format!("$local{id}"), body);
+                }
+                body
+            }
             Op::Number(n) => Action::pure(Number, self.constant(Constant::Number(n))),
             Op::Text(s) => Action::pure(Text, self.constant(Constant::Text(s))),
             Op::Boolean(b) => Action::pure(Boolean, tag(if b { "True" } else { "False" })),

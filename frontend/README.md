@@ -1,6 +1,7 @@
 # HULK expressions
 
-This crate translates the [Expressions chapter](../spec/chapters/01-expressions.md)
+This crate translates [Expressions](../spec/chapters/01-expressions.md)
+and the immutable bindings in [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
 to [HULK Core](../core/README.md). Run from the repository root with Rust 2024.
 
 ```bash
@@ -30,15 +31,16 @@ Use `run` for direct terminal I/O. Both inspection commands write one
 [Appendix C](../spec/appendices/phases.md) document to stdout. A language
 failure exits 1 with diagnostics. File and document errors go to stderr.
 
-A successful document can resume at any later phase. Version 1 fixes the
-chapter 1 rules and Prelude, including the native bindings. Use documents
+A successful document can resume at any later phase. Version 2 adds
+immutable bindings to the chapter 1 rules and keeps the same Prelude and
+native bindings. Regenerate version 1 documents from source before resuming. Use documents
 from a trusted compiler. A saved continuation is executable code.
 
 | Phase | Result |
 | --- | --- |
 | `lexer` | Tokens with original spelling, decoded literals and half-open UTF-8 byte ranges |
 | `parser` | Postorder nodes indexed from zero, with ordered children, expression span and diagnostic site |
-| `resolve` | The same nodes with names bound to immutable global Prelude symbols |
+| `resolve` | Local declaration IDs and references, plus global Prelude symbols |
 | `typecheck` | Source types and chosen operations. Chapter 1 has no implicit numeric conversions |
 | `lower` | Constants and Core terms in postorder. Each term records its source origin |
 | `corecheck` | Independently inferred types indexed like the terms. The final type belongs to the entry |
@@ -67,7 +69,23 @@ The parser records operator locations and retains the original tokens
 for `debug` and postfix `!`. It accepts a single expression with an optional
 final semicolon. Blocks may contain multiple expressions. The parser limits
 expression height and recursive nesting to 96. Block length is independent
-of these limits. Declarations and later chapters remain outside this subset.
+of these limits. A `Let` contributes one level per binding above its
+tallest child, since the continuations nest. A list of literal bindings with
+a simple body can contain up to 94 declarations.
+
+In `let x = 2, x = x + 3 in x * x`, the parser emits a `Let` with two
+`Bind` children and a body. Each binding spans the declaration through the
+initializer, with the name as its diagnostic site. The optional annotation
+has its own name and span. The checker accepts `Number`, `String`, `Boolean`
+and `Unit` annotations without conversion. It can also infer `Option[String]`
+from `readLine()`.
+
+Resolution numbers declarations from zero in postorder as their initializers
+finish. Each `Local` names the nearest visible declaration by ID. The addition
+uses ID 0, the product uses ID 1 twice, and both IDs leave scope after the
+body. Calls look up Prelude functions separately. Translation nests
+`bind` continuations with fresh parameters `$local0` and `$local1`. Each
+initializer runs once in order, even when its parameter goes unused.
 
 Each subtree produces an explicit `IO[A]`. For example, the translator
 binds the left and right sides of `readLine()! > readLine()!` in that order.
@@ -86,6 +104,8 @@ still verifies the numbered chapters independently.
 cargo test --locked --manifest-path frontend/Cargo.toml --all-targets
 ```
 
-The chapter test reads the Markdown and its [expectations](../spec/examples/01-expressions.json).
-It checks the type, returned value, streams and failures. Other tests run
+The chapter tests compare the Markdown examples with the expectations for
+[chapter 1](../spec/examples/01-expressions.json) and the first four examples
+of [chapter 2](../spec/examples/02-variables-and-conditionals.json).
+They check the type, returned value, streams and failures. Other tests run
 the CLI and exercise the rules described in the chapter text.

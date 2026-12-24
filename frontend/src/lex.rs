@@ -21,6 +21,7 @@ pub enum Kind {
     String,
     Boolean,
     Identifier,
+    Keyword,
     Operator,
     Punctuation,
     Eof,
@@ -88,7 +89,7 @@ pub fn tokens(source: &str) -> Result<Tokens> {
             '@' if rest.starts_with('@') => rest = &rest[1..],
             '=' | '!' | '<' | '>' if rest.starts_with('=') => rest = &rest[1..],
             '(' | ')' | '{' | '}' | ';' | ',' | '+' | '-' | '*' | '/' | '%' | '^' | '@' | '!'
-            | '<' | '>' => {}
+            | '<' | '>' | '=' | ':' => {}
             _ => return Err(Error::lex(offset, "unexpected_character")),
         }
 
@@ -101,9 +102,16 @@ pub fn tokens(source: &str) -> Result<Tokens> {
                 }),
             ),
             '"' => (Kind::String, Some(Literal::Text(decode(text, offset)?))),
-            '(' | ')' | '{' | '}' | ';' | ',' => (Kind::Punctuation, None),
+            '(' | ')' | '{' | '}' | ';' | ',' | ':' => (Kind::Punctuation, None),
             _ if matches!(text, "true" | "false") => {
                 (Kind::Boolean, Some(Literal::Boolean(text == "true")))
+            }
+            _ if matches!(
+                text,
+                "let" | "in" | "mut" | "if" | "elif" | "else" | "function" | "while" | "for"
+            ) =>
+            {
+                (Kind::Keyword, None)
             }
             c if c.is_alphabetic() => (Kind::Identifier, None),
             _ => (Kind::Operator, None),

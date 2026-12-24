@@ -1,12 +1,13 @@
 use crate::{
     Error, Result,
     lex::Literal as LiteralValue,
-    parse::{Node, Syntax, Tree},
+    parse::{Annotation, Node, Syntax, Tree},
 };
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
-pub enum Builtin {
+pub enum Symbol {
+    Local(usize),
     #[serde(rename = "Prelude.print")]
     Print,
     #[serde(rename = "Prelude.debug")]
@@ -15,15 +16,24 @@ pub enum Builtin {
     ReadLine,
 }
 
-pub type Resolved = Tree<Syntax<Builtin>>;
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Declaration {
+    pub id: usize,
+    pub name: String,
+    pub mutable: bool,
+}
+
+pub type Resolved = Tree<Syntax<Symbol, Declaration>>;
 pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
     use Syntax::*;
     let mut nodes = vec![];
+    let mut locals: Vec<Declaration> = vec![];
+    let mut next_id = 0;
     for node in tree.nodes {
         let symbol = |s: &str| match s {
-            "print" => Ok(Builtin::Print),
-            "debug" => Ok(Builtin::Debug),
-            "readLine" => Ok(Builtin::ReadLine),
+            "print" => Ok(Symbol::Print),
+            "debug" => Ok(Symbol::Debug),
+            "readLine" => Ok(Symbol::ReadLine),
             _ => Err(Error {
                 phase: "resolve",
                 offset: node.site[0],
@@ -31,12 +41,36 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
             }),
         };
         let kind = match node.kind.clone() {
+            // Postorder visits the initializer before Bind and the body before Let.
+            Bind {
+                declaration: name,
+                annotation,
+            } => {
+                let declaration = Declaration {
+                    id: next_id,
+                    name,
+                    mutable: false,
+                };
+                next_id += 1;
+                locals.push(declaration.clone());
+                Bind {
+                    declaration,
+                    annotation,
+                }
+            }
+            Let => {
+                locals.truncate(locals.len() - (node.children.len() - 1));
+                Let
+            }
             Literal(x) => Literal(x),
             Block => Block,
             Neg => Neg,
             Extract(s) => Extract(s),
             Binary(s) => Binary(s),
-            Name(n) => Name(symbol(&n)?),
+            Name(n) => Name(match locals.iter().rev().find(|d| d.name == n) {
+                Some(d) => Symbol::Local(d.id),
+                None => symbol(&n)?,
+            }),
             Call { name, label } => Call {
                 name: symbol(&name)?,
                 label,
@@ -66,6 +100,12 @@ pub struct Typed {
 
 #[derive(Serialize, Deserialize)]
 pub enum Operation {
+    Let,
+    Bind {
+        declaration: Declaration,
+        annotation: Option<Annotation>,
+    },
+    Local(usize),
     Number(#[serde(with = "hulk_core::binary64")] f64),
     Text(String),
     Boolean(bool),
@@ -76,8 +116,13 @@ pub enum Operation {
     Extract(String),
     Neg,
     Arithmetic(Arithmetic),
-    Concat { space: bool },
-    Compare { operator: Comparison, operand: Ty },
+    Concat {
+        space: bool,
+    },
+    Compare {
+        operator: Comparison,
+        operand: Ty,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -117,10 +162,21 @@ impl Comparison {
     }
 }
 
+fn annotated(hint: &Annotation) -> Result<Ty> {
+    match hint.name.as_str() {
+        "Number" => Ok(Ty::Number),
+        "String" => Ok(Ty::Text),
+        "Boolean" => Ok(Ty::Boolean),
+        "Unit" => Ok(Ty::Unit),
+        _ => Err(Error::check(hint.span[0], "unknown_type")),
+    }
+}
+
 // Child indices have already been checked by the document reader.
 pub fn valid_types(tree: &Tree<Typed>) -> bool {
     use Operation as Op;
     use Ty::*;
+    let mut types = vec![];
     tree.nodes.iter().all(|node| {
         let args: Vec<_> = node
             .children
@@ -133,6 +189,21 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
             }
             (Op::Text(_), []) | (Op::Extract(_), [Line]) => Text,
             (Op::Boolean(_), []) => Boolean,
+            (Op::Local(id), []) => match types.get(*id) {
+                Some(t) => *t,
+                None => return false,
+            },
+            (Op::Bind { annotation, .. }, [t]) => {
+                if annotation
+                    .as_ref()
+                    .is_some_and(|a| annotated(a).ok() != Some(*t))
+                {
+                    return false;
+                }
+                types.push(*t);
+                *t
+            }
+            (Op::Let, [.., body]) => *body,
             (Op::Block, _) => args.last().copied().unwrap_or(Unit),
             (Op::ReadLine, []) => Line,
             (Op::Print, [t]) if *t != Line => Unit,
@@ -176,6 +247,7 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
     use Operation as Op;
     use Syntax::*;
     use Ty::*;
+    let mut types = vec![];
     let mut nodes: Vec<Node<Typed>> = vec![];
     for node in tree.nodes {
         let args: Vec<_> = node.children.iter().map(|&i| nodes[i].kind.ty).collect();
@@ -199,17 +271,40 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
             ),
             (Literal(LiteralValue::Text(s)), []) => (Text, Op::Text(s.clone())),
             (Literal(LiteralValue::Boolean(b)), []) => (Boolean, Op::Boolean(*b)),
+            (
+                Bind {
+                    declaration,
+                    annotation,
+                },
+                [init],
+            ) => {
+                if let Some(hint) = annotation
+                    && annotated(hint)? != *init
+                {
+                    return Err(bad);
+                }
+                types.push(*init);
+                (
+                    *init,
+                    Op::Bind {
+                        declaration: declaration.clone(),
+                        annotation: annotation.clone(),
+                    },
+                )
+            }
+            (Let, [.., body]) => (*body, Op::Let),
+            (Name(Symbol::Local(id)), []) => (types[*id], Op::Local(*id)),
             (Block, _) => (args.last().copied().unwrap_or(Unit), Op::Block),
             (
                 Call {
-                    name: Builtin::ReadLine,
+                    name: Symbol::ReadLine,
                     ..
                 },
                 [],
             ) => (Line, Op::ReadLine),
             (
                 Call {
-                    name: Builtin::Print,
+                    name: Symbol::Print,
                     ..
                 },
                 [t],
@@ -219,7 +314,7 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
             }
             (
                 Call {
-                    name: Builtin::Debug,
+                    name: Symbol::Debug,
                     label,
                 },
                 [t],

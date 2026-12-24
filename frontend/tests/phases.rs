@@ -377,3 +377,157 @@ fn extraction_site_survives_every_boundary() -> Result {
     }
     Ok(())
 }
+
+fn replay(source: &str, input: &str, stop: &str, status: i32) -> Result<Value> {
+    let case = Case::new();
+    let mut saved: Vec<String> = vec![];
+    for phase in PHASES {
+        let code = if phase == stop { status } else { 0 };
+        let direct = case.run("compile", source, phase, input, code)?;
+        assert_eq!(direct["phase"], phase, "{source}");
+        for earlier in &saved {
+            assert_eq!(direct, case.run("resume", earlier, phase, input, code)?);
+        }
+        if phase == stop {
+            return Ok(direct);
+        }
+        saved.push(direct.to_string());
+    }
+    Err("unknown phase".into())
+}
+
+#[test]
+fn bindings_sequence_effects_even_when_unused() -> Result {
+    let src = "let x = debug(readLine()!), unused = debug(readLine()!), y = x @ x in debug(y)";
+    let doc = replay(src, "a\r\nb\nc\n", "execute", 0)?;
+    let obs = &doc["result"];
+    assert_eq!(obs["stdin"], "a\r\nb\n");
+    assert_eq!(
+        obs["stderr"],
+        "readLine()! = \"a\"\nreadLine()! = \"b\"\ny = \"aa\"\n"
+    );
+    assert_eq!(obs["value"]["values"][0]["Text"], "aa");
+    let failure = replay(
+        "let x = print(1), y = readLine()!, z = print(2) in print(3)",
+        "",
+        "execute",
+        1,
+    )?;
+    assert_eq!(failure["result"]["stdout"], "1\n");
+    assert_eq!(failure["diagnostics"][0]["code"], "empty_option");
+    Ok(())
+}
+
+#[test]
+fn declarations_and_uses_have_distinct_sites_and_stable_ids() -> Result {
+    let c = Case::new();
+    let src = "let x = 2, x = x + 3 in x * x";
+    let resolved = c.run("compile", src, "resolve", "", 0)?;
+    let nodes = &resolved["result"]["nodes"];
+    for (i, id, site) in [(1, 0, [4, 5]), (5, 1, [11, 12])] {
+        assert_eq!(nodes[i]["site"], json!(site));
+        assert_eq!(
+            nodes[i]["kind"]["Bind"]["declaration"],
+            json!({"id":id,"name":"x","mutable":false})
+        );
+    }
+    for (i, id, site) in [(2, 0, [15, 16]), (6, 1, [24, 25]), (7, 1, [28, 29])] {
+        assert_eq!(nodes[i]["site"], json!(site));
+        assert_eq!(nodes[i]["kind"]["Name"]["Local"], id);
+    }
+    let nested = "let é: Number = 1, y = let é = é + 1 in é in debug(é + y)";
+    let parsed = c.run("compile", nested, "parser", "", 0)?;
+    let binding = &parsed["result"]["nodes"][1];
+    assert_eq!(binding["site"], json!([4, 6]));
+    assert_eq!(binding["span"], json!([4, 18]));
+    assert_eq!(
+        binding["kind"]["Bind"]["annotation"],
+        json!({"name":"Number","span":[8,14]})
+    );
+    let result = replay(nested, "", "execute", 0)?;
+    assert_eq!(result["result"]["stderr"], "é + y = 3\n");
+    Ok(())
+}
+
+#[test]
+fn invalid_local_references_cannot_resume() -> Result {
+    let c = Case::new();
+    for (phase, path, value) in [
+        ("resolve", "/1/kind/Bind/declaration/id", json!(1)),
+        ("resolve", "/2/kind/Name/Local", json!(1)),
+        ("resolve", "/4/kind/Name/Local", json!(0)),
+        ("resolve", "/3/kind/Bind/declaration/mutable", json!(true)),
+        ("typecheck", "/4/kind/operation/Local", json!(0)),
+        ("typecheck", "/1/kind/ty", json!("String")),
+        ("parser", "/1/kind/Bind/annotation/span", json!([0, 3])),
+    ] {
+        let mut saved = c.run("compile", "let x: Number = 1, x = x in x", phase, "", 0)?;
+        *saved["result"]["nodes"]
+            .pointer_mut(path)
+            .ok_or("missing field")? = value;
+        c.reject(&saved)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_bindings_fail_before_io() -> Result {
+    for (src, phase, code, site) in [
+        ("let in 1", "parser", "expected_name", [4, 6]),
+        ("let x = 1, in x", "parser", "expected_name", [11, 13]),
+        ("let x = x in x", "resolve", "unknown_name", [8, 9]),
+        ("let x = y, y = 1 in x", "resolve", "unknown_name", [8, 9]),
+        ("{let x = 1 in x; x}", "resolve", "unknown_name", [17, 18]),
+        (
+            "let a: Unknown = 1 in a",
+            "typecheck",
+            "unknown_type",
+            [7, 14],
+        ),
+        (
+            "let é: Number = readLine() in 1",
+            "typecheck",
+            "operand_type",
+            [4, 6],
+        ),
+    ] {
+        let failure = replay(src, "", phase, 1)?;
+        assert_eq!(failure["diagnostics"][0]["code"], code);
+        assert_eq!(failure["diagnostics"][0]["span"], json!(site));
+        assert!(failure["result"].is_null());
+    }
+    Ok(())
+}
+
+#[test]
+fn annotation_types_and_prelude_calls() -> Result {
+    let c = Case::new();
+    let src = r#"let print: String = "ok", b: Boolean = true, u: Unit = print(print) in debug(b)"#;
+    let doc = c.run("compile", src, "execute", "", 0)?;
+    assert_eq!(doc["result"]["stdout"], "ok\n");
+    assert_eq!(doc["result"]["stderr"], "b = true\n");
+    let mut old = c.run("compile", src, "lexer", "", 0)?;
+    assert_eq!(old["version"], 2);
+    old["version"] = json!(1);
+    c.reject(&old)
+}
+
+#[test]
+fn binding_depth_is_checked_before_lowering() -> Result {
+    let c = Case::new();
+    for count in [93, 94, 95] {
+        let source = format!("let {}x = 1 in x", "x = 1, ".repeat(count - 1));
+        if count > 94 {
+            let failure = c.run("compile", &source, "execute", "", 1)?;
+            assert_eq!(failure["diagnostics"][0]["code"], "nesting_limit");
+        } else {
+            let parsed = c.run("compile", &source, "parser", "", 0)?;
+            let doc = c.run("resume", &parsed.to_string(), "execute", "", 0)?;
+            assert_eq!(
+                doc["result"]["value"]["values"][0]["Number"],
+                "3ff0000000000000"
+            );
+        }
+    }
+    Ok(())
+}

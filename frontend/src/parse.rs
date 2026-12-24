@@ -26,11 +26,25 @@ impl<T> Node<T> {
     }
 }
 #[derive(Serialize, Deserialize, Clone)]
-pub enum Syntax<N = String> {
+pub struct Annotation {
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub enum Syntax<N = String, D = String> {
+    Let,
+    Bind {
+        declaration: D,
+        annotation: Option<Annotation>,
+    },
     Literal(Literal),
     Block,
     Name(N),
-    Call { name: N, label: String },
+    Call {
+        name: N,
+        label: String,
+    },
     Neg,
     Extract(String),
     Binary(String),
@@ -74,6 +88,40 @@ impl<'a> Parser<'a> {
         }
         Ok(())
     }
+    fn identifier(&mut self) -> Result<&'a Token> {
+        let token = self.peek();
+        if token.kind != Kind::Identifier {
+            return Err(Error::parse(token.span[0], "expected_name"));
+        }
+        self.pos += 1;
+        Ok(token)
+    }
+
+    fn binding(&mut self, depth: usize) -> Result<usize> {
+        let start = self.pos;
+        let name = self.identifier()?;
+        let annotation = if self.take(":") {
+            let ty = self.identifier()?;
+            Some(Annotation {
+                name: ty.lexeme.clone(),
+                span: ty.span,
+            })
+        } else {
+            None
+        };
+        self.expect("=")?;
+        let value = self.expr(0, depth + 1)?;
+        self.node(
+            start,
+            name.span,
+            Syntax::Bind {
+                declaration: name.lexeme.clone(),
+                annotation,
+            },
+            vec![value],
+        )
+    }
+
     fn label(&self, start: usize) -> String {
         let mut label = String::new();
         let mut end = self.tokens[start].span[0];
@@ -99,11 +147,18 @@ impl<'a> Parser<'a> {
         kind: Syntax,
         children: Vec<usize>,
     ) -> Result<usize> {
-        let height = 1 + children
-            .iter()
-            .map(|&i| self.heights[i])
-            .max()
-            .unwrap_or_default();
+        // Each declaration adds a continuation around the rest of the list.
+        let layers = if matches!(kind, Syntax::Let) {
+            children.len() - 1
+        } else {
+            1
+        };
+        let height = layers
+            + children
+                .iter()
+                .map(|&i| self.heights[i])
+                .max()
+                .unwrap_or_default();
         if height > LIMIT {
             return Err(Error::parse(site[0], "nesting_limit"));
         }
@@ -127,6 +182,18 @@ impl<'a> Parser<'a> {
         }
         self.pos += 1;
         let mut lhs = match token.lexeme.as_str() {
+            "let" => {
+                let mut children = vec![];
+                loop {
+                    children.push(self.binding(depth + 1)?);
+                    if !self.take(",") {
+                        break;
+                    }
+                }
+                self.expect("in")?;
+                children.push(self.expr(0, depth + 1)?);
+                self.node(start, at, Let, children)?
+            }
             "(" if !self.take(")") => {
                 let inner = self.expr(0, depth + 1)?;
                 self.expect(")")?;

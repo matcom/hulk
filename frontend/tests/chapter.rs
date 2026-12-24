@@ -22,6 +22,8 @@ fn observe(source: &str, input: &str) -> Json {
         Ok(value) => {
             let rendered = match value {
                 Value::Number(x) => show_number(x),
+                Value::Tag("True", _) => "true".into(),
+                Value::Tag("False", _) => "false".into(),
                 Value::Tag("MkUnit", _) => "()".into(),
                 _ => panic!("unexpected chapter result"),
             };
@@ -39,9 +41,36 @@ fn observe(source: &str, input: &str) -> Json {
 
 #[test]
 fn published_expressions() -> Result<(), Box<dyn std::error::Error>> {
-    let chapter = include_str!("../../spec/chapters/01-expressions.md");
-    let mut cases: serde_json::Map<String, Json> =
-        serde_json::from_str(include_str!("../../spec/examples/01-expressions.json"))?;
+    examples(
+        include_str!("../../spec/chapters/01-expressions.md"),
+        serde_json::from_str(include_str!("../../spec/examples/01-expressions.json"))?,
+        11,
+    )
+}
+
+#[test]
+fn published_bindings() -> Result<(), Box<dyn std::error::Error>> {
+    let chapter = include_str!("../../spec/chapters/02-variables-and-conditionals.md");
+    let (bindings, _) = chapter
+        .split_once("## Mutable variables")
+        .ok_or("missing chapter section")?;
+    let mut cases: serde_json::Map<String, Json> = serde_json::from_str(include_str!(
+        "../../spec/examples/02-variables-and-conditionals.json"
+    ))?;
+    cases.retain(|id, _| {
+        matches!(
+            id.as_str(),
+            "name-average" | "typed-average" | "shadow" | "outer-name"
+        )
+    });
+    examples(bindings, cases, 4)
+}
+
+fn examples(
+    chapter: &str,
+    mut cases: serde_json::Map<String, Json>,
+    expected: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut count = 0;
     for block in chapter.split("```hulk {id=").skip(1) {
         let (id, body) = block.split_once("}\n").ok_or("missing id")?;
@@ -59,6 +88,6 @@ fn published_expressions() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     assert!(cases.is_empty());
-    assert_eq!(count, 11);
+    assert_eq!(count, expected);
     Ok(())
 }

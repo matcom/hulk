@@ -1,10 +1,10 @@
 //! Appendix C. Only the requested boundary is serialized in an ordinary run.
 use crate::{
     Error, Span,
-    check::{self, Resolved, Typed},
+    check::{self, Declaration, Operation, Resolved, Symbol, Typed},
     ir::{Checked, Lowered},
     lex::{self, Tokens},
-    parse::{self, Syntax, Tree},
+    parse::{self, Annotation, Syntax, Tree},
     translate,
 };
 use hulk_core::{ExecutionError, Snapshot, Type};
@@ -66,6 +66,7 @@ struct Observation {
     site: Span,
 }
 
+const VERSION: u32 = 2;
 const PHASES: [&str; 8] = [
     "lexer",
     "parser",
@@ -94,7 +95,21 @@ impl Stage {
 fn valid_span(text: &str, [a, b]: Span) -> bool {
     a <= b && text.get(a..b).is_some()
 }
-fn valid_tree<T>(tree: &Tree<T>, text: &str, extraction: impl Fn(&T) -> bool) -> bool {
+enum Role<'a> {
+    Let,
+    Bind(&'a str, Option<&'a Declaration>, &'a Option<Annotation>),
+    Name(&'a str),
+    Local(usize),
+    Invalid,
+    Extract,
+    Other,
+}
+
+fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> bool {
+    use Role::*;
+    let mut locals = vec![];
+    let mut next_id = 0;
+    let mut heights: Vec<usize> = vec![];
     let mut stack = vec![];
     for (id, node) in tree.nodes.iter().enumerate() {
         let Some(start) = stack.len().checked_sub(node.children.len()) else {
@@ -116,21 +131,83 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, extraction: impl Fn(&T) -> bool) ->
             }
             end = b;
         }
-        if extraction(&node.kind)
-            && (node.children.len() != 1
-                || text.get(node.site[0]..node.site[1]) != Some("!")
-                || end > node.site[0])
-        {
+        let site = &text[node.site[0]..node.site[1]];
+        let mut layers = 1;
+        let is_bind = |i: usize| matches!(role(&tree.nodes[i].kind), Bind(..));
+        let current = role(&node.kind);
+        if !matches!(current, Let) && node.children.iter().any(|&i| is_bind(i)) {
             return false;
         }
+        match current {
+            Let => {
+                let Some((&body, bindings)) = node.children.split_last() else {
+                    return false;
+                };
+                if site != "let"
+                    || bindings.is_empty()
+                    || is_bind(body)
+                    || !bindings.iter().all(|&i| is_bind(i))
+                    || bindings.len() > locals.len()
+                {
+                    return false;
+                }
+                layers = bindings.len();
+                locals.truncate(locals.len() - layers);
+            }
+            Bind(name, declaration, annotation) => {
+                let [init] = node.children.as_slice() else {
+                    return false;
+                };
+                let init_start = tree.nodes[*init].span[0];
+                if name.is_empty()
+                    || name != site
+                    || node.site[1] > init_start
+                    || declaration.is_some_and(|d| d.id != next_id || d.mutable)
+                    || annotation.as_ref().is_some_and(|a| {
+                        a.span[0] < node.site[1]
+                            || a.span[1] > init_start
+                            || a.name.is_empty()
+                            || text.get(a.span[0]..a.span[1]) != Some(&a.name)
+                    })
+                {
+                    return false;
+                }
+                locals.push((name, next_id));
+                next_id += 1;
+            }
+            Invalid => return false,
+            Name(name) if site != name => return false,
+            Local(id) => {
+                if !node.children.is_empty()
+                    || locals.iter().rev().find(|(n, _)| *n == site) != Some(&(site, id))
+                {
+                    return false;
+                }
+            }
+            Extract if node.children.len() != 1 || site != "!" || end > node.site[0] => {
+                return false;
+            }
+            Name(_) | Extract | Other => (),
+        }
+        let height = layers
+            + node
+                .children
+                .iter()
+                .map(|&i| heights[i])
+                .max()
+                .unwrap_or_default();
+        if height > parse::LIMIT {
+            return false;
+        }
+        heights.push(height);
         stack.truncate(start);
         stack.push(id);
     }
-    stack.len() == 1
+    stack.len() == 1 && locals.is_empty()
 }
 impl Document {
     fn valid(&self) -> bool {
-        if self.version != 1 || !self.diagnostics.is_empty() {
+        if self.version != VERSION || !self.diagnostics.is_empty() {
             return false;
         }
         let text = &self.source.text;
@@ -163,17 +240,47 @@ impl Document {
                                     | (
                                         lex::Kind::Operator
                                             | lex::Kind::Punctuation
+                                            | lex::Kind::Keyword
                                             | lex::Kind::Identifier,
                                         None
                                     )
                             )
                     })
             }
-            Stage::Parser(t) => valid_tree(t, text, |n| matches!(n, Syntax::Extract(_))),
-            Stage::Resolve(t) => valid_tree(t, text, |n| matches!(n, Syntax::Extract(_))),
+            Stage::Parser(t) => valid_tree(t, text, |n| match n {
+                Syntax::Name(name) | Syntax::Call { name, .. } => Role::Name(name),
+                Syntax::Let => Role::Let,
+                Syntax::Bind {
+                    declaration,
+                    annotation,
+                } => Role::Bind(declaration, None, annotation),
+                Syntax::Extract(_) => Role::Extract,
+                _ => Role::Other,
+            }),
+            Stage::Resolve(t) => valid_tree(t, text, |n| match n {
+                Syntax::Let => Role::Let,
+                Syntax::Bind {
+                    declaration,
+                    annotation,
+                } => Role::Bind(&declaration.name, Some(declaration), annotation),
+                Syntax::Name(Symbol::Local(id)) => Role::Local(*id),
+                Syntax::Call {
+                    name: Symbol::Local(_),
+                    ..
+                } => Role::Invalid,
+                Syntax::Extract(_) => Role::Extract,
+                _ => Role::Other,
+            }),
             Stage::Typecheck(t) => {
-                valid_tree(t, text, |n| {
-                    matches!(n.operation, check::Operation::Extract(_))
+                valid_tree(t, text, |n| match &n.operation {
+                    Operation::Let => Role::Let,
+                    Operation::Bind {
+                        declaration,
+                        annotation,
+                    } => Role::Bind(&declaration.name, Some(declaration), annotation),
+                    Operation::Local(id) => Role::Local(*id),
+                    Operation::Extract(_) => Role::Extract,
+                    _ => Role::Other,
                 }) && check::valid_types(t)
             }
             Stage::Lower(c) => core(c),
@@ -292,12 +399,14 @@ fn diagnostic(text: &str, e: Error, phase: &str) -> Diagnostic {
             "expected_token" if phase == "typecheck" => {
                 "The number of arguments does not match the builtin."
             }
+            "expected_name" => "Expected an identifier.",
+            "unknown_type" => "Unknown annotation type.",
             "expected_call" => "This builtin requires a call.",
             "expected_token" => "Expected a different token.",
             "expected_expression" => "Expected an expression.",
             "invalid_escape" => "Invalid string escape.",
             "chained_comparison" => "Comparisons cannot be chained.",
-            "nesting_limit" => "Expression nesting exceeds the chapter 1 limit.",
+            "nesting_limit" => "Expression nesting exceeds the limit.",
             "invalid_number" => "Malformed numeric literal.",
             "unexpected_character" => "Unexpected character.",
             "unterminated_string" => "Missing closing quote.",
@@ -355,7 +464,7 @@ pub fn inspect(
         Err(e) => {
             let phase = PHASES[i];
             let diag = diagnostic(&source.text, e, phase);
-            let failure = serde_json::json!({"version":1,"phase":phase,"source":source,"diagnostics":[diag],"result":null});
+            let failure = serde_json::json!({"version":VERSION,"phase":phase,"source":source,"diagnostics":[diag],"result":null});
             serde_json::to_writer(&mut out, &failure).map_err(|e| e.to_string())?;
             false
         }
@@ -380,7 +489,7 @@ pub fn inspect(
             serde_json::to_writer(
                 &mut out,
                 &Document {
-                    version: 1,
+                    version: VERSION,
                     source,
                     diagnostics,
                     stage,
