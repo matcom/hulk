@@ -104,7 +104,7 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
         let bad = Error::core(at, "invalid_translation");
         let start = actions.len().checked_sub(node.children.len()).ok_or(bad)?;
         let args = actions.split_off(start);
-        let mut action = tr.lower(node.kind.operation, args, at)?;
+        let mut action = tr.lower(node.kind.operation, args, node.site)?;
         if node.kind.ty != action.ty {
             return Err(bad);
         }
@@ -146,7 +146,8 @@ impl Translator<'_> {
         })
     }
 
-    fn lower(&mut self, op: Op, args: Vec<Action>, at: usize) -> Result<Action> {
+    fn lower(&mut self, op: Op, args: Vec<Action>, site: crate::Span) -> Result<Action> {
+        let at = site[0];
         let bad = Error::core(at, "invalid_translation");
         let count = args.len();
         let mut args = args.into_iter();
@@ -169,7 +170,7 @@ impl Translator<'_> {
                 let (line, col) = location(self.source, at);
                 let description = format!("{line}:{col}: runtime empty_option: {label}");
                 let message = self.text(&description);
-                self.failure_sites.insert(description, [at, at + 1]);
+                self.failure_sites.insert(description, site);
                 let arms = vec![
                     Arm(
                         "None".into(),

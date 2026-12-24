@@ -94,7 +94,7 @@ impl Stage {
 fn valid_span(text: &str, [a, b]: Span) -> bool {
     a <= b && text.get(a..b).is_some()
 }
-fn valid_tree<T>(tree: &Tree<T>, text: &str) -> bool {
+fn valid_tree<T>(tree: &Tree<T>, text: &str, extraction: impl Fn(&T) -> bool) -> bool {
     let mut stack = vec![];
     for (id, node) in tree.nodes.iter().enumerate() {
         let Some(start) = stack.len().checked_sub(node.children.len()) else {
@@ -105,6 +105,21 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str) -> bool {
             || !valid_span(text, node.site)
             || node.span[0] > node.site[0]
             || node.span[1] < node.site[1]
+        {
+            return false;
+        }
+        let mut end = node.span[0];
+        for &child in &node.children {
+            let [a, b] = tree.nodes[child].span;
+            if a < end || b > node.span[1] {
+                return false;
+            }
+            end = b;
+        }
+        if extraction(&node.kind)
+            && (node.children.len() != 1
+                || text.get(node.site[0]..node.site[1]) != Some("!")
+                || end > node.site[0])
         {
             return false;
         }
@@ -133,10 +148,13 @@ impl Document {
                     && eof.lexeme.is_empty()
                     && eof.span == [text.len(); 2]
                     && eof.value.is_none()
+                    && rest
+                        .windows(2)
+                        .all(|pair| pair[0].span[1] <= pair[1].span[0])
                     && rest.iter().all(|t| {
                         !t.lexeme.is_empty()
                             && t.kind != lex::Kind::Eof
-                            && valid_span(text, t.span)
+                            && text.get(t.span[0]..t.span[1]) == Some(t.lexeme.as_str())
                             && matches!(
                                 (&t.kind, &t.value),
                                 (lex::Kind::Number, Some(lex::Literal::Number { .. }))
@@ -151,9 +169,13 @@ impl Document {
                             )
                     })
             }
-            Stage::Parser(t) => valid_tree(t, text),
-            Stage::Resolve(t) => valid_tree(t, text),
-            Stage::Typecheck(t) => valid_tree(t, text) && check::valid_types(t),
+            Stage::Parser(t) => valid_tree(t, text, |n| matches!(n, Syntax::Extract(_))),
+            Stage::Resolve(t) => valid_tree(t, text, |n| matches!(n, Syntax::Extract(_))),
+            Stage::Typecheck(t) => {
+                valid_tree(t, text, |n| {
+                    matches!(n.operation, check::Operation::Extract(_))
+                }) && check::valid_types(t)
+            }
             Stage::Lower(c) => core(c),
             Stage::Corecheck(c) => core(&c.core),
             Stage::Evaluate(p) => core(&p.checked.core),

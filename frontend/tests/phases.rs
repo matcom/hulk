@@ -20,12 +20,15 @@ impl Case {
         )))
     }
     fn reject(&self, doc: &Value) -> Result {
+        self.reject_at(doc, "execute")
+    }
+    fn reject_at(&self, doc: &Value, phase: &str) -> Result {
         let data = doc.to_string();
         fs::write(&self.0, &data)?;
         let out = Command::new(env!("CARGO_BIN_EXE_hulk"))
             .arg("resume")
             .arg(&self.0)
-            .args(["--until", "execute"])
+            .args(["--until", phase])
             .output()?;
         assert_eq!(out.status.code(), Some(1));
         assert!(
@@ -37,7 +40,7 @@ impl Case {
         let mut input = &b"abc\n"[..];
         let mut output = vec![];
         let error =
-            hulk_frontend::inspect("saved.json", data, true, "execute", &mut input, &mut output);
+            hulk_frontend::inspect("saved.json", data, true, phase, &mut input, &mut output);
         assert_eq!(input, b"abc\n");
         assert!(output.is_empty());
         assert!(error.is_err_and(|e| e.contains("document")));
@@ -337,6 +340,40 @@ fn shared_text_has_one_value_id() -> Result {
         assert_eq!(values.iter().filter(|v| v["Text"] == "foo").count(), 1);
         let resumed = c.run("resume", &doc.to_string(), "execute", "", 0)?;
         assert_eq!(resumed["result"]["stdout"], "foo\n");
+    }
+    Ok(())
+}
+
+#[test]
+fn extraction_site_survives_every_boundary() -> Result {
+    let c = Case::new();
+    for (source, site) in [
+        ("readLine()!", [0, 1]),
+        ("readLine()!", [11, 11]),
+        (r#"{"é";readLine()}!"#, [2, 4]),
+    ] {
+        for phase in ["lexer", "parser", "resolve", "typecheck"] {
+            let mut saved = c.run("compile", source, phase, "", 0)?;
+            let result = &mut saved["result"];
+            if phase == "lexer" {
+                let bang = result["tokens"]
+                    .as_array_mut()
+                    .ok_or("tokens")?
+                    .iter_mut()
+                    .find(|t| t["lexeme"] == "!")
+                    .ok_or("!")?;
+                bang["span"] = json!(site);
+            } else {
+                let node = result["nodes"]
+                    .as_array_mut()
+                    .ok_or("nodes")?
+                    .last_mut()
+                    .ok_or("extract")?;
+                node["site"] = json!(site);
+            }
+            c.reject_at(&saved, "lower")?;
+            c.reject(&saved)?;
+        }
     }
     Ok(())
 }
