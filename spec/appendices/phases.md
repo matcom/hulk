@@ -2,7 +2,7 @@
 
 Each phase of the HULK compiler produces a result that can be inspected independently. A failure in a later phase leaves earlier results available. For example, in `print(80 + 91) / 2`, the parser groups the expression and the resolver identifies the declaration of `print` before the type checker rejects the division.
 
-The frontend implements the eight interpreter phases below for chapters 1 and 2. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A and B govern the language.
+The frontend implements the eight interpreter phases below for chapters 1 and 2. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A, B and D govern the language. Version 5 documents below describe the current frontend, which predates the numeric rules of Appendix D.
 
 ## Stopping at a phase
 
@@ -85,7 +85,7 @@ The translator evaluates the right side once and widens its result to the destin
 
 A condition passes its updates to the selected arm. Both arms supply the same fields, forwarding incoming values for locals they leave alone. The code after the conditional occurs once, in the continuation of the selected action. A binding drops its own field on scope exit and forwards any updates to outer declarations. The entry therefore retains type `IO[A]` for source result type `A`.
 
-The same principle of stable identities applies to runtime values. A closure needs a reference to its code and the values it captured. An evaluation document must carry the reachable checked code and environments, with shared entries represented by identifiers. Native operations have symbolic names and a versioned binding. Machine addresses have no meaning in another process. Binary64 values must survive a round trip, including signed zero, infinities and NaN. A tagged hexadecimal bit pattern can represent every such value in JSON.
+The same principle of stable identities applies to runtime values. A closure needs a reference to its code and the values it captured. An evaluation document must carry the reachable checked code and environments, with shared entries represented by identifiers. Native operations have symbolic names and a versioned binding. Machine addresses have no meaning in another process. Version 5 uses binary64 bit patterns. Documents implementing Appendix D require a new version that preserves arbitrary integers, signed zero, infinities and NaN across every phase. Appendix D specifies the canonical payloads.
 
 **Phase independence.** A phase must produce the same result and diagnostics from a saved JSON document in a fresh process as it does from the preceding phase’s in-memory result. Execution also requires identical input. For example, stopping at `evaluate` on `readLine()!` leaves the line unread. Execution reads it exactly once, even when it starts from the saved document.
 

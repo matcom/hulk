@@ -17,6 +17,7 @@ files:
   - appendices/core.md
   - appendices/prelude.md
   - appendices/phases.md
+  - appendices/numbers.md
 outputs:
   print:
     format: pdf

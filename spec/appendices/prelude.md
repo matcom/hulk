@@ -24,7 +24,7 @@ data Unit = MkUnit
 data Option[A] = None | Some(A)
 ```
 
-A numeral or quoted string in a derivation abbreviates a reference to a constant of the corresponding type. `Number` represents IEEE 754 binary64 values. `String` represents sequences of Unicode scalar values. Opaque types have no constructors or selection branches available to a program. Their values can be passed to functions and stored in ordinary data.
+A numeral or quoted string in a derivation abbreviates a reference to a constant of the corresponding type. Appendix D defines the values and operations of `Number`. The native `div` binding implements the source operator `/`. `String` represents sequences of Unicode scalar values. Opaque types have no constructors or selection branches available to a program. Their values can be passed to functions and stored in ordinary data.
 
 Every native function must be pure, deterministic and total on its declared domain. The implementation is responsible for these properties and for agreement with the signature. For example, `div(1, 0)` returns positive infinity. An operation that can fail must represent failure in its result type. A function that reads from a terminal cannot satisfy this contract.
 
