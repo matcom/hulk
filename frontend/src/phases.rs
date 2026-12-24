@@ -409,10 +409,8 @@ fn execute(p: Pending, input: &mut dyn BufRead) -> crate::Result<Observation> {
     })
 }
 
-fn diagnostic(text: &str, e: Error, phase: &str) -> Diagnostic {
-    let start = e.offset;
-    let rest = &text[start..];
-    let len = if rest.starts_with(lex::letter) {
+fn token_len(rest: &str) -> usize {
+    if rest.starts_with(lex::letter) {
         rest.chars()
             .take_while(|c| lex::name_continuation(*c))
             .map(char::len_utf8)
@@ -424,7 +422,12 @@ fn diagnostic(text: &str, e: Error, phase: &str) -> Diagnostic {
         2
     } else {
         rest.chars().next().map_or(0, char::len_utf8)
-    };
+    }
+}
+
+fn diagnostic(text: &str, e: Error, phase: &str) -> Diagnostic {
+    let start = e.offset;
+    let end = e.end.unwrap_or_else(|| start + token_len(&text[start..]));
     Diagnostic {
         phase: phase.into(),
         code: e.code.into(),
@@ -450,7 +453,7 @@ fn diagnostic(text: &str, e: Error, phase: &str) -> Diagnostic {
             _ => "The generated program is inconsistent with its declared type.",
         }
         .into(),
-        span: [start, start + len],
+        span: [start, end],
     }
 }
 

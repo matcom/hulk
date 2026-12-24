@@ -639,3 +639,20 @@ fn malformed_boolean_sites_are_rejected() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn non_boolean_conditions_report_the_whole_expression() -> Result {
+    for (source, span) in [
+        ("if (12) 0 else 0", [4, 6]),
+        (r#"if (true) 0 elif ("é") 1 else 2"#, [18, 22]),
+        (
+            "{print(1);readLine();if (true) 0 elif (123 + 45) 2 else 3}",
+            [39, 47],
+        ),
+    ] {
+        let doc = replay(source, "", "typecheck", 1)?;
+        assert_eq!(doc["diagnostics"][0]["code"], "operand_type");
+        assert_eq!(doc["diagnostics"][0]["span"], json!(span), "{source}");
+    }
+    Ok(())
+}

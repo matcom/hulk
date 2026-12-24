@@ -37,6 +37,7 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
             _ => Err(Error {
                 phase: "resolve",
                 offset: node.site[0],
+                end: None,
                 code: "unknown_name",
             }),
         };
@@ -335,10 +336,11 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
             (Name(_), _) => return Err(Error::check(at, "expected_call")),
             (Conditional, [condition, yes, no]) => {
                 if *condition != Boolean {
-                    return Err(Error::check(
-                        nodes[node.children[0]].span[0],
-                        "operand_type",
-                    ));
+                    let [start, end] = nodes[node.children[0]].span;
+                    return Err(Error {
+                        end: Some(end),
+                        ..Error::check(start, "operand_type")
+                    });
                 }
                 if yes != no {
                     return Err(bad);
