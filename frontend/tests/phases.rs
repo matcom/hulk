@@ -1,0 +1,379 @@
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+struct Case(PathBuf);
+impl Case {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        Self(std::env::temp_dir().join(format!(
+            "hulk-phase-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+    fn reject(&self, doc: &Value) -> Result {
+        self.reject_at(doc, "execute")
+    }
+    fn reject_at(&self, doc: &Value, phase: &str) -> Result {
+        let data = doc.to_string();
+        fs::write(&self.0, &data)?;
+        let out = Command::new(env!("CARGO_BIN_EXE_hulk"))
+            .arg("resume")
+            .arg(&self.0)
+            .args(["--until", phase])
+            .output()?;
+        assert_eq!(out.status.code(), Some(1));
+        assert!(
+            out.stdout.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(String::from_utf8_lossy(&out.stderr).contains("document"));
+        let mut input = &b"abc\n"[..];
+        let mut output = vec![];
+        let error =
+            hulk_frontend::inspect("saved.json", data, true, phase, &mut input, &mut output);
+        assert_eq!(input, b"abc\n");
+        assert!(output.is_empty());
+        assert!(error.is_err_and(|e| e.contains("document")));
+        Ok(())
+    }
+    fn run(
+        &self,
+        command: &str,
+        data: &str,
+        phase: &str,
+        stdin: &str,
+        status: i32,
+    ) -> Result<Value> {
+        fs::write(&self.0, data)?;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hulk"))
+            .arg(command)
+            .arg(&self.0)
+            .args(["--until", phase])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(mut pipe) = child.stdin.take()
+            && phase == "execute"
+        {
+            pipe.write_all(stdin.as_bytes())?;
+        }
+        let out = child.wait_with_output()?;
+        assert_eq!(
+            out.status.code(),
+            Some(status),
+            "{command} {phase}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.stderr.is_empty());
+        Ok(serde_json::from_slice(&out.stdout)?)
+    }
+}
+impl Drop for Case {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+const PHASES: [&str; 8] = [
+    "lexer",
+    "parser",
+    "resolve",
+    "typecheck",
+    "lower",
+    "corecheck",
+    "evaluate",
+    "execute",
+];
+
+#[test]
+fn every_boundary_replays_in_a_new_process() -> Result {
+    let case = Case::new();
+    let source = r#"{print("é");debug(readLine()!);print(80+91)}"#;
+    let input = "hi\r\nunused\n";
+    let mut previous: Option<String> = None;
+    for phase in PHASES {
+        let direct = case.run("compile", source, phase, input, 0)?;
+        assert_eq!(direct["phase"], phase);
+        assert_eq!(direct["diagnostics"], json!([]));
+        if let Some(doc) = previous {
+            assert_eq!(direct, case.run("resume", &doc, phase, input, 0)?);
+        }
+        match phase {
+            "lexer" => assert_eq!(direct["result"]["tokens"][3]["span"], json!([7, 11])),
+            "resolve" => assert_eq!(
+                direct["result"]["nodes"][1]["kind"]["Call"]["name"],
+                "Prelude.print"
+            ),
+            "typecheck" => assert_eq!(
+                direct["result"]["nodes"][7]["kind"]["operation"]["Arithmetic"],
+                "add"
+            ),
+            "corecheck" => assert_eq!(
+                direct["result"]["types"].as_array().ok_or("types")?.len(),
+                direct["result"]["core"]["terms"]
+                    .as_array()
+                    .ok_or("terms")?
+                    .len()
+            ),
+            "execute" => {
+                let obs = &direct["result"];
+                assert_eq!(obs["stdin"], "hi\r\n");
+                assert_eq!(obs["stdout"], "é\n171\n");
+                assert_eq!(obs["stderr"], "readLine()! = \"hi\"\n");
+            }
+            _ => (),
+        }
+        previous = Some(direct.to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn static_errors_stop_at_the_responsible_phase() -> Result {
+    let case = Case::new();
+    for (source, phase, site) in [
+        (r#""\q""#, "lexer", [1, 2]),
+        ("1+", "parser", [2, 2]),
+        ("missing(1)", "resolve", [0, 7]),
+        (r#"("é"+1)"#, "typecheck", [5, 6]),
+        ("print(1)/2", "typecheck", [8, 9]),
+    ] {
+        let failure = case.run("compile", source, "execute", "", 1)?;
+        assert_eq!(failure["phase"], phase);
+        assert!(failure["result"].is_null());
+        assert_eq!(failure["diagnostics"][0]["span"], json!(site));
+        if let Some(i) = PHASES.iter().position(|&s| s == phase)
+            && i > 0
+        {
+            let earlier = case.run("compile", source, PHASES[i - 1], "", 0)?;
+            assert_eq!(
+                failure,
+                case.run("resume", &earlier.to_string(), "execute", "", 1)?
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn execution_uses_saved_action_and_preserves_writes_on_failure() -> Result {
+    let case = Case::new();
+    let src = r#"{print("é");readLine()!}"#;
+    let mut doc = case.run("compile", src, "evaluate", "", 0)?;
+    let failure = case.run("resume", &doc.to_string(), "execute", "", 1)?;
+    assert_eq!(failure, case.run("compile", src, "execute", "", 1)?);
+    assert_eq!(failure["diagnostics"][0]["span"], json!([23, 24]));
+    assert_eq!(failure["result"]["stdout"], "é\n");
+    // Changing only the pending message distinguishes restoration from re-evaluation.
+    let values = doc["result"]["action"]["values"]
+        .as_array_mut()
+        .ok_or("values")?;
+    let message = values
+        .iter_mut()
+        .find(|x| x["Text"] == "é")
+        .ok_or("message")?;
+    message["Text"] = json!("new");
+    let resumed = case.run("resume", &doc.to_string(), "execute", "line\n", 0)?;
+    assert_eq!(resumed["result"]["stdout"], "new\n");
+    Ok(())
+}
+
+#[test]
+fn binary64_round_trips() -> Result {
+    let case = Case::new();
+    for source in ["-0", "1e999", "1/-0", "0/0", "1e-310"] {
+        let direct = case.run("compile", source, "execute", "", 0)?;
+        let bits = direct["result"]["value"]["values"][0]["Number"]
+            .as_str()
+            .ok_or("missing bits")?;
+        assert_eq!(bits.len(), 16);
+        if source == "-0" {
+            assert_eq!(bits, "8000000000000000");
+        }
+        for phase in ["typecheck", "lower", "evaluate"] {
+            let saved = case.run("compile", source, phase, "", 0)?;
+            assert_eq!(
+                direct,
+                case.run("resume", &saved.to_string(), "execute", "", 0)?
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_documents_are_rejected() -> Result {
+    let case = Case::new();
+    for (phase, path) in [
+        ("lexer", "/version"),
+        ("parser", "/result/nodes/1/children/0"),
+        ("evaluate", "/result/action/root"),
+    ] {
+        let mut saved = case.run("compile", "print(1)", phase, "", 0)?;
+        *saved.pointer_mut(path).ok_or("missing reference")? = json!(999);
+        case.reject(&saved)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn evaluation_leaves_input_unread() -> Result {
+    let mut input = &b"one\ntwo\n"[..];
+    let mut out = vec![];
+    assert!(hulk_frontend::inspect(
+        "read.hulk",
+        "readLine()!".into(),
+        false,
+        "evaluate",
+        &mut input,
+        &mut out
+    )?);
+    assert_eq!(input, b"one\ntwo\n");
+    assert!(hulk_frontend::inspect(
+        "saved.json",
+        String::from_utf8(out)?,
+        true,
+        "execute",
+        &mut input,
+        vec![]
+    )?);
+    assert_eq!(input, b"two\n");
+    Ok(())
+}
+
+#[test]
+fn restored_actions_must_match_verified_types_before_io() -> Result {
+    let c = Case::new();
+    let read = c.run("compile", "readLine()!", "evaluate", "", 0)?;
+    for (path, value) in [
+        ("/result/action/values/4/Tag/fields/0", json!(1)),
+        ("/result/action/values/4/Tag/fields/0", json!(2)),
+        ("/result/action/values/4/Tag/fields/0", json!(999)),
+        ("/result/action/values/3/Closure/code", json!(999)),
+        ("/result/action/values/3/Closure/args", json!([])),
+        (
+            "/result/action/values/3/Closure/args/0",
+            json!({"Data":["Unit",[]]}),
+        ),
+        (
+            "/result/action/values/1/Closure/args/0",
+            json!({"Data":["Number",[]]}),
+        ),
+        ("/result/action/values/3/Closure/environment", json!(999)),
+        ("/result/action/environments/2/f", json!(1)),
+        ("/result/action/values/4/Tag/name", json!("Write")),
+    ] {
+        let mut saved = read.clone();
+        *saved.pointer_mut(path).ok_or("missing path")? = value;
+        c.reject(&saved)?;
+    }
+    let mut missing = read;
+    missing["result"]["action"]["environments"][2]
+        .as_object_mut()
+        .ok_or("scope")?
+        .remove("f");
+    c.reject(&missing)?;
+    let mut done = c.run("compile", "1", "evaluate", "", 0)?;
+    done["result"]["action"]["values"][0] = json!({"Text":"x"});
+    c.reject(&done)
+}
+
+#[test]
+fn comparison_requires_a_known_operation_and_matching_types() -> Result {
+    let c = Case::new();
+    for (expr, key, value) in [
+        ("1==2", "operand", "Unit"),
+        ("2>1", "operator", "?"),
+        ("true==true", "operator", "<"),
+    ] {
+        let mut saved = c.run("compile", expr, "typecheck", "", 0)?;
+        saved["result"]["nodes"][2]["kind"]["operation"]["Compare"][key] = json!(value);
+        c.reject(&saved)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn extraction_sites_are_required_and_valid_in_every_core_document() -> Result {
+    let c = Case::new();
+    for (phase, path) in [
+        ("lower", "/result"),
+        ("corecheck", "/result/core"),
+        ("evaluate", "/result/checked/core"),
+    ] {
+        let saved = c.run("compile", r#"{print("é");readLine()!}"#, phase, "", 0)?;
+        for range in [None, Some([80, 81]), Some([8, 9]), Some([0, 0])] {
+            let mut changed = saved.clone();
+            let sites = changed.pointer_mut(path).ok_or("core")?["failure_sites"]
+                .as_object_mut()
+                .ok_or("sites")?;
+            if let Some(span) = range {
+                *sites.values_mut().next().ok_or("no extraction")? = json!(span);
+            } else {
+                sites.clear();
+            }
+            c.reject(&changed)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn shared_text_has_one_value_id() -> Result {
+    let c = Case::new();
+    for depth in [1, 94] {
+        let src = format!("{}print(\"foo\"){}", "{".repeat(depth), ";1}".repeat(depth));
+        let doc = c.run("compile", &src, "evaluate", "", 0)?;
+        let values = doc["result"]["action"]["values"]
+            .as_array()
+            .ok_or("values")?;
+        assert_eq!(values.iter().filter(|v| v["Text"] == "foo").count(), 1);
+        let resumed = c.run("resume", &doc.to_string(), "execute", "", 0)?;
+        assert_eq!(resumed["result"]["stdout"], "foo\n");
+    }
+    Ok(())
+}
+
+#[test]
+fn extraction_site_survives_every_boundary() -> Result {
+    let c = Case::new();
+    for (source, site) in [
+        ("readLine()!", [0, 1]),
+        ("readLine()!", [11, 11]),
+        (r#"{"é";readLine()}!"#, [2, 4]),
+    ] {
+        for phase in ["lexer", "parser", "resolve", "typecheck"] {
+            let mut saved = c.run("compile", source, phase, "", 0)?;
+            let result = &mut saved["result"];
+            if phase == "lexer" {
+                let bang = result["tokens"]
+                    .as_array_mut()
+                    .ok_or("tokens")?
+                    .iter_mut()
+                    .find(|t| t["lexeme"] == "!")
+                    .ok_or("!")?;
+                bang["span"] = json!(site);
+            } else {
+                let node = result["nodes"]
+                    .as_array_mut()
+                    .ok_or("nodes")?
+                    .last_mut()
+                    .ok_or("extract")?;
+                node["site"] = json!(site);
+            }
+            c.reject_at(&saved, "lower")?;
+            c.reject(&saved)?;
+        }
+    }
+    Ok(())
+}

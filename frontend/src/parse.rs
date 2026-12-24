@@ -1,114 +1,139 @@
-use crate::lex::{self, Token};
-use crate::{Error, Result};
+use crate::{
+    Error, Result, Span,
+    lex::{Kind, Literal, Token, Tokens},
+};
+use serde::{Deserialize, Serialize};
 
-pub struct Node<'a> {
-    pub offset: usize,
-    pub kind: Kind<'a>,
-    height: usize,
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Tree<T> {
+    pub nodes: Vec<Node<T>>,
 }
-
-pub enum Kind<'a> {
-    Number(f64),
-    Text(String),
-    Boolean(bool),
-    Block(Vec<Node<'a>>),
-    Read,
-    Print(Box<Node<'a>>),
-    Debug(String, Box<Node<'a>>),
-    Extract(String, Box<Node<'a>>),
-    Neg(Box<Node<'a>>),
-    Binary(&'a str, Box<Node<'a>>, Box<Node<'a>>),
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Node<T> {
+    pub span: Span,
+    pub site: Span,
+    pub children: Vec<usize>,
+    pub kind: T,
 }
-
-use Kind::*;
-
-const LIMIT: usize = 96;
-
-fn node(offset: usize, kind: Kind<'_>) -> Result<Node<'_>> {
-    let height = 1 + match &kind {
-        Binary(_, x, y) => x.height.max(y.height),
-        Neg(x) | Print(x) | Debug(_, x) | Extract(_, x) => x.height,
-        Block(nodes) => nodes.iter().map(|n| n.height).max().unwrap_or_default(),
-        _ => 0,
-    };
-    if height > LIMIT {
-        return Err(Error::parse(offset, "nesting_limit"));
+impl<T> Node<T> {
+    pub fn map<U>(self, kind: U) -> Node<U> {
+        Node {
+            span: self.span,
+            site: self.site,
+            children: self.children,
+            kind,
+        }
     }
-    Ok(Node {
-        offset,
-        kind,
-        height,
-    })
 }
+#[derive(Serialize, Deserialize, Clone)]
+pub enum Syntax<N = String> {
+    Literal(Literal),
+    Block,
+    Name(N),
+    Call { name: N, label: String },
+    Neg,
+    Extract(String),
+    Binary(String),
+}
+pub const LIMIT: usize = 96;
 
-pub fn parse(source: &str) -> Result<Node<'_>> {
-    let mut parser = Parser {
-        tokens: lex::tokens(source)?,
+pub fn parse(input: Tokens) -> Result<Tree<Syntax>> {
+    let mut p = Parser {
+        tokens: &input.tokens,
         pos: 0,
+        nodes: vec![],
+        heights: vec![],
     };
-    let root = parser.expr(0, 0)?;
-    parser.take(";");
-    parser.expect("")?;
-    Ok(root)
+    p.expr(0, 0)?;
+    p.take(";");
+    p.expect("")?;
+    Ok(Tree { nodes: p.nodes })
 }
 
 struct Parser<'a> {
-    tokens: Vec<Token<'a>>,
+    tokens: &'a [Token],
     pos: usize,
+    nodes: Vec<Node<Syntax>>,
+    heights: Vec<usize>,
 }
 
 impl<'a> Parser<'a> {
-    fn peek(&self) -> Token<'a> {
-        self.tokens[self.pos]
+    fn peek(&self) -> &'a Token {
+        &self.tokens[self.pos]
     }
-
     fn take(&mut self, text: &str) -> bool {
-        if self.peek().text != text {
+        if self.peek().lexeme != text {
             return false;
         }
         self.pos += 1;
         true
     }
-
     fn expect(&mut self, text: &str) -> Result<()> {
         if !self.take(text) {
-            return Err(Error::parse(self.peek().offset, "expected_token"));
+            return Err(Error::parse(self.peek().span[0], "expected_token"));
         }
         Ok(())
     }
-
-    // Keep spelling inside tokens. Replace any gap (including comments) by one space.
     fn label(&self, start: usize) -> String {
         let mut label = String::new();
-        let mut end = self.tokens[start].offset;
-        for token in &self.tokens[start..self.pos] {
-            if token.offset > end {
+        let mut end = self.tokens[start].span[0];
+        for t in &self.tokens[start..self.pos] {
+            if t.span[0] > end {
                 label.push(' ');
             }
-            label.push_str(token.text);
-            end = token.offset + token.text.len();
+            label.push_str(&t.lexeme);
+            end = t.span[1];
         }
         label
     }
-
-    fn expr(&mut self, min: u8, depth: usize) -> Result<Node<'a>> {
+    fn span(&self, start: usize) -> Span {
+        [
+            self.tokens[start].span[0],
+            self.tokens[self.pos - 1].span[1],
+        ]
+    }
+    fn node(
+        &mut self,
+        start: usize,
+        site: Span,
+        kind: Syntax,
+        children: Vec<usize>,
+    ) -> Result<usize> {
+        let height = 1 + children
+            .iter()
+            .map(|&i| self.heights[i])
+            .max()
+            .unwrap_or_default();
+        if height > LIMIT {
+            return Err(Error::parse(site[0], "nesting_limit"));
+        }
+        self.heights.push(height);
+        let id = self.nodes.len();
+        self.nodes.push(Node {
+            span: self.span(start),
+            site,
+            kind,
+            children,
+        });
+        Ok(id)
+    }
+    fn expr(&mut self, min: u8, depth: usize) -> Result<usize> {
+        use Syntax::*;
         let start = self.pos;
         let token = self.peek();
-        let at = token.offset;
+        let at = token.span;
         if depth >= LIMIT {
-            return Err(Error::parse(at, "nesting_limit"));
+            return Err(Error::parse(at[0], "nesting_limit"));
         }
         self.pos += 1;
-        let mut lhs = match token.text {
-            "(" => {
-                if self.take(")") {
-                    node(at, Block(vec![]))?
-                } else {
-                    let inner = self.expr(0, depth + 1)?;
-                    self.expect(")")?;
-                    inner
-                }
+        let mut lhs = match token.lexeme.as_str() {
+            "(" if !self.take(")") => {
+                let inner = self.expr(0, depth + 1)?;
+                self.expect(")")?;
+                self.nodes[inner].span = self.span(start);
+                inner
             }
+            "(" => self.node(start, at, Block, vec![])?,
             "{" => {
                 let mut items = vec![];
                 while !self.take("}") {
@@ -118,38 +143,44 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-                node(at, Block(items))?
+                self.node(start, at, Block, items)?
             }
-            "-" => node(at, Neg(Box::new(self.expr(5, depth + 1)?)))?,
-            "true" | "false" => node(at, Boolean(token.text == "true"))?,
-            "readLine" => {
-                self.expect("(")?;
-                self.expect(")")?;
-                node(at, Read)?
+            "-" => {
+                let x = self.expr(5, depth + 1)?;
+                self.node(start, at, Neg, vec![x])?
             }
-            "print" | "debug" => {
-                self.expect("(")?;
-                let begin = self.pos;
-                let x = Box::new(self.expr(0, depth + 1)?);
-                let kind = if token.text == "debug" {
-                    Debug(self.label(begin), x)
+            s if token.kind == Kind::Identifier => {
+                let name = s.to_string();
+                if self.take("(") {
+                    let begin = self.pos;
+                    let mut args = vec![];
+                    if self.peek().lexeme != ")" {
+                        loop {
+                            args.push(self.expr(0, depth + 1)?);
+                            if !self.take(",") {
+                                break;
+                            }
+                        }
+                    }
+                    let label = self.label(begin);
+                    self.expect(")")?;
+                    self.node(start, at, Call { name, label }, args)?
                 } else {
-                    Print(x)
-                };
-                self.expect(")")?;
-                node(at, kind)?
+                    self.node(start, at, Name(name), vec![])?
+                }
             }
-            s if s.starts_with('"') => node(at, Text(lex::decode(token)?))?,
-            s if s.starts_with(|c: char| c.is_ascii_digit()) => node(
-                at,
-                Number(s.parse().map_err(|_| Error::lex(at, "invalid_number"))?),
-            )?,
-            _ => return Err(Error::parse(at, "expected_expression")),
+            _ => {
+                let v = token
+                    .value
+                    .clone()
+                    .ok_or(Error::parse(at[0], "expected_expression"))?;
+                self.node(start, at, Literal(v), vec![])?
+            }
         };
         let mut compared = false;
         loop {
             let op = self.peek();
-            let prec = match op.text {
+            let prec = match op.lexeme.as_str() {
                 "==" | "!=" | "<" | "<=" | ">" | ">=" => 1,
                 "@" | "@@" => 2,
                 "+" | "-" => 3,
@@ -163,17 +194,17 @@ impl<'a> Parser<'a> {
             }
             if prec == 1 {
                 if compared {
-                    return Err(Error::parse(op.offset, "chained_comparison"));
+                    return Err(Error::parse(op.span[0], "chained_comparison"));
                 }
                 compared = true;
             }
             self.pos += 1;
-            if op.text == "!" {
-                lhs = node(op.offset, Extract(self.label(start), Box::new(lhs)))?;
-                continue;
+            if op.lexeme == "!" {
+                lhs = self.node(start, op.span, Extract(self.label(start)), vec![lhs])?;
+            } else {
+                let right = self.expr(if op.lexeme == "^" { prec } else { prec + 1 }, depth + 1)?;
+                lhs = self.node(start, op.span, Binary(op.lexeme.clone()), vec![lhs, right])?;
             }
-            let right = self.expr(if op.text == "^" { prec } else { prec + 1 }, depth + 1)?;
-            lhs = node(op.offset, Binary(op.text, Box::new(lhs), Box::new(right)))?;
         }
         Ok(lhs)
     }

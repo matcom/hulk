@@ -1,20 +1,12 @@
 use crate::{
-    Error, Result, location,
-    parse::{Kind, Node},
+    Error, Result,
+    check::{Comparison, Operation as Op, Ty, Typed},
+    ir::{Branch as Arm, Fragment as Expr, Lowered},
+    location,
+    parse::Tree,
 };
-use Expr::{Construct, Lambda, Match, Ref};
-use hulk_core::{Arm, Constant, Expr, Program, Type};
-
-#[derive(Clone, Copy, PartialEq)]
-enum Ty {
-    Number,
-    Text,
-    Boolean,
-    Unit,
-    Line,
-}
 use Ty::*;
-
+use hulk_core::{Constant, Type};
 impl Ty {
     fn core(self) -> Type {
         match self {
@@ -31,10 +23,10 @@ impl Ty {
 }
 
 fn name(n: &str) -> Expr {
-    Expr::name(n)
+    Expr::reference(n.into(), vec![])
 }
 fn tag(n: &str) -> Expr {
-    Expr::tag(n, vec![])
+    Expr::construct(n.into(), vec![], vec![])
 }
 fn call(n: &str, args: Vec<Expr>) -> Expr {
     name(n).call(args)
@@ -52,7 +44,7 @@ impl Action {
     fn pure(ty: Ty, value: Expr) -> Self {
         Self {
             ty,
-            expr: Ref("pure".into(), vec![ty.core()]).call(vec![value]),
+            expr: Expr::reference("pure".into(), vec![ty.core()]).call(vec![value]),
         }
     }
 
@@ -60,23 +52,20 @@ impl Action {
     // closed, so its own bindings may safely reuse the same local names.
     fn bind(self, param: &str, next: Self) -> Self {
         let ty = next.ty;
-        let k = Lambda(
-            vec![(param.into(), self.ty.core())],
-            ty.io(),
-            Box::new(next.expr),
-        );
+        let k = Expr::lambda(vec![(param.into(), self.ty.core())], ty.io(), next.expr);
         Self {
             ty,
-            expr: Ref("bind".into(), vec![self.ty.core(), ty.core()]).call(vec![self.expr, k]),
+            expr: Expr::reference("bind".into(), vec![self.ty.core(), ty.core()])
+                .call(vec![self.expr, k]),
         }
     }
 
     fn write(channel: &str, message: Expr, next: Self) -> Self {
         let ty = next.ty;
-        let k = Lambda(vec![], ty.io(), Box::new(next.expr));
+        let k = Expr::lambda(vec![], ty.io(), next.expr);
         Self {
             ty,
-            expr: Construct(
+            expr: Expr::construct(
                 "Write".into(),
                 vec![ty.core()],
                 vec![tag(channel), message, k],
@@ -99,29 +88,39 @@ fn sequence(items: &mut impl Iterator<Item = Action>, count: usize) -> Action {
 
 struct Translator<'a> {
     source: &'a str,
+    failure_sites: std::collections::BTreeMap<String, crate::Span>,
     constants: Vec<(String, Constant)>,
 }
 
-pub fn program(source: &str, root: Node<'_>) -> Result<Program> {
+pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
     let mut tr = Translator {
         source,
         constants: vec![],
+        failure_sites: Default::default(),
     };
-    let action = tr.lower(root)?;
-    let p = Program::with_prelude(action.expr, tr.constants);
-    let actual = p.check().map_err(|_| Error {
-        phase: "core",
-        offset: 0,
-        code: "invalid_translation",
-    })?;
-    if actual != action.ty.io() {
-        return Err(Error {
-            phase: "core",
-            offset: 0,
-            code: "wrong_entry_type",
-        });
+    let mut actions: Vec<Action> = vec![];
+    for node in tree.nodes {
+        let at = node.site[0];
+        let bad = Error::core(at, "invalid_translation");
+        let start = actions.len().checked_sub(node.children.len()).ok_or(bad)?;
+        let args = actions.split_off(start);
+        let mut action = tr.lower(node.kind.operation, args, node.site)?;
+        if node.kind.ty != action.ty {
+            return Err(bad);
+        }
+        action.expr.locate(node.span);
+        actions.push(action);
     }
-    Ok(p)
+    if actions.len() != 1 {
+        return Err(Error::core(0, "invalid_translation"));
+    }
+    let action = actions.remove(0);
+    Ok(Lowered {
+        entry: action.ty.io(),
+        terms: action.expr.0,
+        failure_sites: tr.failure_sites,
+        constants: tr.constants,
+    })
 }
 
 impl Translator<'_> {
@@ -146,41 +145,37 @@ impl Translator<'_> {
             Line => return Err(Error::check(at, "not_printable")),
         })
     }
-    fn lower(&mut self, node: Node<'_>) -> Result<Action> {
-        let at = node.offset;
-        let bad = Error::check(at, "operand_type");
-        Ok(match node.kind {
-            Kind::Number(n) => Action::pure(Number, self.constant(Constant::Number(n))),
-            Kind::Text(s) => Action::pure(Text, self.constant(Constant::Text(s))),
-            Kind::Boolean(b) => Action::pure(Boolean, tag(if b { "True" } else { "False" })),
-            Kind::Block(nodes) => {
-                let count = nodes.len();
-                let items = nodes
-                    .into_iter()
-                    .map(|n| self.lower(n))
-                    .collect::<Result<Vec<_>>>()?;
-                sequence(&mut items.into_iter(), count)
-            }
-            Kind::Read => Action {
+
+    fn lower(&mut self, op: Op, args: Vec<Action>, site: crate::Span) -> Result<Action> {
+        let at = site[0];
+        let bad = Error::core(at, "invalid_translation");
+        let count = args.len();
+        let mut args = args.into_iter();
+        let result = match op {
+            Op::Number(n) => Action::pure(Number, self.constant(Constant::Number(n))),
+            Op::Text(s) => Action::pure(Text, self.constant(Constant::Text(s))),
+            Op::Boolean(b) => Action::pure(Boolean, tag(if b { "True" } else { "False" })),
+            Op::Block => sequence(&mut args, count),
+            Op::ReadLine => Action {
                 ty: Line,
-                expr: Construct(
+                expr: Expr::construct(
                     "Read".into(),
                     vec![Line.core()],
-                    vec![Ref("pure".into(), vec![Line.core()])],
+                    vec![Expr::reference("pure".into(), vec![Line.core()])],
                 ),
             },
-            Kind::Extract(label, x) => {
-                let arg = self.lower(*x)?;
-                if arg.ty != Line {
-                    return Err(bad);
-                }
+            Op::Extract(label) => {
+                let arg = args.next().ok_or(bad)?;
+
                 let (line, col) = location(self.source, at);
-                let message = self.text(&format!("{line}:{col}: runtime empty_option: {label}"));
+                let description = format!("{line}:{col}: runtime empty_option: {label}");
+                let message = self.text(&description);
+                self.failure_sites.insert(description, site);
                 let arms = vec![
                     Arm(
                         "None".into(),
                         vec![],
-                        Construct("Fail".into(), vec![Text.core()], vec![message]),
+                        Expr::construct("Fail".into(), vec![Text.core()], vec![message]),
                     ),
                     Arm(
                         "Some".into(),
@@ -192,20 +187,20 @@ impl Translator<'_> {
                     "opt",
                     Action {
                         ty: Text,
-                        expr: Match(Box::new(name("opt")), arms),
+                        expr: Expr::cases(name("opt"), arms),
                     },
                 )
             }
-            Kind::Print(x) => {
-                let arg = self.lower(*x)?;
+            Op::Print => {
+                let arg = args.next().ok_or(bad)?;
                 let text = self.show(arg.ty, "x", false, at)?;
                 arg.bind(
                     "x",
                     Action::write("Stdout", text, Action::pure(Unit, tag("MkUnit"))),
                 )
             }
-            Kind::Debug(label, x) => {
-                let arg = self.lower(*x)?;
+            Op::Debug(label) => {
+                let arg = args.next().ok_or(bad)?;
                 let ty = arg.ty;
                 let text = concat(
                     self.text(&format!("{label} = ")),
@@ -216,51 +211,43 @@ impl Translator<'_> {
                     Action::write("Stderr", text, Action::pure(ty, name("x"))),
                 )
             }
-            Kind::Neg(x) => {
-                let arg = self.lower(*x)?;
-                if arg.ty != Number {
-                    return Err(bad);
-                }
+            Op::Neg => {
+                let arg = args.next().ok_or(bad)?;
+
                 arg.bind("x", Action::pure(Number, call("neg", vec![name("x")])))
             }
-            Kind::Binary(op, x, y) => {
-                let left = self.lower(*x)?;
-                let right = self.lower(*y)?;
+
+            op @ (Op::Arithmetic(_) | Op::Concat { .. } | Op::Compare { .. }) => {
+                let left = args.next().ok_or(bad)?;
+                let right = args.next().ok_or(bad)?;
                 let result = match op {
-                    "@" | "@@" => {
+                    Op::Arithmetic(f) => {
+                        Action::pure(Number, call(f.name(), vec![name("a"), name("b")]))
+                    }
+                    Op::Concat { space } => {
                         let mut a = self.show(left.ty, "a", false, at)?;
-                        if op == "@@" {
+                        if space {
                             a = concat(a, self.text(" "));
                         }
                         Action::pure(Text, concat(a, self.show(right.ty, "b", false, at)?))
                     }
-                    _ if left.ty != right.ty => return Err(bad),
-                    "==" | "!=" | "<" | ">" | "<=" | ">=" => {
-                        Action::pure(Boolean, compare(op, left.ty).ok_or(bad)?)
-                    }
-                    _ if left.ty == Number => {
-                        let f = match op {
-                            "+" => "add",
-                            "-" => "sub",
-                            "*" => "mul",
-                            "/" => "div",
-                            "%" => "rem",
-                            "^" => "pow",
-                            _ => unreachable!("arithmetic operator"),
-                        };
-                        Action::pure(Number, call(f, vec![name("a"), name("b")]))
+                    Op::Compare { operator, operand } => {
+                        Action::pure(Boolean, compare(operator, operand).ok_or(bad)?)
                     }
                     _ => return Err(bad),
                 };
                 left.bind("a", right.bind("b", result))
             }
-        })
+        };
+        if args.next().is_some() {
+            return Err(bad);
+        }
+        Ok(result)
     }
 }
-
 fn branches(x: Expr, yes: Expr, no: Expr) -> Expr {
-    Match(
-        Box::new(x),
+    Expr::cases(
+        x,
         vec![
             Arm("True".into(), vec![], yes),
             Arm("False".into(), vec![], no),
@@ -272,10 +259,11 @@ fn not(x: Expr) -> Expr {
     branches(x, tag("False"), tag("True"))
 }
 
-fn compare(op: &str, ty: Ty) -> Option<Expr> {
-    let eq = matches!(op, "==" | "!=");
+fn compare(op: Comparison, ty: Ty) -> Option<Expr> {
+    use Comparison::*;
+    let eq = matches!(op, Eq | Ne);
     // Reverse already-bound values for greater-than. Reads stay in source order.
-    let pair = if matches!(op, ">" | ">=") {
+    let pair = if matches!(op, Gt | Ge) {
         vec![name("b"), name("a")]
     } else {
         vec![name("a"), name("b")]
@@ -284,7 +272,7 @@ fn compare(op: &str, ty: Ty) -> Option<Expr> {
         Number => call(
             if eq {
                 "eqNumber"
-            } else if op.len() == 1 {
+            } else if matches!(op, Lt | Gt) {
                 "ltNumber"
             } else {
                 "leNumber"
@@ -294,7 +282,7 @@ fn compare(op: &str, ty: Ty) -> Option<Expr> {
         Text => call(
             if eq {
                 "eqString"
-            } else if op.len() == 1 {
+            } else if matches!(op, Lt | Gt) {
                 "ltString"
             } else {
                 "leString"
@@ -306,13 +294,13 @@ fn compare(op: &str, ty: Ty) -> Option<Expr> {
         Line if eq => line_equality(),
         _ => return None,
     };
-    Some(if op == "!=" { not(result) } else { result })
+    Some(if op == Ne { not(result) } else { result })
 }
 
 fn line_equality() -> Expr {
     let cases = |n: &str, none, some| {
-        Match(
-            Box::new(name(n)),
+        Expr::cases(
+            name(n),
             vec![
                 Arm("None".into(), vec![], none),
                 Arm("Some".into(), vec![format!("{n}Line")], some),

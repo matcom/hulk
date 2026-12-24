@@ -1,5 +1,10 @@
 //! Translate chapter 1 source into explicit, independently checked HULK Core.
+mod check;
+mod phases;
+pub use phases::inspect;
+mod ir;
 mod lex;
+type Span = [usize; 2];
 mod parse;
 mod translate;
 
@@ -13,6 +18,13 @@ pub struct Error {
 }
 
 impl Error {
+    fn core(offset: usize, code: &'static str) -> Self {
+        Self {
+            offset,
+            phase: "core",
+            code,
+        }
+    }
     fn lex(offset: usize, code: &'static str) -> Self {
         Self {
             offset,
@@ -46,6 +58,10 @@ pub fn location(source: &str, offset: usize) -> (usize, usize) {
 }
 
 pub fn compile(source: &str) -> Result<Program> {
-    let root = parse::parse(source)?;
-    translate::program(source, root)
+    let root = parse::parse(lex::tokens(source)?)?;
+    let typed = check::typecheck(check::resolve(root)?)?;
+    Ok(translate::lower(source, typed)?
+        .verify()?
+        .program
+        .into_program())
 }

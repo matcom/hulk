@@ -3,7 +3,7 @@ use crate::{Arm, Data, Expr, Function, Params, Program, Type};
 use std::collections::{HashMap, HashSet};
 
 type Result<T> = std::result::Result<T, String>;
-type Scope = HashMap<String, Type>;
+pub(crate) type Scope = HashMap<String, Type>;
 
 fn distinct<'a>(names: impl IntoIterator<Item = &'a String>) -> Result<()> {
     let mut seen = HashSet::new();
@@ -31,7 +31,7 @@ fn require(expected: &Type, actual: &Type) -> Result<()> {
 
 // Simultaneous substitution: a type argument can itself contain a caller's
 // variable with the same spelling as one of the declaration's parameters.
-fn subst(ty: &Type, params: &[String], args: &[Type]) -> Type {
+pub(crate) fn subst(ty: &Type, params: &[String], args: &[Type]) -> Type {
     let replace = |t| subst(t, params, args);
     match ty {
         Type::Var(v) => params
@@ -47,7 +47,7 @@ fn subst(ty: &Type, params: &[String], args: &[Type]) -> Type {
 }
 
 impl Program {
-    fn types(&self) -> impl Iterator<Item = &Data> {
+    pub(crate) fn types(&self) -> impl Iterator<Item = &Data> {
         self.data
             .iter()
             .chain(self.prelude.iter().flat_map(|p| &p.data))
@@ -64,6 +64,15 @@ impl Program {
     }
 
     pub fn check(&self) -> Result<Type> {
+        self.check_with(&mut |_| {}, &mut |_| {})
+    }
+
+    /// Visit entry types in postorder. The versioned Prelude is checked separately.
+    pub(crate) fn check_with(
+        &self,
+        visit: &mut impl FnMut(&Type),
+        capture: &mut dyn FnMut(&Scope),
+    ) -> Result<Type> {
         let mut globals = HashSet::new();
         let mut register = |name: &str| {
             if globals.insert(name.to_owned()) {
@@ -99,12 +108,13 @@ impl Program {
             self.signature(&f.inputs, &f.result, &f.params)?;
         }
         for f in self.functions() {
+            capture(&Scope::new());
             let scope = f.inputs.iter().cloned().collect();
-            self.infer(&f.body, &scope, &f.params)
+            self.infer(&f.body, &scope, &f.params, &mut |_| {}, capture)
                 .and_then(|actual| require(&f.result, &actual))
                 .map_err(|why| format!("in {}: {why}", f.name))?;
         }
-        self.infer(&self.entry, &Scope::new(), &[])
+        self.infer(&self.entry, &Scope::new(), &[], visit, capture)
     }
 
     fn signature(&self, inputs: &Params, result: &Type, vars: &[String]) -> Result<()> {
@@ -115,7 +125,7 @@ impl Program {
         self.validate(result, vars)
     }
 
-    fn validate(&self, t: &Type, vars: &[String]) -> Result<()> {
+    pub(crate) fn validate(&self, t: &Type, vars: &[String]) -> Result<()> {
         match t {
             Type::Var(v) if vars.contains(v) => Ok(()),
             Type::Var(v) => Err(format!("unbound type variable {v}")),
@@ -144,15 +154,31 @@ impl Program {
         }
     }
 
-    fn infer(&self, expr: &Expr, scope: &Scope, vars: &[String]) -> Result<Type> {
+    fn infer(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+        vars: &[String],
+        visit: &mut dyn FnMut(&Type),
+        capture: &mut dyn FnMut(&Scope),
+    ) -> Result<Type> {
         // A shallow source block can expand to several nested continuations.
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-            self.infer_node(expr, scope, vars)
+            let ty = self.infer_node(expr, scope, vars, visit, capture)?;
+            visit(&ty);
+            Ok(ty)
         })
     }
 
-    fn infer_node(&self, expr: &Expr, scope: &Scope, vars: &[String]) -> Result<Type> {
-        let infer = |e| self.infer(e, scope, vars);
+    fn infer_node(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+        vars: &[String],
+        visit: &mut dyn FnMut(&Type),
+        capture: &mut dyn FnMut(&Scope),
+    ) -> Result<Type> {
+        let mut infer = |e| self.infer(e, scope, vars, visit, capture);
         match expr {
             Expr::Ref(n, args) => {
                 for a in args {
@@ -182,10 +208,11 @@ impl Program {
                 Err(format!("unbound reference {n}"))
             }
             Expr::Lambda(inputs, result, body) => {
+                capture(scope);
                 self.signature(inputs, result, vars)?;
                 let mut local = scope.clone();
                 local.extend(inputs.iter().cloned());
-                require(result, &self.infer(body, &local, vars)?)?;
+                require(result, &self.infer(body, &local, vars, visit, capture)?)?;
                 Ok(Type::arrow(
                     inputs.iter().map(|(_, t)| t.clone()).collect(),
                     result.clone(),
@@ -241,7 +268,7 @@ impl Program {
                             .cloned()
                             .zip(fields.iter().map(|t| subst(t, &d.params, &args))),
                     );
-                    let t = self.infer(body, &local, vars)?;
+                    let t = self.infer(body, &local, vars, visit, capture)?;
                     if let Some(prev) = &result {
                         require(prev, &t)?;
                     }
