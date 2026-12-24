@@ -60,6 +60,17 @@ impl Action {
         }
     }
 
+    // Keep both IO actions inside the match. Only the chosen arm runs.
+    fn select(self, yes: Self, no: Self) -> Self {
+        self.bind(
+            "condition",
+            Self {
+                ty: yes.ty,
+                expr: branches(name("condition"), yes.expr, no.expr),
+            },
+        )
+    }
+
     fn write(channel: &str, message: Expr, next: Self) -> Self {
         let ty = next.ty;
         let k = Expr::lambda(vec![], ty.io(), next.expr);
@@ -228,6 +239,22 @@ impl Translator<'_> {
                     Action::write("Stderr", text, Action::pure(ty, name("x"))),
                 )
             }
+            Op::Conditional => {
+                let condition = args.next().ok_or(bad)?;
+                condition.select(args.next().ok_or(bad)?, args.next().ok_or(bad)?)
+            }
+            Op::And => args
+                .next()
+                .ok_or(bad)?
+                .select(args.next().ok_or(bad)?, Action::pure(Boolean, tag("False"))),
+            Op::Or => args
+                .next()
+                .ok_or(bad)?
+                .select(Action::pure(Boolean, tag("True")), args.next().ok_or(bad)?),
+            Op::Not => args
+                .next()
+                .ok_or(bad)?
+                .bind("x", Action::pure(Boolean, not(name("x")))),
             Op::Neg => {
                 let arg = args.next().ok_or(bad)?;
 

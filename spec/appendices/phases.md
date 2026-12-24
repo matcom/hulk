@@ -2,7 +2,7 @@
 
 Each phase of the HULK compiler produces a result that can be inspected independently. A failure in a later phase leaves earlier results available. For example, in `print(80 + 91) / 2`, the parser groups the expression and the resolver identifies the declaration of `print` before the type checker rejects the division.
 
-The frontend implements the eight interpreter phases below for chapter 1 and immutable bindings in chapter 2. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A and B govern the language.
+The frontend implements the eight interpreter phases below for chapter 1 and the immutable bindings, Boolean operators and same-type branches in chapter 2. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A and B govern the language.
 
 ## Stopping at a phase
 
@@ -37,7 +37,7 @@ For a file containing only the digit `2`, the lexer produces the following JSON 
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "phase": "lexer",
   "source": {"file": "two.hulk", "text": "2"},
   "diagnostics": [],
@@ -51,7 +51,9 @@ For a file containing only the digit `2`, the lexer produces the following JSON 
 }
 ```
 
-The version identifies the representation. Version 2 adds local declarations and references to the phase trees. The frontend rejects version 1 documents. A document carries any settings that differ from its version's defaults. A consumer rejects incompatible versions, malformed references and missing required information. A diagnostic names its phase, code, message and primary span. It may also cite related spans. Static failure sets `result` to `null`. Execution failure retains its observations.
+The version identifies the representation. Version 2 introduced local declarations and references. Version 3 adds Boolean operations and conditionals. The frontend rejects earlier versions. A document carries any settings that differ from its version's defaults. A consumer rejects incompatible versions, malformed references and missing required information. A diagnostic names its phase, code, message and primary span. It may also cite related spans. Static failure sets `result` to `null`. Execution failure retains its observations.
+
+Prefix `!` produces a `Not` node. Postfix `!` produces an `Extract` node. During type checking, binary `&` and `|` become `And` and `Or`. A `Conditional` records the `if` or `elif` site and three child indices in source order. The first names the Boolean condition, the second the true branch and the third the next conditional or the final `else` expression. Lowering uses Core `Match` to select the required action after evaluating the condition once.
 
 Node and symbol identities are deterministic within a compilation. A reference names an identity in the document. A transformed node records its source origin, including the call site for generated syntax. The original source supports diagnostics and `debug`. Later phases must be able to use earlier decisions without parsing the source again.
 

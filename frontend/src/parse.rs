@@ -45,6 +45,8 @@ pub enum Syntax<N = String, D = String> {
         name: N,
         label: String,
     },
+    Conditional,
+    Not,
     Neg,
     Extract(String),
     Binary(String),
@@ -172,6 +174,23 @@ impl<'a> Parser<'a> {
         });
         Ok(id)
     }
+    // An elif starts another conditional in the false arm.
+    fn conditional(&mut self, depth: usize) -> Result<usize> {
+        let start = self.pos - 1;
+        let site = self.tokens[start].span;
+        self.expect("(")?;
+        let condition = self.expr(0, depth + 1)?;
+        self.expect(")")?;
+        let yes = self.expr(0, depth + 1)?;
+        let no = if self.take("elif") {
+            self.conditional(depth + 1)?
+        } else {
+            self.expect("else")?;
+            self.expr(0, depth + 1)?
+        };
+        self.node(start, site, Syntax::Conditional, vec![condition, yes, no])
+    }
+
     fn expr(&mut self, min: u8, depth: usize) -> Result<usize> {
         use Syntax::*;
         let start = self.pos;
@@ -212,9 +231,11 @@ impl<'a> Parser<'a> {
                 }
                 self.node(start, at, Block, items)?
             }
-            "-" => {
-                let x = self.expr(5, depth + 1)?;
-                self.node(start, at, Neg, vec![x])?
+            "if" => self.conditional(depth)?,
+            "-" | "!" => {
+                let x = self.expr(7, depth + 1)?;
+                let kind = if token.lexeme == "!" { Not } else { Neg };
+                self.node(start, at, kind, vec![x])?
             }
             s if token.kind == Kind::Identifier => {
                 let name = s.to_string();
@@ -248,18 +269,20 @@ impl<'a> Parser<'a> {
         loop {
             let op = self.peek();
             let prec = match op.lexeme.as_str() {
-                "==" | "!=" | "<" | "<=" | ">" | ">=" => 1,
-                "@" | "@@" => 2,
-                "+" | "-" => 3,
-                "*" | "/" | "%" => 4,
-                "^" => 6,
-                "!" => 7,
+                "|" => 1,
+                "&" => 2,
+                "==" | "!=" | "<" | "<=" | ">" | ">=" => 3,
+                "@" | "@@" => 4,
+                "+" | "-" => 5,
+                "*" | "/" | "%" => 6,
+                "^" => 8,
+                "!" => 9,
                 _ => break,
             };
             if prec < min {
                 break;
             }
-            if prec == 1 {
+            if prec == 3 {
                 if compared {
                     return Err(Error::parse(op.span[0], "chained_comparison"));
                 }

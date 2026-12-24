@@ -45,31 +45,33 @@ fn published_expressions() -> Result<(), Box<dyn std::error::Error>> {
         include_str!("../../spec/chapters/01-expressions.md"),
         serde_json::from_str(include_str!("../../spec/examples/01-expressions.json"))?,
         11,
+        &[],
     )
 }
 
 #[test]
-fn published_bindings() -> Result<(), Box<dyn std::error::Error>> {
-    let chapter = include_str!("../../spec/chapters/02-variables-and-conditionals.md");
-    let (bindings, _) = chapter
-        .split_once("## Mutable variables")
-        .ok_or("missing chapter section")?;
-    let mut cases: serde_json::Map<String, Json> = serde_json::from_str(include_str!(
-        "../../spec/examples/02-variables-and-conditionals.json"
-    ))?;
-    cases.retain(|id, _| {
-        matches!(
-            id.as_str(),
-            "name-average" | "typed-average" | "shadow" | "outer-name"
-        )
-    });
-    examples(bindings, cases, 4)
+fn published_bindings_and_conditionals() -> Result<(), Box<dyn std::error::Error>> {
+    examples(
+        include_str!("../../spec/chapters/02-variables-and-conditionals.md"),
+        serde_json::from_str(include_str!(
+            "../../spec/examples/02-variables-and-conditionals.json"
+        ))?,
+        10,
+        &[
+            "update-x",
+            "assignment-value",
+            "chained-assignment",
+            "union-result",
+            "union-division",
+        ],
+    )
 }
 
 fn examples(
     chapter: &str,
     mut cases: serde_json::Map<String, Json>,
     expected: usize,
+    deferred: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut count = 0;
     for block in chapter.split("```hulk {id=").skip(1) {
@@ -78,6 +80,9 @@ fn examples(
         let runs = cases
             .remove(id)
             .ok_or("unregistered or duplicate example")?;
+        if deferred.contains(&id) {
+            continue;
+        }
         for run in runs.as_array().ok_or("missing runs")? {
             assert_eq!(
                 observe(source, run["stdin"].as_str().ok_or("missing stdin")?),

@@ -64,6 +64,8 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
             }
             Literal(x) => Literal(x),
             Block => Block,
+            Conditional => Conditional,
+            Not => Not,
             Neg => Neg,
             Extract(s) => Extract(s),
             Binary(s) => Binary(s),
@@ -114,6 +116,10 @@ pub enum Operation {
     Print,
     Debug(String),
     Extract(String),
+    Conditional,
+    Not,
+    And,
+    Or,
     Neg,
     Arithmetic(Arithmetic),
     Concat {
@@ -188,7 +194,10 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
                 Number
             }
             (Op::Text(_), []) | (Op::Extract(_), [Line]) => Text,
-            (Op::Boolean(_), []) => Boolean,
+            (Op::Boolean(_), [])
+            | (Op::Not, [Boolean])
+            | (Op::And | Op::Or, [Boolean, Boolean]) => Boolean,
+            (Op::Conditional, [Boolean, yes, no]) if yes == no => *yes,
             (Op::Local(id), []) => match types.get(*id) {
                 Some(t) => *t,
                 None => return false,
@@ -324,6 +333,19 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
             }
             (Call { .. }, _) => return Err(Error::check(at, "expected_token")),
             (Name(_), _) => return Err(Error::check(at, "expected_call")),
+            (Conditional, [condition, yes, no]) => {
+                if *condition != Boolean {
+                    return Err(Error::check(
+                        nodes[node.children[0]].span[0],
+                        "operand_type",
+                    ));
+                }
+                if yes != no {
+                    return Err(bad);
+                }
+                (*yes, Op::Conditional)
+            }
+            (Not, [Boolean]) => (Boolean, Op::Not),
             (Neg, [Number]) => (Number, Op::Neg),
             (Extract(s), [Line]) => (Text, Op::Extract(s.clone())),
             (Binary(op), [a, b]) => match op.as_str() {
@@ -333,6 +355,8 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
                     (Text, Op::Concat { space: op == "@@" })
                 }
                 _ if a != b => return Err(bad),
+                "&" if *a == Boolean => (Boolean, Op::And),
+                "|" if *a == Boolean => (Boolean, Op::Or),
                 "==" | "!=" | "<" | "<=" | ">" | ">=" => {
                     let operator = Comparison::try_from(op.clone()).map_err(|_| bad)?;
                     if !operator.accepts(*a) {

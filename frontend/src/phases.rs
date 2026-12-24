@@ -66,7 +66,7 @@ struct Observation {
     site: Span,
 }
 
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const PHASES: [&str; 8] = [
     "lexer",
     "parser",
@@ -101,6 +101,9 @@ enum Role<'a> {
     Name(&'a str),
     Local(usize),
     Invalid,
+    Conditional,
+    Not,
+    Logical(&'a str),
     Extract,
     Other,
 }
@@ -187,6 +190,29 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
             Extract if node.children.len() != 1 || site != "!" || end > node.site[0] => {
                 return false;
             }
+            Conditional | Not => {
+                let expected = match current {
+                    Conditional if matches!(site, "if" | "elif") => 3,
+                    Not if site == "!" => 1,
+                    _ => return false,
+                };
+                if node.children.len() != expected
+                    || node.site[1] > tree.nodes[node.children[0]].span[0]
+                {
+                    return false;
+                }
+            }
+            Logical(op) => {
+                let [left, right] = node.children.as_slice() else {
+                    return false;
+                };
+                if site != op
+                    || tree.nodes[*left].span[1] > node.site[0]
+                    || node.site[1] > tree.nodes[*right].span[0]
+                {
+                    return false;
+                }
+            }
             Name(_) | Extract | Other => (),
         }
         let height = layers
@@ -254,6 +280,9 @@ impl Document {
                     declaration,
                     annotation,
                 } => Role::Bind(declaration, None, annotation),
+                Syntax::Conditional => Role::Conditional,
+                Syntax::Not => Role::Not,
+                Syntax::Binary(op) if matches!(op.as_str(), "&" | "|") => Role::Logical(op),
                 Syntax::Extract(_) => Role::Extract,
                 _ => Role::Other,
             }),
@@ -268,6 +297,9 @@ impl Document {
                     name: Symbol::Local(_),
                     ..
                 } => Role::Invalid,
+                Syntax::Conditional => Role::Conditional,
+                Syntax::Not => Role::Not,
+                Syntax::Binary(op) if matches!(op.as_str(), "&" | "|") => Role::Logical(op),
                 Syntax::Extract(_) => Role::Extract,
                 _ => Role::Other,
             }),
@@ -279,6 +311,10 @@ impl Document {
                         annotation,
                     } => Role::Bind(&declaration.name, Some(declaration), annotation),
                     Operation::Local(id) => Role::Local(*id),
+                    Operation::Conditional => Role::Conditional,
+                    Operation::Not => Role::Not,
+                    Operation::And => Role::Logical("&"),
+                    Operation::Or => Role::Logical("|"),
                     Operation::Extract(_) => Role::Extract,
                     _ => Role::Other,
                 }) && check::valid_types(t)

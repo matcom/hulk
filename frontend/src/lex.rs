@@ -100,7 +100,7 @@ pub fn tokens(source: &str) -> Result<Tokens> {
             '@' if rest.starts_with('@') => rest = &rest[1..],
             '=' | '!' | '<' | '>' if rest.starts_with('=') => rest = &rest[1..],
             '(' | ')' | '{' | '}' | ';' | ',' | '+' | '-' | '*' | '/' | '%' | '^' | '@' | '!'
-            | '<' | '>' | '=' | ':' => {}
+            | '<' | '>' | '=' | ':' | '&' | '|' => {}
             _ => return Err(Error::lex(offset, "unexpected_character")),
         }
 

@@ -507,8 +507,8 @@ fn annotation_types_and_prelude_calls() -> Result {
     assert_eq!(doc["result"]["stdout"], "ok\n");
     assert_eq!(doc["result"]["stderr"], "b = true\n");
     let mut old = c.run("compile", src, "lexer", "", 0)?;
-    assert_eq!(old["version"], 2);
-    old["version"] = json!(1);
+    assert_eq!(old["version"], 3);
+    old["version"] = json!(2);
     c.reject(&old)
 }
 
@@ -545,6 +545,97 @@ fn identifiers_use_letters_and_decimal_digits() -> Result {
         assert_eq!(failure["phase"], "lexer");
         assert_eq!(failure["diagnostics"][0]["code"], "unexpected_character");
         assert_eq!(failure["diagnostics"][0]["span"], json!([start, start + 2]));
+    }
+    Ok(())
+}
+
+#[test]
+fn boolean_precedence_and_nested_branches() -> Result {
+    let c = Case::new();
+    for (expr, expected) in [
+        ("!false | false & false", "true"),
+        ("!!true & 1 < 2 | 3 == 4", "true"),
+        ("if (true) if (false) 1 else 2 else 3", "2"),
+        ("if (true) 10 else 4 + 2", "10"),
+        ("(if (true) 10 else 4) + 2", "12"),
+        ("if (false) 1 elif (false) 2 else 3", "3"),
+        ("let x = 1 in if (false) let x = 2 in x else x", "1"),
+    ] {
+        let doc = c.run("compile", &format!("print({expr})"), "execute", "", 0)?;
+        assert_eq!(doc["result"]["stdout"], format!("{expected}\n"), "{expr}");
+    }
+    Ok(())
+}
+
+#[test]
+fn conditional_effects_replay_in_order() -> Result {
+    let source = r#"if (debug(false) & readLine()! == "skip") "bad"
+                     elif (!(readLine()! == "no") | debug(false)) {print(1);readLine()!}
+                     elif (debug(true)) "later" else debug("end")"#;
+    let doc = replay(source, "yes\r\nchosen\nunused\n", "execute", 0)?;
+    let obs = &doc["result"];
+    assert_eq!(obs["type"], json!({"Data":["String",[]]}));
+    assert_eq!(obs["value"]["values"][0]["Text"], "chosen");
+    assert_eq!(obs["stdin"], "yes\r\nchosen\n");
+    assert_eq!(obs["stdout"], "1\n");
+    assert_eq!(obs["stderr"], "false = false\n");
+
+    let failure = replay(source, "yes\n", "execute", 1)?;
+    assert_eq!(failure["result"]["stdout"], "1\n");
+    assert_eq!(failure["result"]["stderr"], "false = false\n");
+    let site = source.rfind('!').ok_or("extraction")?;
+    assert_eq!(failure["diagnostics"][0]["span"], json!([site, site + 1]));
+    Ok(())
+}
+
+#[test]
+fn required_operands_and_option_branches() -> Result {
+    let source = "if (debug(true) & debug(false) | debug(true)) readLine() else readLine()";
+    let doc = replay(source, "a\nb\n", "execute", 0)?;
+    let obs = &doc["result"];
+    assert_eq!(obs["stdin"], "a\n");
+    assert_eq!(obs["stderr"], "true = true\nfalse = false\ntrue = true\n");
+    assert_eq!(
+        obs["type"],
+        json!({"Data":["Option",[{"Data":["String",[]]}]]})
+    );
+    Ok(())
+}
+
+#[test]
+fn unchecked_paths_cannot_hide_errors() -> Result {
+    for (source, phase, code) in [
+        ("if (true) 1", "parser", "expected_token"),
+        ("if (true) 1 elif (false) 2", "parser", "expected_token"),
+        ("true | missing", "resolve", "unknown_name"),
+        ("false & 1", "typecheck", "operand_type"),
+        ("true | readLine()", "typecheck", "operand_type"),
+        ("!readLine()!", "typecheck", "operand_type"),
+        ("if (true) 1 elif (2) 3 else 4", "typecheck", "operand_type"),
+        ("if (true) 1 else print(0)/2", "typecheck", "operand_type"),
+        ("1 < 2 & 2 < 3 < 4", "parser", "chained_comparison"),
+    ] {
+        let doc = replay(source, "", phase, 1)?;
+        assert_eq!(doc["diagnostics"][0]["code"], code, "{source}");
+        assert!(doc["result"].is_null());
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_boolean_sites_are_rejected() -> Result {
+    let c = Case::new();
+    for phase in ["parser", "resolve", "typecheck"] {
+        for (src, site) in [
+            ("!true", [1, 2]),
+            ("true & false", [0, 1]),
+            ("if (true) 1 else 2", [1, 2]),
+        ] {
+            let mut doc = c.run("compile", src, phase, "", 0)?;
+            let nodes = doc["result"]["nodes"].as_array_mut().ok_or("nodes")?;
+            nodes.last_mut().ok_or("root")?["site"] = json!(site);
+            c.reject(&doc)?;
+        }
     }
     Ok(())
 }
