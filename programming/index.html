@@ -432,7 +432,7 @@ a.ref-fig::after, a.ref-aud::after {
 pre.output { white-space:pre-wrap; color:var(--muted); border-left:3px solid var(--brand); }
 .math-display { text-align:center; margin:4mm 0; }
 .math-display svg { max-width:100%; }
-:root{--muted:#6b7280;--heading-font:Inter;--accent:#226454;--rule:#e5e7eb;--body-font:'Source Serif 4';--audio-label:"Audio";--mono-font:'JetBrains Mono';--accent-dark:#17483d;--ink:#1a1a1a;--figure-label:"Figure";}
+:root{--body-font:'Source Serif 4';--mono-font:'JetBrains Mono';--ink:#1a1a1a;--rule:#e5e7eb;--audio-label:"Audio";--accent:#226454;--figure-label:"Figure";--heading-font:Inter;--muted:#6b7280;--accent-dark:#17483d;}
 code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
 @media print {
   body.document { font-size: 10pt; line-height: 1.35; }
@@ -1257,10 +1257,10 @@ def bind[A, B](m: IO[A], f: (A) → IO[B]): IO[B] =
         λ(): IO[Number] ⇒ Done[Number](x))
 )(add(80, 91))</code></pre></span></div></div><div class="pagebreak"></div><div class="unit"><h1 id="appendix-c-compiler-phases-and-intermediate-representations" class="unnumbered">Appendix C. Compiler phases and intermediate representations</h1>
 </div><div class="unit"><p>Each phase of the HULK compiler produces a result that can be inspected independently. A failure in a later phase leaves earlier results available. For example, in <code>print(80 + 91) / 2</code>, the parser groups the expression and the resolver identifies the declaration of <code>print</code> before the type checker rejects the division.</p>
-</div><div class="unit"><p>This appendix specifies a target interface for the reference compiler. Appendices A and B govern the language. The current chapter 1 frontend supports <code>check</code> and <code>run</code>. Phase inspection is planned. The eight phases below describe the interpreter path.</p>
+</div><div class="unit"><p>The chapter 1 frontend implements the eight interpreter phases below. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A and B govern the language.</p>
 </div><div class="unit"><h2 id="stopping-at-a-phase">Stopping at a phase</h2>
-</div><div class="unit"><div class="codeblock" data-lang="bash"><span class="code-src"><div class="hl"><pre><span></span>hulk<span class="w"> </span>compile<span class="w"> </span>example.hulk<span class="w"> </span>--until<span class="w"> </span>parser
-hulk<span class="w"> </span>compile<span class="w"> </span>example.hulk<span class="w"> </span>--until<span class="w"> </span>typecheck
+</div><div class="unit"><div class="codeblock" data-lang="bash"><span class="code-src"><div class="hl"><pre><span></span>hulk<span class="w"> </span>compile<span class="w"> </span>example.hulk<span class="w"> </span>--until<span class="w"> </span>parser<span class="w"> </span>&gt;<span class="w"> </span>tree.json
+hulk<span class="w"> </span>resume<span class="w"> </span>tree.json<span class="w"> </span>--until<span class="w"> </span>typecheck
 </pre></div>
 </span></div></div><div class="unit"><p>The compiler stops at the requested phase or the first failure. It writes one JSON document to standard output, including any diagnostics. Success exits with status 0 and failure with status 1.</p>
 </div><div class="unit"><p>The lexer receives the source and settings. Each subsequent phase consumes the preceding result, which must carry every fact needed next, including the applicable rules and Prelude version. Only execution also receives program input. Each phase has a distinct result type in memory and a corresponding JSON representation.</p>
