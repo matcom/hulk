@@ -249,6 +249,14 @@ fn annotated(hint: &Annotation) -> Result<Ty> {
     }
 }
 
+// Parentheses widen the expression span but leave the name site unchanged.
+fn assignment_target(node: &Node<Typed>) -> Option<usize> {
+    match node.kind.operation {
+        Operation::Local(id) if node.span == node.site => Some(id),
+        _ => None,
+    }
+}
+
 // Child indices have already been checked by the document reader.
 pub fn valid_types(tree: &Tree<Typed>) -> bool {
     use Operation as Op;
@@ -292,7 +300,7 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
                 *t
             }
             (Op::Assign(destination), [target, value]) => {
-                let Op::Local(id) = tree.nodes[node.children[0]].kind.operation else {
+                let Some(id) = assignment_target(&tree.nodes[node.children[0]]) else {
                     return false;
                 };
                 if *destination != id
@@ -447,7 +455,7 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
                         end: Some(end),
                         ..Error::check(start, code)
                     };
-                    let Op::Local(id) = target.kind.operation else {
+                    let Some(id) = assignment_target(target) else {
                         return Err(invalid("invalid_target"));
                     };
                     if !writable[id] {

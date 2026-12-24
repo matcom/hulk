@@ -984,3 +984,40 @@ fn suspended_condition_passes_updates_to_either_arm() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn grouping_an_assignment_is_valid_but_grouping_its_target_is_not() -> Result {
+    for target in ["(x)", "((x))"] {
+        let source = format!(r#"let mut x = "" in {target} := debug(readLine()!)"#);
+        let doc = replay(&source, "", "typecheck", 1)?;
+        let error = &doc["diagnostics"][0];
+        let start = source.find(target).ok_or("target")?;
+        assert_eq!(error["code"], "invalid_target");
+        assert_eq!(error["span"], json!([start, start + target.len()]));
+        let mut input = &b"go\n"[..];
+        let mut out = vec![];
+        assert!(!hulk_frontend::inspect(
+            "test", source, false, "execute", &mut input, &mut out
+        )?);
+        assert_eq!(input, b"go\n");
+    }
+    let doc = replay(
+        r#"let mut x = "" in print((x := readLine()!))"#,
+        "go\n",
+        "execute",
+        0,
+    )?;
+    assert_eq!(doc["result"]["stdout"], "go\n");
+    Ok(())
+}
+
+#[test]
+fn saved_assignments_require_a_bare_destination() -> Result {
+    let c = Case::new();
+    let mut doc = c.run("compile", "let mut x=1 in  x  := 2", "typecheck", "", 0)?;
+    doc["source"]["text"] = json!("let mut x=1 in (x) := 2");
+    let nodes = &mut doc["result"]["nodes"];
+    nodes[2]["span"] = json!([15, 18]);
+    nodes[4]["span"][0] = json!(15);
+    c.reject(&doc)
+}

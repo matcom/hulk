@@ -90,8 +90,10 @@ initializer runs once in order, even when its parameter goes unused.
 A binding starts at the optional `mut`. Its declaration carries `name` and
 `mutable` from the parser onward. For `let mut x = 1, y = 2 in x := y`,
 only `x` is writable. The parser groups `x := y := a | b` as
-`x := (y := (a | b))`. The checker diagnoses a nonlocal expression as
-`invalid_target`, a read-only local as `read_only`, and an incompatible
+`x := (y := (a | b))`. The destination must be a bare local name. Grouping the
+whole assignment as `(x := 2)` is valid. Grouping the destination as
+`(x) := 2` produces `invalid_target`. The checker reports a read-only
+local as `read_only` and an incompatible
 right side as `operand_type`. The latter points at `:=`. Every possible
 right-side type must belong to the destination type. The assignment
 itself retains that full type.
