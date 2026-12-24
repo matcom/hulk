@@ -13,7 +13,7 @@ use hulk_core::Program;
 #[derive(Debug, Clone, Copy)]
 pub struct Error {
     pub offset: usize,
-    /// Exclusive UTF-8 byte offset when the diagnostic covers an expression.
+    /// Exclusive UTF-8 byte offset when the diagnostic has a known range.
     pub end: Option<usize>,
     pub phase: &'static str,
     pub code: &'static str,
@@ -36,10 +36,10 @@ impl Error {
             code,
         }
     }
-    fn parse(offset: usize, code: &'static str) -> Self {
+    fn parse([offset, end]: Span, code: &'static str) -> Self {
         Self {
             offset,
-            end: None,
+            end: Some(end),
             phase: "parse",
             code,
         }

@@ -656,3 +656,27 @@ fn non_boolean_conditions_report_the_whole_expression() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn missing_else_reports_the_entire_unexpected_token() -> Result {
+    for (source, span) in [
+        (r#"if (true) 1 "é""#, [12, 16]),
+        ("if (true) 1 elif (true) 2 345", [26, 29]),
+        ("if (true) 1", [11, 11]),
+    ] {
+        let doc = replay(source, "", "parser", 1)?;
+        assert_eq!(doc["diagnostics"][0]["code"], "expected_token");
+        assert_eq!(doc["diagnostics"][0]["span"], json!(span), "{source}");
+    }
+    Ok(())
+}
+
+#[test]
+fn each_elif_counts_toward_expression_height() -> Result {
+    let case = Case::new();
+    let chain = |n| format!("if (false) 1 {}else 3", "elif (false) 2 ".repeat(n));
+    case.run("compile", &chain(94), "parser", "", 0)?;
+    let doc = case.run("compile", &chain(95), "parser", "", 1)?;
+    assert_eq!(doc["diagnostics"][0]["code"], "nesting_limit");
+    Ok(())
+}

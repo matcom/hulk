@@ -86,14 +86,14 @@ impl<'a> Parser<'a> {
     }
     fn expect(&mut self, text: &str) -> Result<()> {
         if !self.take(text) {
-            return Err(Error::parse(self.peek().span[0], "expected_token"));
+            return Err(Error::parse(self.peek().span, "expected_token"));
         }
         Ok(())
     }
     fn identifier(&mut self) -> Result<&'a Token> {
         let token = self.peek();
         if token.kind != Kind::Identifier {
-            return Err(Error::parse(token.span[0], "expected_name"));
+            return Err(Error::parse(token.span, "expected_name"));
         }
         self.pos += 1;
         Ok(token)
@@ -162,7 +162,7 @@ impl<'a> Parser<'a> {
                 .max()
                 .unwrap_or_default();
         if height > LIMIT {
-            return Err(Error::parse(site[0], "nesting_limit"));
+            return Err(Error::parse(site, "nesting_limit"));
         }
         self.heights.push(height);
         let id = self.nodes.len();
@@ -197,7 +197,7 @@ impl<'a> Parser<'a> {
         let token = self.peek();
         let at = token.span;
         if depth >= LIMIT {
-            return Err(Error::parse(at[0], "nesting_limit"));
+            return Err(Error::parse(at, "nesting_limit"));
         }
         self.pos += 1;
         let mut lhs = match token.lexeme.as_str() {
@@ -261,7 +261,7 @@ impl<'a> Parser<'a> {
                 let v = token
                     .value
                     .clone()
-                    .ok_or(Error::parse(at[0], "expected_expression"))?;
+                    .ok_or(Error::parse(at, "expected_expression"))?;
                 self.node(start, at, Literal(v), vec![])?
             }
         };
@@ -284,7 +284,7 @@ impl<'a> Parser<'a> {
             }
             if prec == 3 {
                 if compared {
-                    return Err(Error::parse(op.span[0], "chained_comparison"));
+                    return Err(Error::parse(op.span, "chained_comparison"));
                 }
                 compared = true;
             }
