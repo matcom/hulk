@@ -1,7 +1,7 @@
 # HULK expressions
 
 This crate translates [Expressions](../spec/chapters/01-expressions.md)
-and the immutable bindings, Boolean operators and same-type branches in [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
+and the immutable bindings, Boolean operators and conditionals with union results in [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
 to [HULK Core](../core/README.md). Run from the repository root with Rust 2024.
 
 ```bash
@@ -31,8 +31,8 @@ Use `run` for direct terminal I/O. Both inspection commands write one
 [Appendix C](../spec/appendices/phases.md) document to stdout. A language
 failure exits 1 with diagnostics. File and document errors go to stderr.
 
-A successful document can resume at any later phase. Version 3 adds
-Boolean operators and conditionals to version 2's immutable bindings.
+A successful document can resume at any later phase. Version 4 adds
+union types and generated data declarations to version 3's conditionals.
 The Prelude and native bindings stay the same. Regenerate earlier documents
 from source before resuming. Use documents from a trusted compiler. A saved continuation is executable code.
 
@@ -42,10 +42,10 @@ from source before resuming. Use documents from a trusted compiler. A saved cont
 | `parser` | Postorder nodes indexed from zero, with ordered children, expression span and diagnostic site |
 | `resolve` | Local declaration IDs and references, plus global Prelude symbols |
 | `typecheck` | Source types and chosen operations. Chapter 1 has no implicit numeric conversions |
-| `lower` | Constants and Core terms in postorder. Each term records its source origin |
+| `lower` | Source type, data declarations, constants and Core terms in postorder. Each term records its source origin |
 | `corecheck` | Independently inferred types indexed like the terms. The final type belongs to the entry |
 | `evaluate` | Checked code and a pending action with indexed values and environments |
-| `execute` | Result type, returned value or failure, consumed input and captured output streams |
+| `execute` | Source and concrete types, returned value or failure, consumed input and captured output streams |
 
 Each Core form consumes its immediate subtrees from the end of a stack
 and pushes one expression. `Apply(n)` consumes the callee and its n
@@ -92,8 +92,21 @@ Comparisons bind more tightly than `&`, which binds more tightly than `|`.
 Each `Conditional` has three children in order, the condition, the true
 branch and the false branch. Each `elif` starts another `Conditional` in
 the false branch and counts toward the nesting limit. The final `else`
-is required. The checker visits every child and currently requires both
-branches to have the same type.
+is required. The checker visits every child. It flattens nested unions,
+eliminates duplicates and orders the alternatives as `Number`, `String`,
+`Boolean`, `Unit`, `Option[String]`. A single alternative keeps its own type.
+An annotation must accept every alternative. Arithmetic requires numbers,
+and comparisons require a single common comparable type. Printing, debugging
+and concatenation work when every alternative is printable.
+
+For `if (true) 1 else "error"`, the translator emits one data declaration
+named `Number | String` with a unary constructor per member. The selected
+action injects its result into this type. Widening a smaller union uses
+a match to inject each payload into the larger union. Printing also matches
+on the constructor to choose the representation. A saved action retains the
+tags in its environment. Execution reports `source_type` as `Number | String`,
+`concrete_type` as `Number` and the payload as the value. On failure the
+last two fields are null. The `type` field holds the Core result type.
 
 For `a & b`, the translator binds the result of `a` once and matches it
 against `True` and `False`. The true arm contains the action for `b`.
@@ -119,7 +132,7 @@ cargo test --locked --manifest-path frontend/Cargo.toml --all-targets
 ```
 
 The chapter tests compare the Markdown examples with the expectations for
-[chapter 1](../spec/examples/01-expressions.json) and the ten supported examples
+[chapter 1](../spec/examples/01-expressions.json) and the twelve supported examples
 of [chapter 2](../spec/examples/02-variables-and-conditionals.json).
 They check the type, returned value, streams and failures. Other tests run
 the CLI and exercise the rules described in the chapter text.

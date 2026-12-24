@@ -85,14 +85,82 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum Ty {
     Number,
-    #[serde(rename = "String")]
     Text,
     Boolean,
     Unit,
-    #[serde(rename = "Option[String]")]
     Line,
+    Union(u8),
+}
+
+impl Ty {
+    // One bit per source type. The table also fixes the order on the wire.
+    const MEMBERS: [(Self, &str); 5] = [
+        (Self::Number, "Number"),
+        (Self::Text, "String"),
+        (Self::Boolean, "Boolean"),
+        (Self::Unit, "Unit"),
+        (Self::Line, "Option[String]"),
+    ];
+
+    fn mask(self) -> u8 {
+        match self {
+            Self::Number => 1,
+            Self::Text => 1 << 1,
+            Self::Boolean => 1 << 2,
+            Self::Unit => 1 << 3,
+            Self::Line => 1 << 4,
+            Self::Union(bits) => bits,
+        }
+    }
+
+    fn join(self, other: Self) -> Self {
+        if self == other {
+            self
+        } else {
+            Self::Union(self.mask() | other.mask())
+        }
+    }
+
+    pub fn members(self) -> impl Iterator<Item = Self> {
+        let mask = self.mask();
+        Self::MEMBERS
+            .into_iter()
+            .filter_map(move |(ty, _)| (mask & ty.mask() != 0).then_some(ty))
+    }
+
+    fn printable(self) -> bool {
+        self.members().all(|t| t != Self::Line)
+    }
+}
+
+impl From<Ty> for String {
+    fn from(ty: Ty) -> Self {
+        let mask = ty.mask();
+        Ty::MEMBERS
+            .iter()
+            .filter_map(|&(member, name)| (mask & member.mask() != 0).then_some(name))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+}
+
+impl TryFrom<String> for Ty {
+    type Error = &'static str;
+    fn try_from(s: String) -> std::result::Result<Self, Self::Error> {
+        let mut ty: Option<Self> = None;
+        for name in s.split(" | ") {
+            let &(member, _) = Self::MEMBERS
+                .iter()
+                .find(|(_, n)| *n == name)
+                .ok_or("unknown type")?;
+            ty = Some(ty.map_or(member, |t| t.join(member)));
+        }
+        ty.filter(|&t| String::from(t) == s)
+            .ok_or("noncanonical type")
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -165,7 +233,8 @@ impl TryFrom<String> for Comparison {
 
 impl Comparison {
     pub fn accepts(self, t: Ty) -> bool {
-        matches!(self, Self::Eq | Self::Ne) || matches!(t, Ty::Number | Ty::Text)
+        !matches!(t, Ty::Union(_))
+            && (matches!(self, Self::Eq | Self::Ne) || matches!(t, Ty::Number | Ty::Text))
     }
 }
 
@@ -198,7 +267,7 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
             (Op::Boolean(_), [])
             | (Op::Not, [Boolean])
             | (Op::And | Op::Or, [Boolean, Boolean]) => Boolean,
-            (Op::Conditional, [Boolean, yes, no]) if yes == no => *yes,
+            (Op::Conditional, [Boolean, yes, no]) => yes.join(*no),
             (Op::Local(id), []) => match types.get(*id) {
                 Some(t) => *t,
                 None => return false,
@@ -216,9 +285,9 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
             (Op::Let, [.., body]) => *body,
             (Op::Block, _) => args.last().copied().unwrap_or(Unit),
             (Op::ReadLine, []) => Line,
-            (Op::Print, [t]) if *t != Line => Unit,
-            (Op::Debug(_), [t]) if *t != Line => *t,
-            (Op::Concat { .. }, [a, b]) if *a != Line && *b != Line => Text,
+            (Op::Print, [t]) if t.printable() => Unit,
+            (Op::Debug(_), [t]) if t.printable() => *t,
+            (Op::Concat { .. }, [a, b]) if a.printable() && b.printable() => Text,
             (Op::Compare { operator, operand }, [a, b])
                 if a == operand && b == operand && operator.accepts(*operand) =>
             {
@@ -264,7 +333,7 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
         let at = node.site[0];
         let bad = Error::check(at, "operand_type");
         let printable = |t: Ty| {
-            if t == Line {
+            if !t.printable() {
                 Err(Error::check(at, "not_printable"))
             } else {
                 Ok(())
@@ -342,10 +411,7 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
                         ..Error::check(start, "operand_type")
                     });
                 }
-                if yes != no {
-                    return Err(bad);
-                }
-                (*yes, Op::Conditional)
+                (yes.join(*no), Op::Conditional)
             }
             (Not, [Boolean]) => (Boolean, Op::Not),
             (Neg, [Number]) => (Number, Op::Neg),

@@ -1,10 +1,12 @@
 //! Postorder avoids imposing a JSON nesting limit on generated continuations.
-use crate::{Error, Result, Span};
+use crate::{Error, Result, Span, check::Ty};
 use hulk_core::{Arm, Constant, Expr, Params, Program, Type};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 pub struct Lowered {
+    pub source_type: Ty,
+    pub data: Vec<hulk_core::Data>,
     pub entry: Type,
     pub constants: Vec<(String, Constant)>,
     pub terms: Vec<Term>,
@@ -172,10 +174,17 @@ impl Lowered {
         if stack.len() != 1 {
             return Err(Error::core(0, "invalid_translation"));
         }
-        Ok(Program::with_prelude(
-            stack.remove(0),
-            self.constants.clone(),
-        ))
+        let mut program = Program::with_prelude(stack.remove(0), self.constants.clone());
+        for data in &self.data {
+            let Ok(ty @ Ty::Union(_)) = Ty::try_from(data.name.clone()) else {
+                return Err(Error::core(0, "invalid_translation"));
+            };
+            if ty.declaration() != *data {
+                return Err(Error::core(0, "invalid_translation"));
+            }
+        }
+        program.data = self.data.clone();
+        Ok(program)
     }
     pub fn verify(self) -> Result<Checked> {
         let program = self.program()?;
@@ -188,7 +197,7 @@ impl Lowered {
                     "invalid_translation",
                 )
             })?;
-        if types.last() != Some(&self.entry) || !matches!(&self.entry,Type::Data(n,_) if n=="IO") {
+        if types.last() != Some(&self.entry) || self.entry != self.source_type.io() {
             return Err(Error::core(0, "wrong_entry_type"));
         }
         Ok(Checked {

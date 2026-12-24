@@ -20,8 +20,22 @@ fn observe(source: &str, input: &str) -> Json {
     let (mut out, mut err) = (vec![], vec![]);
     let mut observation = match program.execute(&mut input.as_bytes(), &mut out, &mut err) {
         Ok(value) => {
+            // The chapter reports the payload of the selected alternative.
+            let value = match &value {
+                Value::Tag(name, fields)
+                    if program.data.iter().any(|d| {
+                        d.name == *ty && d.constructors.iter().any(|(k, _)| k == name)
+                    }) =>
+                {
+                    let [payload] = fields.as_ref() else {
+                        panic!("expected unary injection")
+                    };
+                    payload
+                }
+                other => other,
+            };
             let rendered = match value {
-                Value::Number(x) => show_number(x),
+                Value::Number(x) => show_number(*x),
                 Value::Tag("True", _) => "true".into(),
                 Value::Tag("False", _) => "false".into(),
                 Value::Tag("MkUnit", _) => "()".into(),
@@ -56,14 +70,8 @@ fn published_bindings_and_conditionals() -> Result<(), Box<dyn std::error::Error
         serde_json::from_str(include_str!(
             "../../spec/examples/02-variables-and-conditionals.json"
         ))?,
-        10,
-        &[
-            "update-x",
-            "assignment-value",
-            "chained-assignment",
-            "union-result",
-            "union-division",
-        ],
+        12,
+        &["update-x", "assignment-value", "chained-assignment"],
     )
 }
 

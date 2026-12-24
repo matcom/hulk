@@ -27,6 +27,7 @@ impl Type {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Data {
     pub name: String,
     pub params: Vec<String>,

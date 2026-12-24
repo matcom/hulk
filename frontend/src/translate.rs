@@ -6,7 +6,7 @@ use crate::{
     parse::Tree,
 };
 use Ty::*;
-use hulk_core::{Constant, Type};
+use hulk_core::{Constant, Data, Type, Value};
 impl Ty {
     fn core(self) -> Type {
         match self {
@@ -15,9 +15,41 @@ impl Ty {
             Boolean => Type::named("Boolean"),
             Unit => Type::named("Unit"),
             Line => Type::Data("Option".into(), vec![Text.core()]),
+            Union(_) => Type::named(&String::from(self)),
         }
     }
-    fn io(self) -> Type {
+    fn constructor(self, member: Ty) -> String {
+        format!("$inject[{}][{}]", String::from(self), String::from(member))
+    }
+
+    pub fn declaration(self) -> Data {
+        Data {
+            name: self.into(),
+            params: vec![],
+            constructors: self
+                .members()
+                .map(|t| (self.constructor(t), vec![t.core()]))
+                .collect(),
+        }
+    }
+
+    // Only the observation strips the generated injection. Captures and
+    // pending actions keep the exact checked Core representation.
+    pub fn concrete<'a, 'v>(self, value: &'v Value<'a>) -> Option<(Ty, &'v Value<'a>)> {
+        if !matches!(self, Union(_)) {
+            return Some((self, value));
+        }
+        let Value::Tag(tag, fields) = value else {
+            return None;
+        };
+        let [field] = fields.as_ref() else {
+            return None;
+        };
+        let member = self.members().find(|&t| self.constructor(t) == *tag)?;
+        Some((member, field))
+    }
+
+    pub fn io(self) -> Type {
         Type::Data("IO".into(), vec![self.core()])
     }
 }
@@ -58,6 +90,33 @@ impl Action {
             expr: Expr::reference("bind".into(), vec![self.ty.core(), ty.core()])
                 .call(vec![self.expr, k]),
         }
+    }
+
+    // A smaller union must be unpacked before injection into the larger one.
+    // Bind once outside the match so effects cannot be duplicated.
+    fn widen(self, target: Ty) -> Self {
+        if self.ty == target {
+            return self;
+        }
+        let inject =
+            |member, var| Expr::construct(target.constructor(member), vec![], vec![name(var)]);
+        let value = match self.ty {
+            Union(_) => Expr::cases(
+                name("value"),
+                self.ty
+                    .members()
+                    .map(|member| {
+                        Arm(
+                            self.ty.constructor(member),
+                            vec!["field".into()],
+                            inject(member, "field"),
+                        )
+                    })
+                    .collect(),
+            ),
+            member => inject(member, "value"),
+        };
+        self.bind("value", Self::pure(target, value))
     }
 
     // Keep both IO actions inside the match. Only the chosen arm runs.
@@ -111,6 +170,7 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
         constants: vec![],
         failure_sites: Default::default(),
     };
+    let mut data = std::collections::BTreeMap::new();
     let mut actions: Vec<Action> = vec![];
     for node in tree.nodes {
         let at = node.site[0];
@@ -118,6 +178,9 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
         let start = actions.len().checked_sub(node.children.len()).ok_or(bad)?;
         let args = actions.split_off(start);
         let ty = node.kind.ty;
+        if let Union(bits) = ty {
+            data.entry(bits).or_insert_with(|| ty.declaration());
+        }
         let mut action = tr.lower(node.kind, args, node.site)?;
         if ty != action.ty {
             return Err(bad);
@@ -130,6 +193,8 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
     }
     let action = actions.remove(0);
     Ok(Lowered {
+        source_type: action.ty,
+        data: data.into_values().collect(),
         entry: action.ty.io(),
         terms: action.expr.0,
         failure_sites: tr.failure_sites,
@@ -157,6 +222,17 @@ impl Translator<'_> {
             Boolean => branches(x, self.text("true"), self.text("false")),
             Unit => self.text("()"),
             Line => return Err(Error::check(at, "not_printable")),
+            Union(_) => {
+                let mut arms = vec![];
+                for member in ty.members() {
+                    arms.push(Arm(
+                        ty.constructor(member),
+                        vec!["field".into()],
+                        self.show(member, "field", debug, at)?,
+                    ));
+                }
+                Expr::cases(x, arms)
+            }
         })
     }
 
@@ -241,7 +317,10 @@ impl Translator<'_> {
             }
             Op::Conditional => {
                 let condition = args.next().ok_or(bad)?;
-                condition.select(args.next().ok_or(bad)?, args.next().ok_or(bad)?)
+                condition.select(
+                    args.next().ok_or(bad)?.widen(typed.ty),
+                    args.next().ok_or(bad)?.widen(typed.ty),
+                )
             }
             Op::And => args
                 .next()

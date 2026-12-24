@@ -57,6 +57,8 @@ struct Pending {
 struct Observation {
     #[serde(rename = "type")]
     ty: Type,
+    source_type: check::Ty,
+    concrete_type: Option<check::Ty>,
     value: Option<Snapshot>,
     stdin: String,
     stdout: String,
@@ -66,7 +68,7 @@ struct Observation {
     site: Span,
 }
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const PHASES: [&str; 8] = [
     "lexer",
     "parser",
@@ -384,8 +386,14 @@ fn execute(p: Pending, input: &mut dyn BufRead) -> crate::Result<Observation> {
         consumed: String::new(),
     };
     let (mut out, mut err) = (vec![], vec![]);
+    let source_type = p.checked.core.source_type;
+    let mut concrete_type = None;
     let (value, failure) = match program.resume(&p.action, &mut input, &mut out, &mut err) {
-        Ok(v) => (Some(program.snapshot(&v).map_err(|_| bad)?), None),
+        Ok(v) => {
+            let (member, value) = source_type.concrete(&v).ok_or(bad)?;
+            concrete_type = Some(member);
+            (Some(program.snapshot(value).map_err(|_| bad)?), None)
+        }
         Err(ExecutionError::Failure(s)) if p.checked.core.failure_sites.contains_key(&s) => {
             (None, Some(s))
         }
@@ -400,6 +408,8 @@ fn execute(p: Pending, input: &mut dyn BufRead) -> crate::Result<Observation> {
         .unwrap_or_default();
     Ok(Observation {
         site,
+        source_type,
+        concrete_type,
         ty,
         value,
         failure,
