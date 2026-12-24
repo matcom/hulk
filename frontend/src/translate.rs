@@ -6,7 +6,8 @@ use crate::{
     parse::Tree,
 };
 use Ty::*;
-use hulk_core::{Constant, Type};
+use hulk_core::{Constant, Data, Type, Value};
+use std::collections::BTreeMap;
 impl Ty {
     fn core(self) -> Type {
         match self {
@@ -15,9 +16,41 @@ impl Ty {
             Boolean => Type::named("Boolean"),
             Unit => Type::named("Unit"),
             Line => Type::Data("Option".into(), vec![Text.core()]),
+            Union(_) => Type::named(&String::from(self)),
         }
     }
-    fn io(self) -> Type {
+    fn constructor(self, member: Ty) -> String {
+        format!("$inject[{}][{}]", String::from(self), String::from(member))
+    }
+
+    pub fn declaration(self) -> Data {
+        Data {
+            name: self.into(),
+            params: vec![],
+            constructors: self
+                .members()
+                .map(|t| (self.constructor(t), vec![t.core()]))
+                .collect(),
+        }
+    }
+
+    // Only the observation strips the generated injection. Captures and
+    // pending actions keep the exact checked Core representation.
+    pub fn concrete<'a, 'v>(self, value: &'v Value<'a>) -> Option<(Ty, &'v Value<'a>)> {
+        if !matches!(self, Union(_)) {
+            return Some((self, value));
+        }
+        let Value::Tag(tag, fields) = value else {
+            return None;
+        };
+        let [field] = fields.as_ref() else {
+            return None;
+        };
+        let member = self.members().find(|&t| self.constructor(t) == *tag)?;
+        Some((member, field))
+    }
+
+    pub fn io(self) -> Type {
         Type::Data("IO".into(), vec![self.core()])
     }
 }
@@ -35,7 +68,26 @@ fn concat(x: Expr, y: Expr) -> Expr {
     call("concat", vec![x, y])
 }
 
+type Updates = BTreeMap<usize, Ty>;
+
+fn local(id: &usize) -> String {
+    format!("$local{id}")
+}
+
+// The first field is the result. The remaining fields follow declaration ID order.
+pub fn state_data(arity: usize) -> Data {
+    let count = arity - 1;
+    let params: Vec<_> = (0..arity).map(|i| format!("T{i}")).collect();
+    let fields = params.iter().cloned().map(Type::Var).collect();
+    Data {
+        name: format!("$State{count}"),
+        params,
+        constructors: vec![(format!("$Pack{count}"), fields)],
+    }
+}
+
 struct Action {
+    updates: Updates,
     ty: Ty,
     expr: Expr,
 }
@@ -43,34 +95,154 @@ struct Action {
 impl Action {
     fn pure(ty: Ty, value: Expr) -> Self {
         Self {
+            updates: Updates::new(),
             ty,
             expr: Expr::reference("pure".into(), vec![ty.core()]).call(vec![value]),
         }
     }
 
-    // Only the continuation can see the parameter. Each source subtree is
-    // closed, so its own bindings may safely reuse the same local names.
-    fn bind(self, param: &str, next: Self) -> Self {
-        let ty = next.ty;
-        let k = Expr::lambda(vec![(param.into(), self.ty.core())], ty.io(), next.expr);
-        Self {
-            ty,
-            expr: Expr::reference("bind".into(), vec![self.ty.core(), ty.core()])
-                .call(vec![self.expr, k]),
+    fn result_type(&self) -> Type {
+        if self.updates.is_empty() {
+            self.ty.core()
+        } else {
+            Type::Data(
+                format!("$State{}", self.updates.len()),
+                Self::fields(self.ty, &self.updates),
+            )
         }
     }
 
-    fn write(channel: &str, message: Expr, next: Self) -> Self {
-        let ty = next.ty;
-        let k = Expr::lambda(vec![], ty.io(), next.expr);
-        Self {
-            ty,
-            expr: Expr::construct(
-                "Write".into(),
-                vec![ty.core()],
-                vec![tag(channel), message, k],
-            ),
+    fn fields(ty: Ty, updates: &Updates) -> Vec<Type> {
+        std::iter::once(ty.core())
+            .chain(updates.values().map(|t| t.core()))
+            .collect()
+    }
+
+    fn pack(ty: Ty, updates: Updates, value: &str, assigned: Option<usize>) -> Self {
+        if updates.is_empty() {
+            return Self::pure(ty, name(value));
         }
+        let fields = std::iter::once(name(value))
+            .chain(updates.keys().map(|id| {
+                if Some(*id) == assigned {
+                    name(value)
+                } else {
+                    name(&local(id))
+                }
+            }))
+            .collect();
+        let data = Expr::construct(
+            format!("$Pack{}", updates.len()),
+            Self::fields(ty, &updates),
+            fields,
+        );
+        let mut action = Self {
+            ty,
+            updates,
+            expr: data,
+        };
+        action.expr =
+            Expr::reference("pure".into(), vec![action.result_type()]).call(vec![action.expr]);
+        action
+    }
+
+    // Unpack only after success. The match shadows old locals throughout
+    // the continuation, including closures suspended at the next read.
+    fn then(self, param: &str, mut next: Self) -> Self {
+        let input = self.result_type();
+        let output = next.result_type();
+        let parameter = if self.updates.is_empty() {
+            param
+        } else {
+            let names = std::iter::once(param.to_owned())
+                .chain(self.updates.keys().map(local))
+                .collect();
+            next.expr = Expr::cases(
+                name("$state"),
+                vec![Arm(
+                    format!("$Pack{}", self.updates.len()),
+                    names,
+                    next.expr,
+                )],
+            );
+            "$state"
+        };
+        let k = Expr::lambda(
+            vec![(parameter.into(), input.clone())],
+            Type::Data("IO".into(), vec![output.clone()]),
+            next.expr,
+        );
+        next.expr = Expr::reference("bind".into(), vec![input, output]).call(vec![self.expr, k]);
+        next
+    }
+
+    // Forward untouched locals at a join, or drop locals leaving scope.
+    fn project(self, updates: Updates) -> Self {
+        if self.updates == updates {
+            return self;
+        }
+        let result = Self::pack(self.ty, updates, "$result", None);
+        self.then("$result", result)
+    }
+
+    fn bind(self, param: &str, next: Self) -> Self {
+        let mut updates = next.updates.clone();
+        updates.extend(&self.updates);
+        self.then(param, next.project(updates))
+    }
+
+    // A smaller union must be unpacked before injection into the larger one.
+    // Bind once outside the match so effects cannot be duplicated.
+    fn widen(self, target: Ty) -> Self {
+        if self.ty == target {
+            return self;
+        }
+        let inject =
+            |member, var| Expr::construct(target.constructor(member), vec![], vec![name(var)]);
+        let value = match self.ty {
+            Union(_) => Expr::cases(
+                name("value"),
+                self.ty
+                    .members()
+                    .map(|member| {
+                        Arm(
+                            self.ty.constructor(member),
+                            vec!["field".into()],
+                            inject(member, "field"),
+                        )
+                    })
+                    .collect(),
+            ),
+            member => inject(member, "value"),
+        };
+        self.bind("value", Self::pure(target, value))
+    }
+
+    // Keep both IO actions inside the match. Only the chosen arm runs.
+    fn select(self, yes: Self, no: Self) -> Self {
+        let mut updates = yes.updates.clone();
+        updates.extend(&no.updates);
+        let yes = yes.project(updates.clone());
+        let no = no.project(updates.clone());
+        self.bind(
+            "condition",
+            Self {
+                updates,
+                ty: yes.ty,
+                expr: branches(name("condition"), yes.expr, no.expr),
+            },
+        )
+    }
+
+    fn write(channel: &str, message: Expr, mut next: Self) -> Self {
+        let output = next.result_type();
+        let k = Expr::lambda(
+            vec![],
+            Type::Data("IO".into(), vec![output.clone()]),
+            next.expr,
+        );
+        next.expr = Expr::construct("Write".into(), vec![output], vec![tag(channel), message, k]);
+        next
     }
 }
 
@@ -88,24 +260,31 @@ fn sequence(items: &mut impl Iterator<Item = Action>, count: usize) -> Action {
 
 struct Translator<'a> {
     source: &'a str,
-    failure_sites: std::collections::BTreeMap<String, crate::Span>,
+    bindings: Vec<usize>,
+    failure_sites: BTreeMap<String, crate::Span>,
     constants: Vec<(String, Constant)>,
 }
 
 pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
     let mut tr = Translator {
         source,
+        bindings: vec![],
         constants: vec![],
         failure_sites: Default::default(),
     };
+    let mut data = BTreeMap::new();
     let mut actions: Vec<Action> = vec![];
     for node in tree.nodes {
         let at = node.site[0];
         let bad = Error::core(at, "invalid_translation");
         let start = actions.len().checked_sub(node.children.len()).ok_or(bad)?;
         let args = actions.split_off(start);
-        let mut action = tr.lower(node.kind.operation, args, node.site)?;
-        if node.kind.ty != action.ty {
+        let ty = node.kind.ty;
+        if let Union(bits) = ty {
+            data.entry(bits).or_insert_with(|| ty.declaration());
+        }
+        let mut action = tr.lower(node.kind, args, node.site)?;
+        if ty != action.ty {
             return Err(bad);
         }
         action.expr.locate(node.span);
@@ -115,7 +294,19 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
         return Err(Error::core(0, "invalid_translation"));
     }
     let action = actions.remove(0);
+    // Balanced blocks can introduce intermediate products of different
+    // arities. Collect exactly the declarations the finished term uses.
+    let mut states = BTreeMap::new();
+    for term in &action.expr.0 {
+        if let crate::ir::Form::Construct(n, _, arity) = &term.form
+            && n.starts_with("$Pack")
+        {
+            states.entry(*arity).or_insert_with(|| state_data(*arity));
+        }
+    }
     Ok(Lowered {
+        source_type: action.ty,
+        data: data.into_values().chain(states.into_values()).collect(),
         entry: action.ty.io(),
         terms: action.expr.0,
         failure_sites: tr.failure_sites,
@@ -143,20 +334,59 @@ impl Translator<'_> {
             Boolean => branches(x, self.text("true"), self.text("false")),
             Unit => self.text("()"),
             Line => return Err(Error::check(at, "not_printable")),
+            Union(_) => {
+                let mut arms = vec![];
+                for member in ty.members() {
+                    arms.push(Arm(
+                        ty.constructor(member),
+                        vec!["field".into()],
+                        self.show(member, "field", debug, at)?,
+                    ));
+                }
+                Expr::cases(x, arms)
+            }
         })
     }
 
-    fn lower(&mut self, op: Op, args: Vec<Action>, site: crate::Span) -> Result<Action> {
+    fn lower(&mut self, typed: Typed, args: Vec<Action>, site: crate::Span) -> Result<Action> {
         let at = site[0];
         let bad = Error::core(at, "invalid_translation");
         let count = args.len();
         let mut args = args.into_iter();
-        let result = match op {
+        let result = match typed.operation {
+            Op::Local(id) => Action::pure(typed.ty, name(&local(&id))),
+            Op::Assign(id) => {
+                // The checked left child identifies a location. Never read its old value.
+                args.next().ok_or(bad)?;
+                let rhs = args.next().ok_or(bad)?.widen(typed.ty);
+                let mut updates = rhs.updates.clone();
+                updates.insert(id, typed.ty);
+                rhs.then(
+                    "$assigned",
+                    Action::pack(typed.ty, updates, "$assigned", Some(id)),
+                )
+            }
+            Op::Bind { declaration, .. } => {
+                self.bindings.push(declaration.id);
+                args.next().ok_or(bad)?
+            }
+            Op::Let => {
+                // Wrap the body from right to left so the first initializer runs first.
+                let mut body = args.next_back().ok_or(bad)?;
+                for init in args.by_ref().rev() {
+                    let id = self.bindings.pop().ok_or(bad)?;
+                    let mut outer = body.updates.clone();
+                    outer.remove(&id);
+                    body = init.bind(&local(&id), body.project(outer));
+                }
+                body
+            }
             Op::Number(n) => Action::pure(Number, self.constant(Constant::Number(n))),
             Op::Text(s) => Action::pure(Text, self.constant(Constant::Text(s))),
             Op::Boolean(b) => Action::pure(Boolean, tag(if b { "True" } else { "False" })),
             Op::Block => sequence(&mut args, count),
             Op::ReadLine => Action {
+                updates: Updates::new(),
                 ty: Line,
                 expr: Expr::construct(
                     "Read".into(),
@@ -186,6 +416,7 @@ impl Translator<'_> {
                 arg.bind(
                     "opt",
                     Action {
+                        updates: Updates::new(),
                         ty: Text,
                         expr: Expr::cases(name("opt"), arms),
                     },
@@ -211,6 +442,25 @@ impl Translator<'_> {
                     Action::write("Stderr", text, Action::pure(ty, name("x"))),
                 )
             }
+            Op::Conditional => {
+                let condition = args.next().ok_or(bad)?;
+                condition.select(
+                    args.next().ok_or(bad)?.widen(typed.ty),
+                    args.next().ok_or(bad)?.widen(typed.ty),
+                )
+            }
+            Op::And => args
+                .next()
+                .ok_or(bad)?
+                .select(args.next().ok_or(bad)?, Action::pure(Boolean, tag("False"))),
+            Op::Or => args
+                .next()
+                .ok_or(bad)?
+                .select(Action::pure(Boolean, tag("True")), args.next().ok_or(bad)?),
+            Op::Not => args
+                .next()
+                .ok_or(bad)?
+                .bind("x", Action::pure(Boolean, not(name("x")))),
             Op::Neg => {
                 let arg = args.next().ok_or(bad)?;
 

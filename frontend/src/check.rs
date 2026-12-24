@@ -1,12 +1,13 @@
 use crate::{
     Error, Result,
     lex::Literal as LiteralValue,
-    parse::{Node, Syntax, Tree},
+    parse::{Annotation, Node, Syntax, Tree},
 };
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
-pub enum Builtin {
+pub enum Symbol {
+    Local(usize),
     #[serde(rename = "Prelude.print")]
     Print,
     #[serde(rename = "Prelude.debug")]
@@ -15,28 +16,64 @@ pub enum Builtin {
     ReadLine,
 }
 
-pub type Resolved = Tree<Syntax<Builtin>>;
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Declaration {
+    pub id: usize,
+    pub name: String,
+    pub mutable: bool,
+}
+
+pub type Resolved = Tree<Syntax<Symbol, Declaration>>;
 pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
     use Syntax::*;
     let mut nodes = vec![];
+    let mut locals: Vec<Declaration> = vec![];
+    let mut next_id = 0;
     for node in tree.nodes {
         let symbol = |s: &str| match s {
-            "print" => Ok(Builtin::Print),
-            "debug" => Ok(Builtin::Debug),
-            "readLine" => Ok(Builtin::ReadLine),
+            "print" => Ok(Symbol::Print),
+            "debug" => Ok(Symbol::Debug),
+            "readLine" => Ok(Symbol::ReadLine),
             _ => Err(Error {
                 phase: "resolve",
                 offset: node.site[0],
+                end: None,
                 code: "unknown_name",
             }),
         };
         let kind = match node.kind.clone() {
+            // Postorder visits the initializer before Bind and the body before Let.
+            Bind {
+                declaration: binding,
+                annotation,
+            } => {
+                let declaration = Declaration {
+                    id: next_id,
+                    name: binding.name,
+                    mutable: binding.mutable,
+                };
+                next_id += 1;
+                locals.push(declaration.clone());
+                Bind {
+                    declaration,
+                    annotation,
+                }
+            }
+            Let => {
+                locals.truncate(locals.len() - (node.children.len() - 1));
+                Let
+            }
             Literal(x) => Literal(x),
             Block => Block,
+            Conditional => Conditional,
+            Not => Not,
             Neg => Neg,
             Extract(s) => Extract(s),
             Binary(s) => Binary(s),
-            Name(n) => Name(symbol(&n)?),
+            Name(n) => Name(match locals.iter().rev().find(|d| d.name == n) {
+                Some(d) => Symbol::Local(d.id),
+                None => symbol(&n)?,
+            }),
             Call { name, label } => Call {
                 name: symbol(&name)?,
                 label,
@@ -48,14 +85,82 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum Ty {
     Number,
-    #[serde(rename = "String")]
     Text,
     Boolean,
     Unit,
-    #[serde(rename = "Option[String]")]
     Line,
+    Union(u8),
+}
+
+impl Ty {
+    // One bit per source type. The table also fixes the order on the wire.
+    const MEMBERS: [(Self, &str); 5] = [
+        (Self::Number, "Number"),
+        (Self::Text, "String"),
+        (Self::Boolean, "Boolean"),
+        (Self::Unit, "Unit"),
+        (Self::Line, "Option[String]"),
+    ];
+
+    fn mask(self) -> u8 {
+        match self {
+            Self::Number => 1,
+            Self::Text => 1 << 1,
+            Self::Boolean => 1 << 2,
+            Self::Unit => 1 << 3,
+            Self::Line => 1 << 4,
+            Self::Union(bits) => bits,
+        }
+    }
+
+    fn join(self, other: Self) -> Self {
+        if self == other {
+            self
+        } else {
+            Self::Union(self.mask() | other.mask())
+        }
+    }
+
+    pub fn members(self) -> impl Iterator<Item = Self> {
+        let mask = self.mask();
+        Self::MEMBERS
+            .into_iter()
+            .filter_map(move |(ty, _)| (mask & ty.mask() != 0).then_some(ty))
+    }
+
+    fn printable(self) -> bool {
+        self.members().all(|t| t != Self::Line)
+    }
+}
+
+impl From<Ty> for String {
+    fn from(ty: Ty) -> Self {
+        let mask = ty.mask();
+        Ty::MEMBERS
+            .iter()
+            .filter_map(|&(member, name)| (mask & member.mask() != 0).then_some(name))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+}
+
+impl TryFrom<String> for Ty {
+    type Error = &'static str;
+    fn try_from(s: String) -> std::result::Result<Self, Self::Error> {
+        let mut ty: Option<Self> = None;
+        for name in s.split(" | ") {
+            let &(member, _) = Self::MEMBERS
+                .iter()
+                .find(|(_, n)| *n == name)
+                .ok_or("unknown type")?;
+            ty = Some(ty.map_or(member, |t| t.join(member)));
+        }
+        ty.filter(|&t| String::from(t) == s)
+            .ok_or("noncanonical type")
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -66,6 +171,13 @@ pub struct Typed {
 
 #[derive(Serialize, Deserialize)]
 pub enum Operation {
+    Let,
+    Bind {
+        declaration: Declaration,
+        annotation: Option<Annotation>,
+    },
+    Local(usize),
+    Assign(usize),
     Number(#[serde(with = "hulk_core::binary64")] f64),
     Text(String),
     Boolean(bool),
@@ -74,10 +186,19 @@ pub enum Operation {
     Print,
     Debug(String),
     Extract(String),
+    Conditional,
+    Not,
+    And,
+    Or,
     Neg,
     Arithmetic(Arithmetic),
-    Concat { space: bool },
-    Compare { operator: Comparison, operand: Ty },
+    Concat {
+        space: bool,
+    },
+    Compare {
+        operator: Comparison,
+        operand: Ty,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -113,7 +234,26 @@ impl TryFrom<String> for Comparison {
 
 impl Comparison {
     pub fn accepts(self, t: Ty) -> bool {
-        matches!(self, Self::Eq | Self::Ne) || matches!(t, Ty::Number | Ty::Text)
+        !matches!(t, Ty::Union(_))
+            && (matches!(self, Self::Eq | Self::Ne) || matches!(t, Ty::Number | Ty::Text))
+    }
+}
+
+fn annotated(hint: &Annotation) -> Result<Ty> {
+    match hint.name.as_str() {
+        "Number" => Ok(Ty::Number),
+        "String" => Ok(Ty::Text),
+        "Boolean" => Ok(Ty::Boolean),
+        "Unit" => Ok(Ty::Unit),
+        _ => Err(Error::check(hint.span[0], "unknown_type")),
+    }
+}
+
+// Parentheses widen the expression span but leave the name site unchanged.
+fn assignment_target(node: &Node<Typed>) -> Option<usize> {
+    match node.kind.operation {
+        Operation::Local(id) if node.span == node.site => Some(id),
+        _ => None,
     }
 }
 
@@ -121,6 +261,8 @@ impl Comparison {
 pub fn valid_types(tree: &Tree<Typed>) -> bool {
     use Operation as Op;
     use Ty::*;
+    let mut types = vec![];
+    let mut writable = vec![];
     tree.nodes.iter().all(|node| {
         let args: Vec<_> = node
             .children
@@ -132,12 +274,49 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
                 Number
             }
             (Op::Text(_), []) | (Op::Extract(_), [Line]) => Text,
-            (Op::Boolean(_), []) => Boolean,
+            (Op::Boolean(_), [])
+            | (Op::Not, [Boolean])
+            | (Op::And | Op::Or, [Boolean, Boolean]) => Boolean,
+            (Op::Conditional, [Boolean, yes, no]) => yes.join(*no),
+            (Op::Local(id), []) => match types.get(*id) {
+                Some(t) => *t,
+                None => return false,
+            },
+            (
+                Op::Bind {
+                    annotation,
+                    declaration,
+                },
+                [t],
+            ) => {
+                if annotation
+                    .as_ref()
+                    .is_some_and(|a| annotated(a).ok() != Some(*t))
+                {
+                    return false;
+                }
+                writable.push(declaration.mutable);
+                types.push(*t);
+                *t
+            }
+            (Op::Assign(destination), [target, value]) => {
+                let Some(id) = assignment_target(&tree.nodes[node.children[0]]) else {
+                    return false;
+                };
+                if *destination != id
+                    || writable.get(id) != Some(&true)
+                    || target.join(*value) != *target
+                {
+                    return false;
+                }
+                *target
+            }
+            (Op::Let, [.., body]) => *body,
             (Op::Block, _) => args.last().copied().unwrap_or(Unit),
             (Op::ReadLine, []) => Line,
-            (Op::Print, [t]) if *t != Line => Unit,
-            (Op::Debug(_), [t]) if *t != Line => *t,
-            (Op::Concat { .. }, [a, b]) if *a != Line && *b != Line => Text,
+            (Op::Print, [t]) if t.printable() => Unit,
+            (Op::Debug(_), [t]) if t.printable() => *t,
+            (Op::Concat { .. }, [a, b]) if a.printable() && b.printable() => Text,
             (Op::Compare { operator, operand }, [a, b])
                 if a == operand && b == operand && operator.accepts(*operand) =>
             {
@@ -176,13 +355,15 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
     use Operation as Op;
     use Syntax::*;
     use Ty::*;
+    let mut types = vec![];
+    let mut writable = vec![];
     let mut nodes: Vec<Node<Typed>> = vec![];
     for node in tree.nodes {
         let args: Vec<_> = node.children.iter().map(|&i| nodes[i].kind.ty).collect();
         let at = node.site[0];
         let bad = Error::check(at, "operand_type");
         let printable = |t: Ty| {
-            if t == Line {
+            if !t.printable() {
                 Err(Error::check(at, "not_printable"))
             } else {
                 Ok(())
@@ -199,17 +380,41 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
             ),
             (Literal(LiteralValue::Text(s)), []) => (Text, Op::Text(s.clone())),
             (Literal(LiteralValue::Boolean(b)), []) => (Boolean, Op::Boolean(*b)),
+            (
+                Bind {
+                    declaration,
+                    annotation,
+                },
+                [init],
+            ) => {
+                if let Some(hint) = annotation
+                    && annotated(hint)? != *init
+                {
+                    return Err(bad);
+                }
+                writable.push(declaration.mutable);
+                types.push(*init);
+                (
+                    *init,
+                    Op::Bind {
+                        declaration: declaration.clone(),
+                        annotation: annotation.clone(),
+                    },
+                )
+            }
+            (Let, [.., body]) => (*body, Op::Let),
+            (Name(Symbol::Local(id)), []) => (types[*id], Op::Local(*id)),
             (Block, _) => (args.last().copied().unwrap_or(Unit), Op::Block),
             (
                 Call {
-                    name: Builtin::ReadLine,
+                    name: Symbol::ReadLine,
                     ..
                 },
                 [],
             ) => (Line, Op::ReadLine),
             (
                 Call {
-                    name: Builtin::Print,
+                    name: Symbol::Print,
                     ..
                 },
                 [t],
@@ -219,7 +424,7 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
             }
             (
                 Call {
-                    name: Builtin::Debug,
+                    name: Symbol::Debug,
                     label,
                 },
                 [t],
@@ -229,15 +434,46 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
             }
             (Call { .. }, _) => return Err(Error::check(at, "expected_token")),
             (Name(_), _) => return Err(Error::check(at, "expected_call")),
+            (Conditional, [condition, yes, no]) => {
+                if *condition != Boolean {
+                    let [start, end] = nodes[node.children[0]].span;
+                    return Err(Error {
+                        end: Some(end),
+                        ..Error::check(start, "operand_type")
+                    });
+                }
+                (yes.join(*no), Op::Conditional)
+            }
+            (Not, [Boolean]) => (Boolean, Op::Not),
             (Neg, [Number]) => (Number, Op::Neg),
             (Extract(s), [Line]) => (Text, Op::Extract(s.clone())),
             (Binary(op), [a, b]) => match op.as_str() {
+                ":=" => {
+                    let target = &nodes[node.children[0]];
+                    let [start, end] = target.span;
+                    let invalid = |code| Error {
+                        end: Some(end),
+                        ..Error::check(start, code)
+                    };
+                    let Some(id) = assignment_target(target) else {
+                        return Err(invalid("invalid_target"));
+                    };
+                    if !writable[id] {
+                        return Err(invalid("read_only"));
+                    }
+                    if a.join(*b) != *a {
+                        return Err(bad);
+                    }
+                    (*a, Op::Assign(id))
+                }
                 "@" | "@@" => {
                     printable(*a)?;
                     printable(*b)?;
                     (Text, Op::Concat { space: op == "@@" })
                 }
                 _ if a != b => return Err(bad),
+                "&" if *a == Boolean => (Boolean, Op::And),
+                "|" if *a == Boolean => (Boolean, Op::Or),
                 "==" | "!=" | "<" | "<=" | ">" | ">=" => {
                     let operator = Comparison::try_from(op.clone()).map_err(|_| bad)?;
                     if !operator.accepts(*a) {

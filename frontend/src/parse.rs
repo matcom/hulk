@@ -26,11 +26,33 @@ impl<T> Node<T> {
     }
 }
 #[derive(Serialize, Deserialize, Clone)]
-pub enum Syntax<N = String> {
+pub struct Annotation {
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Binding {
+    pub name: String,
+    pub mutable: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub enum Syntax<N = String, D = Binding> {
+    Let,
+    Bind {
+        declaration: D,
+        annotation: Option<Annotation>,
+    },
     Literal(Literal),
     Block,
     Name(N),
-    Call { name: N, label: String },
+    Call {
+        name: N,
+        label: String,
+    },
+    Conditional,
+    Not,
     Neg,
     Extract(String),
     Binary(String),
@@ -70,10 +92,48 @@ impl<'a> Parser<'a> {
     }
     fn expect(&mut self, text: &str) -> Result<()> {
         if !self.take(text) {
-            return Err(Error::parse(self.peek().span[0], "expected_token"));
+            return Err(Error::parse(self.peek().span, "expected_token"));
         }
         Ok(())
     }
+    fn identifier(&mut self) -> Result<&'a Token> {
+        let token = self.peek();
+        if token.kind != Kind::Identifier {
+            return Err(Error::parse(token.span, "expected_name"));
+        }
+        self.pos += 1;
+        Ok(token)
+    }
+
+    fn binding(&mut self, depth: usize) -> Result<usize> {
+        let start = self.pos;
+        let mutable = self.take("mut");
+        let name = self.identifier()?;
+        let annotation = if self.take(":") {
+            let ty = self.identifier()?;
+            Some(Annotation {
+                name: ty.lexeme.clone(),
+                span: ty.span,
+            })
+        } else {
+            None
+        };
+        self.expect("=")?;
+        let value = self.expr(0, depth + 1)?;
+        self.node(
+            start,
+            name.span,
+            Syntax::Bind {
+                declaration: Binding {
+                    name: name.lexeme.clone(),
+                    mutable,
+                },
+                annotation,
+            },
+            vec![value],
+        )
+    }
+
     fn label(&self, start: usize) -> String {
         let mut label = String::new();
         let mut end = self.tokens[start].span[0];
@@ -99,13 +159,20 @@ impl<'a> Parser<'a> {
         kind: Syntax,
         children: Vec<usize>,
     ) -> Result<usize> {
-        let height = 1 + children
-            .iter()
-            .map(|&i| self.heights[i])
-            .max()
-            .unwrap_or_default();
+        // Each declaration adds a continuation around the rest of the list.
+        let layers = if matches!(kind, Syntax::Let) {
+            children.len() - 1
+        } else {
+            1
+        };
+        let height = layers
+            + children
+                .iter()
+                .map(|&i| self.heights[i])
+                .max()
+                .unwrap_or_default();
         if height > LIMIT {
-            return Err(Error::parse(site[0], "nesting_limit"));
+            return Err(Error::parse(site, "nesting_limit"));
         }
         self.heights.push(height);
         let id = self.nodes.len();
@@ -117,16 +184,45 @@ impl<'a> Parser<'a> {
         });
         Ok(id)
     }
+    // An elif starts another conditional in the false arm.
+    fn conditional(&mut self, depth: usize) -> Result<usize> {
+        let start = self.pos - 1;
+        let site = self.tokens[start].span;
+        self.expect("(")?;
+        let condition = self.expr(0, depth + 1)?;
+        self.expect(")")?;
+        let yes = self.expr(0, depth + 1)?;
+        let no = if self.take("elif") {
+            self.conditional(depth + 1)?
+        } else {
+            self.expect("else")?;
+            self.expr(0, depth + 1)?
+        };
+        self.node(start, site, Syntax::Conditional, vec![condition, yes, no])
+    }
+
     fn expr(&mut self, min: u8, depth: usize) -> Result<usize> {
         use Syntax::*;
         let start = self.pos;
         let token = self.peek();
         let at = token.span;
         if depth >= LIMIT {
-            return Err(Error::parse(at[0], "nesting_limit"));
+            return Err(Error::parse(at, "nesting_limit"));
         }
         self.pos += 1;
         let mut lhs = match token.lexeme.as_str() {
+            "let" => {
+                let mut children = vec![];
+                loop {
+                    children.push(self.binding(depth + 1)?);
+                    if !self.take(",") {
+                        break;
+                    }
+                }
+                self.expect("in")?;
+                children.push(self.expr(0, depth + 1)?);
+                self.node(start, at, Let, children)?
+            }
             "(" if !self.take(")") => {
                 let inner = self.expr(0, depth + 1)?;
                 self.expect(")")?;
@@ -145,9 +241,11 @@ impl<'a> Parser<'a> {
                 }
                 self.node(start, at, Block, items)?
             }
-            "-" => {
-                let x = self.expr(5, depth + 1)?;
-                self.node(start, at, Neg, vec![x])?
+            "if" => self.conditional(depth)?,
+            "-" | "!" => {
+                let x = self.expr(7, depth + 1)?;
+                let kind = if token.lexeme == "!" { Not } else { Neg };
+                self.node(start, at, kind, vec![x])?
             }
             s if token.kind == Kind::Identifier => {
                 let name = s.to_string();
@@ -173,7 +271,7 @@ impl<'a> Parser<'a> {
                 let v = token
                     .value
                     .clone()
-                    .ok_or(Error::parse(at[0], "expected_expression"))?;
+                    .ok_or(Error::parse(at, "expected_expression"))?;
                 self.node(start, at, Literal(v), vec![])?
             }
         };
@@ -181,20 +279,23 @@ impl<'a> Parser<'a> {
         loop {
             let op = self.peek();
             let prec = match op.lexeme.as_str() {
-                "==" | "!=" | "<" | "<=" | ">" | ">=" => 1,
-                "@" | "@@" => 2,
-                "+" | "-" => 3,
-                "*" | "/" | "%" => 4,
-                "^" => 6,
-                "!" => 7,
+                ":=" => 0,
+                "|" => 1,
+                "&" => 2,
+                "==" | "!=" | "<" | "<=" | ">" | ">=" => 3,
+                "@" | "@@" => 4,
+                "+" | "-" => 5,
+                "*" | "/" | "%" => 6,
+                "^" => 8,
+                "!" => 9,
                 _ => break,
             };
             if prec < min {
                 break;
             }
-            if prec == 1 {
+            if prec == 3 {
                 if compared {
-                    return Err(Error::parse(op.span[0], "chained_comparison"));
+                    return Err(Error::parse(op.span, "chained_comparison"));
                 }
                 compared = true;
             }
@@ -202,7 +303,14 @@ impl<'a> Parser<'a> {
             if op.lexeme == "!" {
                 lhs = self.node(start, op.span, Extract(self.label(start)), vec![lhs])?;
             } else {
-                let right = self.expr(if op.lexeme == "^" { prec } else { prec + 1 }, depth + 1)?;
+                let right = self.expr(
+                    if matches!(op.lexeme.as_str(), "^" | ":=") {
+                        prec
+                    } else {
+                        prec + 1
+                    },
+                    depth + 1,
+                )?;
                 lhs = self.node(start, op.span, Binary(op.lexeme.clone()), vec![lhs, right])?;
             }
         }

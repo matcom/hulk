@@ -1,6 +1,7 @@
 # HULK expressions
 
-This crate translates the [Expressions chapter](../spec/chapters/01-expressions.md)
+This crate translates [Expressions](../spec/chapters/01-expressions.md)
+and [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
 to [HULK Core](../core/README.md). Run from the repository root with Rust 2024.
 
 ```bash
@@ -30,20 +31,21 @@ Use `run` for direct terminal I/O. Both inspection commands write one
 [Appendix C](../spec/appendices/phases.md) document to stdout. A language
 failure exits 1 with diagnostics. File and document errors go to stderr.
 
-A successful document can resume at any later phase. Version 1 fixes the
-chapter 1 rules and Prelude, including the native bindings. Use documents
-from a trusted compiler. A saved continuation is executable code.
+A successful document can resume at any later phase. Version 5 adds
+per-binding mutability, assignment and explicit state to version 4.
+The Prelude and native bindings stay the same. Regenerate earlier documents
+from source before resuming. Use documents from a trusted compiler. A saved continuation is executable code.
 
 | Phase | Result |
 | --- | --- |
 | `lexer` | Tokens with original spelling, decoded literals and half-open UTF-8 byte ranges |
 | `parser` | Postorder nodes indexed from zero, with ordered children, expression span and diagnostic site |
-| `resolve` | The same nodes with names bound to immutable global Prelude symbols |
+| `resolve` | Local declaration IDs and references, plus global Prelude symbols |
 | `typecheck` | Source types and chosen operations. Chapter 1 has no implicit numeric conversions |
-| `lower` | Constants and Core terms in postorder. Each term records its source origin |
+| `lower` | Source type, data declarations, constants and Core terms in postorder. Each term records its source origin |
 | `corecheck` | Independently inferred types indexed like the terms. The final type belongs to the entry |
 | `evaluate` | Checked code and a pending action with indexed values and environments |
-| `execute` | Result type, returned value or failure, consumed input and captured output streams |
+| `execute` | Source and concrete types, returned value or failure, consumed input and captured output streams |
 
 Each Core form consumes its immediate subtrees from the end of a stack
 and pushes one expression. `Apply(n)` consumes the callee and its n
@@ -67,12 +69,74 @@ The parser records operator locations and retains the original tokens
 for `debug` and postfix `!`. It accepts a single expression with an optional
 final semicolon. Blocks may contain multiple expressions. The parser limits
 expression height and recursive nesting to 96. Block length is independent
-of these limits. Declarations and later chapters remain outside this subset.
+of these limits. A `Let` contributes one level per binding above its
+tallest child, since the continuations nest. A list of literal bindings with
+a simple body can contain up to 94 declarations.
 
-Each subtree produces an explicit `IO[A]`. For example, the translator
+In `let x = 2, x = x + 3 in x * x`, the parser emits a `Let` with two
+`Bind` children and a body. Each binding spans the declaration through the
+initializer, with the name as its diagnostic site. The optional annotation
+has its own name and span. The checker accepts `Number`, `String`, `Boolean`
+and `Unit` annotations without conversion. It can also infer `Option[String]`
+from `readLine()`.
+
+Resolution numbers declarations from zero in postorder as their initializers
+finish. Each `Local` names the nearest visible declaration by ID. The addition
+uses ID 0, the product uses ID 1 twice, and both IDs leave scope after the
+body. Calls look up Prelude functions separately. Translation nests
+`bind` continuations with fresh parameters `$local0` and `$local1`. Each
+initializer runs once in order, even when its parameter goes unused.
+
+A binding starts at the optional `mut`. Its declaration carries `name` and
+`mutable` from the parser onward. For `let mut x = 1, y = 2 in x := y`,
+only `x` is writable. The parser groups `x := y := a | b` as
+`x := (y := (a | b))`. The destination must be a bare local name. Grouping the
+whole assignment as `(x := 2)` is valid. Grouping the destination as
+`(x) := 2` produces `invalid_target`. The checker reports a read-only
+local as `read_only` and an incompatible
+right side as `operand_type`. The latter points at `:=`. Every possible
+right-side type must belong to the destination type. The assignment
+itself retains that full type.
+
+Prefix `!` negates a Boolean and has the precedence of unary minus.
+Comparisons bind more tightly than `&`, which binds more tightly than `|`.
+Each `Conditional` has three children in order, the condition, the true
+branch and the false branch. Each `elif` starts another `Conditional` in
+the false branch and counts toward the nesting limit. The final `else`
+is required. The checker visits every child. It flattens nested unions,
+eliminates duplicates and orders the alternatives as `Number`, `String`,
+`Boolean`, `Unit`, `Option[String]`. A single alternative keeps its own type.
+An annotation must accept every alternative. Arithmetic requires numbers,
+and comparisons require a single common comparable type. Printing, debugging
+and concatenation work when every alternative is printable.
+
+For `if (true) 1 else "error"`, the translator emits one data declaration
+named `Number | String` with a unary constructor per member. The selected
+action injects its result into this type. Widening a smaller union uses
+a match to inject each payload into the larger union. Printing also matches
+on the constructor to choose the representation. A saved action retains the
+tags in its environment. Execution reports `source_type` as `Number | String`,
+`concrete_type` as `Number` and the payload as the value. On failure the
+last two fields are null. The `type` field holds the Core result type.
+
+For `a & b`, the translator binds the result of `a` once and matches it
+against `True` and `False`. The true arm contains the action for `b`.
+The false arm returns `pure(False)`. For `a | b`, the true arm returns
+`pure(True)` and only the false arm evaluates `b`. A conditional selects
+between two translated actions in the same way.
+
+A subtree that updates locals returns an IO action carrying its result
+and the new values in a generated product. For example, after `x := 3`
+with a numeric destination, `$Pack1(3, 3)` carries the expression value
+and the next value of `x`. A match in the continuation binds both fields.
+An unsuccessful right side never reaches the constructor. An arm without
+a write forwards the incoming value. Both arms share the continuation.
+At the end of a scope, the translator drops the fields for its own locals.
+
+Each subtree without updates produces an explicit `IO[A]`. For example, the translator
 binds the left and right sides of `readLine()! > readLine()!` in that order.
 Only after both reads succeed does it apply `ltString` to the second value
-and the first. `!` selects between `Some` and `None` with a Core match.
+and the first. Postfix `!` selects between `Some` and `None` with a Core match.
 A failed selection yields `Fail`. The executor stops before the next read.
 
 `Program::check` gives the entry type, `evaluate` returns the pending action
@@ -86,6 +150,11 @@ still verifies the numbered chapters independently.
 cargo test --locked --manifest-path frontend/Cargo.toml --all-targets
 ```
 
-The chapter test reads the Markdown and its [expectations](../spec/examples/01-expressions.json).
-It checks the type, returned value, streams and failures. Other tests run
+The chapter tests compare the Markdown examples with the expectations for
+[chapter 1](../spec/examples/01-expressions.json) and all fifteen examples
+of [chapter 2](../spec/examples/02-variables-and-conditionals.json).
+They check the type, returned value, streams and failures. The phase tests
+compare fresh-process resumption with direct compilation on all 28 forward
+pairs for each accepted program and through the first failing phase for
+each rejection. Other tests run
 the CLI and exercise the rules described in the chapter text.

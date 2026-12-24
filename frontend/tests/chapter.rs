@@ -20,8 +20,24 @@ fn observe(source: &str, input: &str) -> Json {
     let (mut out, mut err) = (vec![], vec![]);
     let mut observation = match program.execute(&mut input.as_bytes(), &mut out, &mut err) {
         Ok(value) => {
+            // The chapter reports the payload of the selected alternative.
+            let value = match &value {
+                Value::Tag(name, fields)
+                    if program.data.iter().any(|d| {
+                        d.name == *ty && d.constructors.iter().any(|(k, _)| k == name)
+                    }) =>
+                {
+                    let [payload] = fields.as_ref() else {
+                        panic!("expected unary injection")
+                    };
+                    payload
+                }
+                other => other,
+            };
             let rendered = match value {
-                Value::Number(x) => show_number(x),
+                Value::Number(x) => show_number(*x),
+                Value::Tag("True", _) => "true".into(),
+                Value::Tag("False", _) => "false".into(),
                 Value::Tag("MkUnit", _) => "()".into(),
                 _ => panic!("unexpected chapter result"),
             };
@@ -39,9 +55,29 @@ fn observe(source: &str, input: &str) -> Json {
 
 #[test]
 fn published_expressions() -> Result<(), Box<dyn std::error::Error>> {
-    let chapter = include_str!("../../spec/chapters/01-expressions.md");
-    let mut cases: serde_json::Map<String, Json> =
-        serde_json::from_str(include_str!("../../spec/examples/01-expressions.json"))?;
+    examples(
+        include_str!("../../spec/chapters/01-expressions.md"),
+        serde_json::from_str(include_str!("../../spec/examples/01-expressions.json"))?,
+        11,
+    )
+}
+
+#[test]
+fn published_bindings_and_conditionals() -> Result<(), Box<dyn std::error::Error>> {
+    examples(
+        include_str!("../../spec/chapters/02-variables-and-conditionals.md"),
+        serde_json::from_str(include_str!(
+            "../../spec/examples/02-variables-and-conditionals.json"
+        ))?,
+        15,
+    )
+}
+
+fn examples(
+    chapter: &str,
+    mut cases: serde_json::Map<String, Json>,
+    expected: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut count = 0;
     for block in chapter.split("```hulk {id=").skip(1) {
         let (id, body) = block.split_once("}\n").ok_or("missing id")?;
@@ -59,6 +95,6 @@ fn published_expressions() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     assert!(cases.is_empty());
-    assert_eq!(count, 11);
+    assert_eq!(count, expected);
     Ok(())
 }

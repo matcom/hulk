@@ -1,4 +1,4 @@
-//! Translate chapter 1 source into explicit, independently checked HULK Core.
+//! Translate source expressions into explicit, independently checked HULK Core.
 mod check;
 mod phases;
 pub use phases::inspect;
@@ -13,6 +13,8 @@ use hulk_core::Program;
 #[derive(Debug, Clone, Copy)]
 pub struct Error {
     pub offset: usize,
+    /// Exclusive UTF-8 byte offset when the diagnostic has a known range.
+    pub end: Option<usize>,
     pub phase: &'static str,
     pub code: &'static str,
 }
@@ -21,6 +23,7 @@ impl Error {
     fn core(offset: usize, code: &'static str) -> Self {
         Self {
             offset,
+            end: None,
             phase: "core",
             code,
         }
@@ -28,13 +31,15 @@ impl Error {
     fn lex(offset: usize, code: &'static str) -> Self {
         Self {
             offset,
+            end: None,
             phase: "lex",
             code,
         }
     }
-    fn parse(offset: usize, code: &'static str) -> Self {
+    fn parse([offset, end]: Span, code: &'static str) -> Self {
         Self {
             offset,
+            end: Some(end),
             phase: "parse",
             code,
         }
@@ -42,6 +47,7 @@ impl Error {
     fn check(offset: usize, code: &'static str) -> Self {
         Self {
             offset,
+            end: None,
             phase: "check",
             code,
         }

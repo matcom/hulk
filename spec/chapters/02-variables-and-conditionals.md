@@ -142,6 +142,8 @@ in print(avg @@ result @@ "target");
 
 An `if` is an expression. Each condition must have type `Boolean`. HULK tests the conditions in order and stops at the first true one. It evaluates only the corresponding branch. If every condition is false, it evaluates the `else` branch.
 
+A condition can change a variable. In `let mut x = 0 in { if ((x := 1) == 0) x := 2 else x := x + 3; x }`, the test stores 1 and returns false. The `else` branch sees 1 and stores 4. The final `x` returns 4. A skipped condition or branch makes no changes.
+
 A conditional can have any number of `elif` branches. The final `else` is required. In a nested conditional, each `else` belongs to the nearest unfinished `if`.
 
 In `if (true) 10 else 4 + 2`, the addition belongs to the final branch. The result is `10`. In `(if (true) 10 else 4) + 2`, the addition applies to the whole conditional and gives `12`.
@@ -179,3 +181,5 @@ let x = if (true) 1 else "error" in x / 2
 ```
 
 Here `x` holds one value at a time. Before execution, HULK checks the division for both possible types. Division requires a number, so the `String` alternative makes this a type error. With the annotation `: Number`, HULK flags `x` at its declaration. Every branch of the initializer must now supply a number, and `"error"` is a string.
+
+A mutable variable keeps the type inferred from its initializer. In `let mut x = if (true) 1 else "error" in x := "retry"`, the assignment returns the string `"retry"` and has type `Number | String`. Assigning a number later would also be valid. Assigning a Boolean would fail the type check.

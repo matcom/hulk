@@ -1,5 +1,18 @@
 use crate::{Error, Result, Span};
 use serde::{Deserialize, Serialize};
+use unicode_general_category::{GeneralCategory, get_general_category};
+
+pub(crate) fn letter(c: char) -> bool {
+    use GeneralCategory::*;
+    matches!(
+        get_general_category(c),
+        UppercaseLetter | LowercaseLetter | TitlecaseLetter | ModifierLetter | OtherLetter
+    )
+}
+
+pub(crate) fn name_continuation(c: char) -> bool {
+    c == '_' || letter(c) || get_general_category(c) == GeneralCategory::DecimalNumber
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Tokens {
@@ -21,6 +34,7 @@ pub enum Kind {
     String,
     Boolean,
     Identifier,
+    Keyword,
     Operator,
     Punctuation,
     Eof,
@@ -47,9 +61,7 @@ pub fn tokens(source: &str) -> Result<Tokens> {
         rest = &rest[c.len_utf8()..];
         match c {
             c if c.is_whitespace() => continue,
-            c if c.is_alphabetic() => {
-                rest = rest.trim_start_matches(|x: char| x.is_alphanumeric() || x == '_')
-            }
+            c if letter(c) => rest = rest.trim_start_matches(name_continuation),
             '0'..='9' => {
                 let digits = |x: char| x.is_ascii_digit();
                 rest = rest.trim_start_matches(digits);
@@ -86,9 +98,9 @@ pub fn tokens(source: &str) -> Result<Tokens> {
                 }
             }
             '@' if rest.starts_with('@') => rest = &rest[1..],
-            '=' | '!' | '<' | '>' if rest.starts_with('=') => rest = &rest[1..],
+            ':' | '=' | '!' | '<' | '>' if rest.starts_with('=') => rest = &rest[1..],
             '(' | ')' | '{' | '}' | ';' | ',' | '+' | '-' | '*' | '/' | '%' | '^' | '@' | '!'
-            | '<' | '>' => {}
+            | '<' | '>' | '=' | ':' | '&' | '|' => {}
             _ => return Err(Error::lex(offset, "unexpected_character")),
         }
 
@@ -101,11 +113,19 @@ pub fn tokens(source: &str) -> Result<Tokens> {
                 }),
             ),
             '"' => (Kind::String, Some(Literal::Text(decode(text, offset)?))),
-            '(' | ')' | '{' | '}' | ';' | ',' => (Kind::Punctuation, None),
+            _ if text == ":=" => (Kind::Operator, None),
+            '(' | ')' | '{' | '}' | ';' | ',' | ':' => (Kind::Punctuation, None),
             _ if matches!(text, "true" | "false") => {
                 (Kind::Boolean, Some(Literal::Boolean(text == "true")))
             }
-            c if c.is_alphabetic() => (Kind::Identifier, None),
+            _ if matches!(
+                text,
+                "let" | "in" | "mut" | "if" | "elif" | "else" | "function" | "while" | "for"
+            ) =>
+            {
+                (Kind::Keyword, None)
+            }
+            c if letter(c) => (Kind::Identifier, None),
             _ => (Kind::Operator, None),
         };
         tokens.push(Token {
