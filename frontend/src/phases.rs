@@ -117,35 +117,52 @@ enum Role<'a> {
     Prefix(&'a str),
     Infix(&'a str),
     Extract,
-    Other,
+    Block,
+    Call(&'a str),
+}
+
+// A saved node already identifies its children. Check the tokens around
+// those complete spans without parsing their contents or inferring precedence.
+struct Layout<'a>(&'a [lex::Token]);
+
+impl Layout<'_> {
+    fn take(&mut self, spelling: &str) -> bool {
+        if let [head, rest @ ..] = self.0
+            && head.lexeme == spelling
+        {
+            self.0 = rest;
+            return true;
+        }
+        false
+    }
+
+    fn child(&mut self, [start, end]: Span) -> bool {
+        if self.0.first().is_none_or(|t| t.span[0] != start)
+            || self.0.last().is_none_or(|t| t.span[1] < end)
+        {
+            return false;
+        }
+        // The child's own check established both token boundaries.
+        self.0 = &self.0[self.0.partition_point(|t| t.span[0] < end)..];
+        true
+    }
+
+    fn items(&mut self, spans: impl Iterator<Item = Span>, separator: &str) -> bool {
+        for (i, span) in spans.enumerate() {
+            if (i > 0 && !self.take(separator)) || !self.child(span) {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> bool {
     use Role::*;
-    // Literal leaves occur in source order even in the postorder tree.
-    // Grouping may widen the expression span, but never the token site.
     let Ok(tokens) = lex::tokens(text) else {
         return false;
     };
-    let mut literals = tokens
-        .tokens
-        .iter()
-        .filter_map(|t| t.value.as_ref().map(|value| (t.span, value)));
-    // Operators occur out of source order in postorder. Consume each site
-    // once. The declaration separator '=' has no expression node.
-    let mut operators: std::collections::HashSet<_> = tokens
-        .tokens
-        .iter()
-        .filter(|t| t.kind == lex::Kind::Operator && t.lexeme != "=")
-        .map(|t| t.span)
-        .collect();
-    let mut loops: std::collections::HashMap<_, _> = tokens
-        .tokens
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| t.lexeme == "while")
-        .map(|(i, t)| (t.span, i))
-        .collect();
+    let tokens = &tokens.tokens;
     let mut locals = vec![];
     let mut next_id = 0;
     let mut heights: Vec<usize> = vec![];
@@ -163,22 +180,43 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         {
             return false;
         }
-        let mut end = node.span[0];
-        for &child in &node.children {
-            let [a, b] = tree.nodes[child].span;
-            if a < end || b > node.span[1] {
+        let lo = tokens.partition_point(|t| t.span[0] < node.span[0]);
+        let hi = tokens.partition_point(|t| t.span[0] < node.span[1]);
+        if lo == hi || tokens[lo].span[0] != node.span[0] || tokens[hi - 1].span[1] != node.span[1]
+        {
+            return false;
+        }
+        let site_index = tokens.partition_point(|t| t.span[0] < node.site[0]);
+        let Some(token) = tokens.get(site_index).filter(|t| t.span == node.site) else {
+            return false;
+        };
+        let site = token.lexeme.as_str();
+        let spans = || node.children.iter().map(|&i| tree.nodes[i].span);
+        let mut layout = Layout(&tokens[lo..hi]);
+        // Grouping widens the span, leaving the site and children unchanged.
+        let current = role(&node.kind);
+        let first = match current {
+            Bind(..) => node.span[0],
+            Infix(_) | Extract => spans().next().map_or(node.site[0], |s| s[0]),
+            _ => node.site[0],
+        };
+        while let [open, inner @ .., close] = layout.0 {
+            if open.span[0] >= first || open.lexeme != "(" {
+                break;
+            }
+            if close.lexeme != ")" {
                 return false;
             }
-            end = b;
+            layout.0 = inner;
         }
-        let site = &text[node.site[0]..node.site[1]];
         let mut layers = 1;
         let is_bind = |i: usize| matches!(role(&tree.nodes[i].kind), Bind(..));
-        let current = role(&node.kind);
         if !matches!(current, Let) && node.children.iter().any(|&i| is_bind(i)) {
             return false;
         }
-        if matches!(current, Prefix(_) | Infix(_) | Extract) && !operators.remove(&node.site) {
+        if !matches!(current, Infix(_) | Extract | Bind(_, true, ..))
+            && layout.0.first().is_none_or(|t| t.span != node.site)
+        {
             return false;
         }
         match current {
@@ -186,7 +224,10 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 let Some((&body, bindings)) = node.children.split_last() else {
                     return false;
                 };
-                if site != "let"
+                if !layout.take("let")
+                    || !layout.items(spans().take(bindings.len()), ",")
+                    || !layout.take("in")
+                    || !layout.child(tree.nodes[body].span)
                     || bindings.is_empty()
                     || is_bind(body)
                     || !bindings.iter().all(|&i| is_bind(i))
@@ -201,22 +242,21 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 let [init] = node.children.as_slice() else {
                     return false;
                 };
-                let init_start = tree.nodes[*init].span[0];
-                if name.is_empty()
-                    || name != site
-                    || node.site[1] > init_start
+                if (mutable && !layout.take("mut"))
+                    || layout.0.first().is_none_or(|t| t.span != node.site)
+                    || token.kind != lex::Kind::Identifier
+                    || !layout.take(name)
                     || declaration.is_some_and(|d| d.id != next_id)
-                    || if mutable {
-                        !text[node.span[0]..node.site[0]].starts_with("mut")
-                    } else {
-                        node.span[0] != node.site[0]
-                    }
                     || annotation.as_ref().is_some_and(|a| {
-                        a.span[0] < node.site[1]
-                            || a.span[1] > init_start
-                            || a.name.is_empty()
-                            || text.get(a.span[0]..a.span[1]) != Some(&a.name)
+                        !layout.take(":")
+                            || layout
+                                .0
+                                .first()
+                                .is_none_or(|t| t.span != a.span || t.kind != lex::Kind::Identifier)
+                            || !layout.take(&a.name)
                     })
+                    || !layout.take("=")
+                    || !layout.child(tree.nodes[*init].span)
                 {
                     return false;
                 }
@@ -224,10 +264,10 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 next_id += 1;
             }
             Literal(_) | Boolean(_) | Text(_) | Number(_) => {
-                let Some((span, expected)) = literals.next() else {
+                let Some(expected) = &token.value else {
                     return false;
                 };
-                if !node.children.is_empty() || node.site != span {
+                if !node.children.is_empty() || !layout.take(site) {
                     return false;
                 }
                 match (current, expected) {
@@ -246,71 +286,106 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 }
             }
             Invalid => return false,
-            Name(name) if site != name => return false,
-            Local(id) => {
+            Name(_) | Local(_) => {
                 if !node.children.is_empty()
-                    || locals.iter().rev().find(|(n, _)| *n == site) != Some(&(site, id))
+                    || token.kind != lex::Kind::Identifier
+                    || !layout.take(site)
                 {
                     return false;
                 }
-            }
-            Extract if node.children.len() != 1 || site != "!" || end > node.site[0] => {
-                return false;
-            }
-            While => {
-                let [condition, body] = node.children.as_slice() else {
-                    return false;
-                };
-                let Some(i) = loops.remove(&node.site) else {
-                    return false;
-                };
-                let [a, b] = tree.nodes[*condition].span;
-                let tokens = &tokens.tokens;
-                let close = tokens.partition_point(|t| t.span[0] < b);
-                let [start, end] = tree.nodes[*body].span;
-                let after = tokens.partition_point(|t| t.span[0] < end);
-                if tokens.get(i + 1).is_none_or(|t| t.lexeme != "(")
-                    || tokens.get(i + 2).is_none_or(|t| t.span[0] != a)
-                    || tokens[..close].last().is_none_or(|t| t.span[1] != b)
-                    || tokens.get(close).is_none_or(|t| t.lexeme != ")")
-                    || tokens
-                        .get(close + 1)
-                        .is_none_or(|t| t.kind == lex::Kind::Eof || t.span[0] != start)
-                    || tokens[..after].last().is_none_or(|t| {
-                        t.span[1] != end
-                            || !(t.value.is_some()
-                                || t.kind == lex::Kind::Identifier
-                                || matches!(t.lexeme.as_str(), ")" | "}" | "!"))
-                    })
-                {
-                    return false;
-                }
-            }
-            Conditional | Prefix(_) => {
-                let expected = match current {
-                    Conditional if matches!(site, "if" | "elif") => 3,
-                    Prefix(op) if site == op => 1,
+                match current {
+                    Name(name) if site == name => (),
+                    Local(id)
+                        if locals.iter().rev().find(|(n, _)| *n == site) == Some(&(site, id)) => {}
                     _ => return false,
-                };
-                if node.children.len() != expected
-                    || node.site[1] > tree.nodes[node.children[0]].span[0]
+                }
+            }
+            Call(name) => {
+                if token.kind != lex::Kind::Identifier
+                    || !layout.take(name)
+                    || !layout.take("(")
+                    || !layout.items(spans(), ",")
+                    || !layout.take(")")
                 {
                     return false;
                 }
             }
-            Infix(op) => {
-                let [left, right] = node.children.as_slice() else {
+            Block => {
+                if layout.take("(") {
+                    if !node.children.is_empty() || !layout.take(")") {
+                        return false;
+                    }
+                } else {
+                    if !layout.take("{") || !layout.items(spans(), ";") {
+                        return false;
+                    }
+                    if !node.children.is_empty() {
+                        layout.take(";");
+                    }
+                    if !layout.take("}") {
+                        return false;
+                    }
+                }
+            }
+            While | Conditional => {
+                let [condition, body, rest @ ..] = node.children.as_slice() else {
                     return false;
                 };
-                if site != op
-                    || site == "!"
-                    || tree.nodes[*left].span[1] > node.site[0]
-                    || node.site[1] > tree.nodes[*right].span[0]
+                if !layout.take(site)
+                    || !layout.take("(")
+                    || !layout.child(tree.nodes[*condition].span)
+                    || !layout.take(")")
+                    || !layout.child(tree.nodes[*body].span)
                 {
                     return false;
                 }
+                match (current, site, rest) {
+                    (While, "while", []) => (),
+                    (Conditional, "if" | "elif", [no]) => {
+                        if !layout.take("else")
+                            && layout.0.first().is_none_or(|t| t.lexeme != "elif")
+                        {
+                            return false;
+                        }
+                        if !layout.child(tree.nodes[*no].span) {
+                            return false;
+                        }
+                    }
+                    _ => return false,
+                }
             }
-            Name(_) | Extract | Other => (),
+            Prefix(op) => {
+                let [operand] = node.children.as_slice() else {
+                    return false;
+                };
+                if !layout.take(op) || !layout.child(tree.nodes[*operand].span) {
+                    return false;
+                }
+            }
+            Infix(_) | Extract => {
+                let [left, rest @ ..] = node.children.as_slice() else {
+                    return false;
+                };
+                if !layout.child(tree.nodes[*left].span)
+                    || layout
+                        .0
+                        .first()
+                        .is_none_or(|t| t.span != node.site || t.kind != lex::Kind::Operator)
+                {
+                    return false;
+                }
+                match (current, rest) {
+                    (Extract, []) if layout.take("!") => (),
+                    (Infix(op), [right])
+                        if !matches!(op, "!" | "=")
+                            && layout.take(op)
+                            && layout.child(tree.nodes[*right].span) => {}
+                    _ => return false,
+                }
+            }
+        }
+        if !layout.0.is_empty() {
+            return false;
         }
         let height = layers
             + node
@@ -326,11 +401,15 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         stack.truncate(start);
         stack.push(id);
     }
-    stack.len() == 1
-        && locals.is_empty()
-        && literals.next().is_none()
-        && operators.is_empty()
-        && loops.is_empty()
+    let [root] = stack.as_slice() else {
+        return false;
+    };
+    let mut program = Layout(tokens);
+    if !locals.is_empty() || !program.child(tree.nodes[*root].span) {
+        return false;
+    }
+    program.take(";");
+    matches!(program.0, [t] if t.kind == lex::Kind::Eof)
 }
 impl Document {
     fn valid(&self) -> bool {
@@ -346,7 +425,8 @@ impl Document {
         match &self.stage {
             Stage::Lexer(t) => lex::tokens(text).is_ok_and(|expected| expected == *t),
             Stage::Parser(t) => valid_tree(t, text, |n| match n {
-                Syntax::Name(name) | Syntax::Call { name, .. } => Role::Name(name),
+                Syntax::Name(name) => Role::Name(name),
+                Syntax::Call { name, .. } => Role::Call(name),
                 Syntax::Literal(value) => Role::Literal(value),
                 Syntax::Let => Role::Let,
                 Syntax::Bind {
@@ -359,7 +439,7 @@ impl Document {
                 Syntax::Neg => Role::Prefix("-"),
                 Syntax::Binary(op) => Role::Infix(op),
                 Syntax::Extract(_) => Role::Extract,
-                _ => Role::Other,
+                Syntax::Block => Role::Block,
             }),
             Stage::Resolve(t) => valid_tree(t, text, |n| match n {
                 Syntax::Literal(value) => Role::Literal(value),
@@ -374,6 +454,21 @@ impl Document {
                     annotation,
                 ),
                 Syntax::Name(Symbol::Local(id)) => Role::Local(*id),
+                Syntax::Name(Symbol::Print) => Role::Name("print"),
+                Syntax::Name(Symbol::Debug) => Role::Name("debug"),
+                Syntax::Name(Symbol::ReadLine) => Role::Name("readLine"),
+                Syntax::Call {
+                    name: Symbol::Print,
+                    ..
+                } => Role::Call("print"),
+                Syntax::Call {
+                    name: Symbol::Debug,
+                    ..
+                } => Role::Call("debug"),
+                Syntax::Call {
+                    name: Symbol::ReadLine,
+                    ..
+                } => Role::Call("readLine"),
                 Syntax::Call {
                     name: Symbol::Local(_),
                     ..
@@ -384,7 +479,7 @@ impl Document {
                 Syntax::Neg => Role::Prefix("-"),
                 Syntax::Binary(op) => Role::Infix(op),
                 Syntax::Extract(_) => Role::Extract,
-                _ => Role::Other,
+                Syntax::Block => Role::Block,
             }),
             Stage::Typecheck(t) => {
                 valid_tree(t, text, |n| match &n.operation {
@@ -413,7 +508,10 @@ impl Document {
                     Operation::And => Role::Infix("&"),
                     Operation::Or => Role::Infix("|"),
                     Operation::Extract(_) => Role::Extract,
-                    _ => Role::Other,
+                    Operation::Block => Role::Block,
+                    Operation::ReadLine => Role::Call("readLine"),
+                    Operation::Print => Role::Call("print"),
+                    Operation::Debug(_) => Role::Call("debug"),
                 }) && check::valid_types(t)
             }
             Stage::Lower(c) => core(c),

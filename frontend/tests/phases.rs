@@ -1369,6 +1369,68 @@ fn while_import_requires_a_complete_body_before_io() -> Result {
 }
 
 #[test]
+fn while_import_requires_matching_delimiters_before_io() -> Result {
+    let c = Case::new();
+    for (body, cut) in [
+        ("{print(1)}", 1),
+        ("readLine()", 2),
+        ("(1)", 1),
+        ("((readLine()))", 1),
+        ("{{print(1)}}", 1),
+    ] {
+        let source = format!(r#"while (readLine()! == "go") {body}"#);
+        let end = source.len() - cut;
+        for phase in ["parser", "resolve", "typecheck"] {
+            let mut doc = c.run("compile", &source, phase, "", 0)?;
+            let nodes = doc["result"]["nodes"].as_array_mut().ok_or("nodes")?;
+            let root = nodes.len() - 1;
+            nodes[root - 1]["span"][1] = json!(end);
+            c.reject(&doc)?;
+            doc["source"]["text"] = json!(&source[..end]);
+            doc["result"]["nodes"][root]["span"][1] = json!(end);
+            c.reject(&doc)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn imported_call_cannot_lose_its_argument_list() -> Result {
+    let c = Case::new();
+    for phase in ["parser", "resolve", "typecheck"] {
+        let mut doc = c.run("compile", "while (false) readLine()", phase, "", 0)?;
+        doc["source"]["text"] = json!("while (false) readLine");
+        for i in [1, 2] {
+            doc["result"]["nodes"][i]["span"][1] = json!("while (false) readLine".len());
+        }
+        c.reject(&doc)?;
+    }
+    for phase in ["parser", "resolve", "typecheck"] {
+        let source = "while (false) {print(1);readLine()}";
+        let saved = c.run("compile", source, phase, "", 0)?;
+        for changed in [
+            source.replace(';', ","),
+            source.replace("readLine()", "readLine{}"),
+            source.replace("print(1)", "print{1}"),
+        ] {
+            let mut doc = saved.clone();
+            doc["source"]["text"] = json!(changed);
+            c.reject(&doc)?;
+        }
+    }
+    let source = r#"let x = 1 in {
+        ((while (readLine()! == "go") (({print((x));}))));
+        while (false) (x);
+        while (false) ((readLine()));
+        while (false) print(debug("}("))
+    }"#;
+    let obs = replay(source, "go\nstop\n", "execute", 0)?;
+    assert_eq!(obs["result"]["stdout"], "1\n");
+    assert_eq!(obs["result"]["stdin"], "go\nstop\n");
+    Ok(())
+}
+
+#[test]
 fn while_import_checks_literal_values_before_short_circuit_io() -> Result {
     let c = Case::new();
     for phase in ["parser", "resolve", "typecheck"] {
