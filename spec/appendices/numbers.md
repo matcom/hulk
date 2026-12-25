@@ -1,6 +1,6 @@
 # Appendix D. Numbers and ranges {.unnumbered}
 
-This appendix is normative. The numbered chapters and current compilers still use the earlier numeric rules. The observations here specify the behavior required of an implementation of this appendix.
+This appendix is normative. The observations here specify the behavior required of an implementation of this appendix.
 
 ## One numeric type
 

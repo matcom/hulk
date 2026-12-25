@@ -1,14 +1,13 @@
 code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
 @media print {
-  body.document { font-size: 10pt; line-height: 1.35; }
+  body.document { font-size: 9.75pt; line-height: 1.3; }
   .unit p { hyphens: none; text-align: left; }
   .unit h2 { margin: 3mm 0 1mm; }
-  .unit { margin-bottom: 1.5mm; }
+  .unit { margin-bottom: 1mm; }
   .unit .hl { padding: 1mm 3mm; line-height: 1.3; }
-  .unit:has(h1) { margin-bottom: 9mm; }
+  .unit:has(h1) { margin-bottom: 5mm; }
   #numbers-and-comparisons, #strings { margin-top: 4mm; }
-  .unit:has(#integer-counters), .unit:has(#converting-a-count), .unit:has(#the-for-expression), .unit:has(#displaying-ranges-and-results) { break-before: page; }
-  .unit:has(#reading-a-line-and-evaluation-order), .unit:has(#mutable-variables-and-assignment) { break-before: page; }
+  .unit:has(#mutable-variables-and-assignment) { break-before: page; }
 }
 @media print { .unit:has(#conditional-expressions) { break-before: page; } }
 @media screen {
@@ -18,8 +17,9 @@ code, pre { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
   h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
 }
 @media print {
-  .unit:has(#argument-order), .unit:has(#inferring-parameter-types), .unit:has(#passing-a-value-with-a-known-type), .unit:has(#mutual-recursion) { break-before: page; }
-  .unit .hl { break-inside: avoid; }
+  .unit:has(#passing-a-value-with-a-known-type), .unit:has(#mutual-recursion) { break-before: page; }
+  .unit .hl, .unit table { break-inside: avoid; }
+  .unit:has(> p > strong:only-child) { break-after: avoid; }
 }
 @media screen {
   aside { font-size: .88em; margin-bottom: .5rem; }
@@ -46,10 +46,10 @@ body.document { counter-reset: chapter part contents; }
   font-family: var(--heading-font), sans-serif;
 }
 @media print {
-  .toc-entry { margin: .15mm 0; line-height: 1.21; }
+  .toc-entry { margin: 0; line-height: 1.11; }
   .toc-l2 { margin-left: 9mm; }
   .toc-lead { align-self: center; height: 0; transform: none; }
-  .toc-l1 { margin-top: 2mm; }
+  .toc-l1 { margin-top: 1.5mm; }
   .book-bar { display: none; }
 }
 @media screen {
@@ -80,7 +80,7 @@ body.document { counter-reset: chapter part contents; }
   }
 }
 @media print {
-  .unit:has(#design-principles) { break-before: page; }
+  .unit:has(#how-to-read-this-book), .unit:has(#design-principles) { break-before: page; }
   .unit:has(#expressions-and-evaluation), .unit:has(#recursion-and-translation) { break-before: page; }
   .unit h3 { margin: 2mm 0 0; }
 }

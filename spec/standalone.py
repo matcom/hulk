@@ -38,9 +38,10 @@ html = (
     + html[end:]
 )
 related = {
-    "contextual-typing": ["expression-bodies", "inferring-parameter-types"],
-    "expression-bodies": ["contextual-typing", "inferring-parameter-types"],
-    "inferring-parameter-types": ["contextual-typing", "expression-bodies"],
+    "numbers-and-comparisons": ["fractional-steps-and-rounding", "inferring-parameter-types"],
+    "fractional-steps-and-rounding": ["numbers-and-comparisons", "range-construction-and-traversal"],
+    "expression-bodies": ["inferring-parameter-types"],
+    "inferring-parameter-types": ["numbers-and-comparisons", "expression-bodies"],
     "mutual-recursion": ["branch-evaluation-and-types"],
 }
 titles = {anchor: title for _, anchor, title in headings}

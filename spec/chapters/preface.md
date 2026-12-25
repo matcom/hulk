@@ -24,7 +24,7 @@ Other choices have consequences that a program can observe. If two arguments to 
 
 ## Design principles
 
-A teacher may round a class average to one decimal place. The number of students must be exact. An empty class has no average, and reporting zero would confuse the absence of a result with a particular grade. Six principles guide how HULK preserves these distinctions across implementations.
+A teacher may round a class average to one decimal place. The number of students must be exact. An empty class has no average, and reporting zero would confuse the absence of a result with a particular grade. Six principles guide the design. The provisional chapters also show where the language still falls short.
 
 ### Safety by default
 
@@ -32,7 +32,7 @@ Once HULK accepts a program, an error may halt it only where the programmer has 
 
 ### Failure is visible
 
-When a request can fail, the caller must be able to tell failure from success. The caller must also be able to handle the failure or pass it on without stopping the program. An unsuccessful request must never silently supply a plausible answer.
+When a request can fail, the caller must be able to tell failure from success. The caller must also be able to handle the failure or pass it on without stopping the program. An unsuccessful request must never silently supply a plausible answer. Range construction in Chapter 3 currently stops execution on invalid arguments. A caller can check the arguments beforehand but cannot recover from that failure.
 
 ### Precision is a choice
 
@@ -54,11 +54,11 @@ Every language extension has a single meaning across implementations. Given the 
 
 The numbered chapters are provisional. Appendices A and B define the language through HULK Core, the Prelude and the translation of extensions to Core. Appendix C specifies phase inspection for the reference compiler.
 
-Appendix D defines the numeric rules of the language. The numbered chapters and the current compilers still use the earlier model with binary64 `Number` and a separate `Int`. For example, Chapter 3 rejects `let n = 4 in range(1, n)`. Under Appendix D every numeral has type `Number` and this range yields 1, 2 and 3.
+Appendix D defines the numeric rules used throughout the chapters and by the reference interpreter. The separate compiler for inspecting phases currently supports Chapters 1 and 2 with binary64 arithmetic. It cannot yet reproduce the exact counter or run the loops in Chapter 3.
 
 *Programming HULK* describes the language from the point of view of someone writing programs in it. Each chapter builds on the preceding ones. The calculation of a class average introduces expressions and later illustrates how a name can stand for a result. Euclid’s algorithm first appears as a loop, then as a function and finally as a recursive definition.
 
-The table of contents also supports reading by topic. The section on parameter inference in Chapter 4, for instance, relies on the rule for contextual typing in Chapter 3. The HTML edition links these sections directly.
+The table of contents also supports reading by topic. The section on fractional steps in Chapter 3, for instance, uses the rounding rule from Chapter 1. The HTML edition links these sections directly.
 
 The examples distinguish the value of a program from the text it prints. A program can calculate a result without displaying it. When a program fails, the explanation distinguishes an error detected before execution from one encountered after the program has already done some work.
 
