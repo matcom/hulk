@@ -239,6 +239,59 @@ fn numeric_documents_preserve_spelling_types_and_exact_values() -> Result {
 }
 
 #[test]
+fn imported_numerals_require_complete_source_tokens_before_io() -> Result {
+    let c = Case::new();
+    for (spelling, offset, part) in [
+        ("23", 0, "2"),
+        ("1.5", 0, "1"),
+        ("1e5", 0, "1"),
+        ("23", 1, "3"),
+    ] {
+        let source = format!("{{print({spelling});readLine()}}");
+        let start = source.find(spelling).ok_or("missing numeral")? + offset;
+        let span = json!([start, start + part.len()]);
+        for phase in ["lexer", "parser", "resolve", "typecheck"] {
+            let mut doc = c.run("compile", &source, phase, "", 0)?;
+            if phase == "lexer" {
+                let token = &mut doc["result"]["tokens"][3];
+                assert_eq!(token["lexeme"], spelling);
+                token["span"] = span.clone();
+                token["lexeme"] = json!(part);
+                token["value"]["digits"] = json!(part);
+            } else {
+                let node = &mut doc["result"]["nodes"][0];
+                node["site"] = span.clone();
+                if phase == "typecheck" {
+                    node["kind"]["operation"]["Number"] = json!({"integer":part});
+                } else {
+                    node["kind"]["Literal"]["digits"] = json!(part);
+                }
+            }
+            c.reject(&doc)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn numeric_sites_survive_grouping_and_cannot_disappear() -> Result {
+    let c = Case::new();
+    let source = "{print((23));readLine()}";
+    for phase in ["parser", "resolve"] {
+        let mut doc = c.run("compile", source, phase, "", 0)?;
+        doc["result"]["nodes"][0]["kind"]["Literal"] = json!(true);
+        c.reject(&doc)?;
+    }
+    let source = "{print(\"é23\"); // 42\n let x9 = (23) in x9 + (1e2)}";
+    let doc = replay(source, "", "execute", 0)?;
+    assert_eq!(
+        doc["result"]["value"]["values"][0]["Number"],
+        json!({"integer":"123"})
+    );
+    Ok(())
+}
+
+#[test]
 fn only_computed_zero_can_be_negative() -> Result {
     let c = Case::new();
     let mut typed = c.run("compile", "0e400", "typecheck", "", 0)?;

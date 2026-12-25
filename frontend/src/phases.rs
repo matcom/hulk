@@ -119,6 +119,16 @@ enum Role<'a> {
 
 fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> bool {
     use Role::*;
+    // Numeric leaves occur in source order even in the postorder tree.
+    // Grouping may widen the expression span, but never the token site.
+    let Ok(tokens) = lex::tokens(text) else {
+        return false;
+    };
+    let mut numerals = tokens
+        .tokens
+        .iter()
+        .filter(|t| t.kind == lex::Kind::Number)
+        .map(|t| t.span);
     let mut locals = vec![];
     let mut next_id = 0;
     let mut heights: Vec<usize> = vec![];
@@ -148,6 +158,11 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         let is_bind = |i: usize| matches!(role(&tree.nodes[i].kind), Bind(..));
         let current = role(&node.kind);
         if !matches!(current, Let) && node.children.iter().any(|&i| is_bind(i)) {
+            return false;
+        }
+        if matches!(current, Numeral(_) | Number(_))
+            && (!node.children.is_empty() || numerals.next() != Some(node.site))
+        {
             return false;
         }
         match current {
@@ -193,10 +208,7 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 next_id += 1;
             }
             Numeral(digits) => {
-                if !node.children.is_empty()
-                    || digits != site
-                    || lex::after_numeral(site) != Some("")
-                {
+                if digits != site {
                     return false;
                 }
             }
@@ -260,7 +272,7 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         stack.truncate(start);
         stack.push(id);
     }
-    stack.len() == 1 && locals.is_empty()
+    stack.len() == 1 && locals.is_empty() && numerals.next().is_none()
 }
 impl Document {
     fn valid(&self) -> bool {
@@ -274,38 +286,7 @@ impl Document {
                 && c.terms.iter().all(|t| valid_span(text, t.origin))
         };
         match &self.stage {
-            Stage::Lexer(t) => {
-                let Some((eof, rest)) = t.tokens.split_last() else {
-                    return false;
-                };
-                eof.kind == lex::Kind::Eof
-                    && eof.lexeme.is_empty()
-                    && eof.span == [text.len(); 2]
-                    && eof.value.is_none()
-                    && rest
-                        .windows(2)
-                        .all(|pair| pair[0].span[1] <= pair[1].span[0])
-                    && rest.iter().all(|t| {
-                        !t.lexeme.is_empty()
-                            && t.kind != lex::Kind::Eof
-                            && text.get(t.span[0]..t.span[1]) == Some(t.lexeme.as_str())
-                            && match (&t.kind, &t.value) {
-                                (lex::Kind::Number, Some(lex::Literal::Number { digits })) => {
-                                    digits == &t.lexeme && lex::after_numeral(digits) == Some("")
-                                }
-                                (lex::Kind::Boolean, Some(lex::Literal::Boolean(_)))
-                                | (lex::Kind::String, Some(lex::Literal::Text(_)))
-                                | (
-                                    lex::Kind::Operator
-                                    | lex::Kind::Punctuation
-                                    | lex::Kind::Keyword
-                                    | lex::Kind::Identifier,
-                                    None,
-                                ) => true,
-                                _ => false,
-                            }
-                    })
-            }
+            Stage::Lexer(t) => lex::tokens(text).is_ok_and(|expected| expected == *t),
             Stage::Parser(t) => valid_tree(t, text, |n| match n {
                 Syntax::Name(name) | Syntax::Call { name, .. } => Role::Name(name),
                 Syntax::Literal(lex::Literal::Number { digits }) => Role::Numeral(digits),

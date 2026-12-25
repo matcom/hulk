@@ -14,12 +14,12 @@ pub(crate) fn name_continuation(c: char) -> bool {
     c == '_' || letter(c) || get_general_category(c) == GeneralCategory::DecimalNumber
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 pub struct Tokens {
     pub tokens: Vec<Token>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 pub struct Token {
     pub kind: Kind,
     pub lexeme: String,
@@ -40,7 +40,7 @@ pub enum Kind {
     Eof,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Literal {
     Number { digits: String },
@@ -49,7 +49,7 @@ pub enum Literal {
 }
 
 // Keep the spelling until type checking, including on early phase imports.
-pub(crate) fn after_numeral(text: &str) -> Option<&str> {
+fn after_numeral(text: &str) -> Option<&str> {
     let digits = |s: &str| {
         let n = s.bytes().take_while(u8::is_ascii_digit).count();
         (n > 0).then_some(n)
