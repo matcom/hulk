@@ -4,7 +4,16 @@ use hulk_core::{Arm, Constant, Expr, Params, Program, Type};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
+pub struct Function {
+    pub name: String,
+    pub inputs: Params,
+    pub result: Type,
+    pub terms: Vec<Term>,
+}
+
+#[derive(Serialize, Deserialize)]
 pub struct Lowered {
+    pub functions: Vec<Function>,
     pub source_type: Ty,
     pub data: Vec<hulk_core::Data>,
     pub entry: Type,
@@ -100,43 +109,57 @@ impl Fragment {
 pub struct Branch(pub String, pub Vec<String>, pub Fragment);
 
 impl Lowered {
+    // Same order as Core's type visitor. Each body has its own operand stack.
+    fn bodies(&self) -> impl Iterator<Item = &[Term]> {
+        self.functions
+            .iter()
+            .map(|f| f.terms.as_slice())
+            .chain([self.terms.as_slice()])
+    }
+
+    pub fn all_terms(&self) -> impl Iterator<Item = &Term> {
+        self.bodies().flatten()
+    }
+
     // Chapter 1 emits a reference to a constant immediately before each Fail.
     pub fn valid_sites(&self, text: &str) -> bool {
         let mut count = 0;
-        for (i, t) in self.terms.iter().enumerate() {
-            if !matches!(&t.form,Form::Construct(name,_,_) if name=="Fail") {
-                continue;
-            }
-            count += 1;
-            let Some(Term {
-                form: Form::Ref(id, _),
-                ..
-            }) = i.checked_sub(1).and_then(|j| self.terms.get(j))
-            else {
-                return false;
-            };
-            let Some((_, Constant::Text(message))) =
-                self.constants.iter().find(|(name, _)| name == id)
-            else {
-                return false;
-            };
-            let Some(&[start, end]) = self.failure_sites.get(message) else {
-                return false;
-            };
-            if text.get(start..end) != Some("!") || start < t.origin[0] || end > t.origin[1] {
-                return false;
-            }
-            let (line, col) = crate::location(text, start);
-            if !message.starts_with(&format!("{line}:{col}: runtime empty_option: ")) {
-                return false;
+        for terms in self.bodies() {
+            for (i, t) in terms.iter().enumerate() {
+                if !matches!(&t.form,Form::Construct(name,_,_) if name=="Fail") {
+                    continue;
+                }
+                count += 1;
+                let Some(Term {
+                    form: Form::Ref(id, _),
+                    ..
+                }) = i.checked_sub(1).and_then(|j| terms.get(j))
+                else {
+                    return false;
+                };
+                let Some((_, Constant::Text(message))) =
+                    self.constants.iter().find(|(name, _)| name == id)
+                else {
+                    return false;
+                };
+                let Some(&[start, end]) = self.failure_sites.get(message) else {
+                    return false;
+                };
+                if text.get(start..end) != Some("!") || start < t.origin[0] || end > t.origin[1] {
+                    return false;
+                }
+                let (line, col) = crate::location(text, start);
+                if !message.starts_with(&format!("{line}:{col}: runtime empty_option: ")) {
+                    return false;
+                }
             }
         }
         count == self.failure_sites.len()
     }
 
-    fn program(&self) -> Result<Program> {
+    fn expression(terms: &[Term]) -> Result<Expr> {
         let mut stack: Vec<Expr> = vec![];
-        for term in &self.terms {
+        for term in terms {
             let bad = Error::core(term.origin[0], "invalid_translation");
             let count = match &term.form {
                 Form::Ref(..) => 0,
@@ -174,7 +197,21 @@ impl Lowered {
         if stack.len() != 1 {
             return Err(Error::core(0, "invalid_translation"));
         }
-        let mut program = Program::with_prelude(stack.remove(0), self.constants.clone());
+        Ok(stack.remove(0))
+    }
+
+    fn program(&self) -> Result<Program> {
+        let mut program =
+            Program::with_prelude(Self::expression(&self.terms)?, self.constants.clone());
+        for f in &self.functions {
+            program.functions.push(hulk_core::Function {
+                name: f.name.clone(),
+                params: vec![],
+                inputs: f.inputs.clone(),
+                result: f.result.clone(),
+                body: Self::expression(&f.terms)?,
+            });
+        }
         for data in &self.data {
             if data.name.starts_with("$State")
                 && data.params.len() >= 2
@@ -199,7 +236,7 @@ impl Lowered {
             .verify(&mut |t| types.push(t.clone()))
             .map_err(|_| {
                 Error::core(
-                    self.terms.get(types.len()).map_or(0, |t| t.origin[0]),
+                    self.all_terms().nth(types.len()).map_or(0, |t| t.origin[0]),
                     "invalid_translation",
                 )
             })?;

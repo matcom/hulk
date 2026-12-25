@@ -1,7 +1,8 @@
 # HULK expressions
 
-This crate translates [Expressions](../spec/chapters/01-expressions.md)
-and [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
+This crate translates [Expressions](../spec/chapters/01-expressions.md),
+[Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
+and the `while` expression from [Loops](../spec/chapters/03-loops.md)
 to [HULK Core](../core/README.md). Install Rust 2024 and the [native build prerequisites](../number/README.md#build-and-test).
 Run from the repository root.
 
@@ -32,7 +33,7 @@ Use `run` for direct terminal I/O. Both inspection commands write one
 [Appendix C](../spec/appendices/phases.md) document to stdout. A language
 failure exits 1 with diagnostics. File and document errors go to stderr.
 
-A successful document can resume at any later phase. Version 6 uses
+A successful document can resume at any later phase. Version 7 includes generated functions and uses
 [Appendix D](../spec/appendices/numbers.md) numbers. Regenerate earlier documents
 from source before resuming. Use documents from a trusted compiler. A saved continuation is executable code.
 
@@ -42,7 +43,7 @@ from source before resuming. Use documents from a trusted compiler. A saved cont
 | `parser` | Postorder nodes indexed from zero, with ordered children, expression span and diagnostic site |
 | `resolve` | Local declaration IDs and references, plus global Prelude symbols |
 | `typecheck` | Source types and chosen operations. Chapter 1 has no implicit numeric conversions |
-| `lower` | Source type, data declarations, constants and Core terms in postorder. Each term records its source origin |
+| `lower` | Source type, data and function declarations, constants and Core terms in postorder. Each term records its source origin |
 | `corecheck` | Independently inferred types indexed like the terms. The final type belongs to the entry |
 | `evaluate` | Checked code and a pending action with indexed values and environments |
 | `execute` | Source and concrete types, returned value or failure, consumed input and captured output streams |
@@ -59,7 +60,7 @@ Integers including +0 use canonical decimal strings. Fractions, −0,
 infinities and NaN use 16 lowercase hexadecimal digits under `binary64`,
 most significant first. Only `7ff8000000000000` represents NaN. Constants,
 captured bindings and observations use this same encoding. Imports reject
-alternative encodings and version 5. Exceeding the integer bit budget
+alternative encodings and earlier versions. Exceeding the integer bit budget
 reports `tool resource_limit` on stderr and exits 1 without a phase document.
 
 The root and field indices select entries in `values`.
@@ -141,6 +142,14 @@ and the next value of `x`. A match in the continuation binds both fields.
 An unsuccessful right side never reaches the constructor. An arm without
 a write forwards the incoming value. Both arms share the continuation.
 At the end of a scope, the translator drops the fields for its own locals.
+
+Each `while` becomes a recursive Core function. It takes the previous result
+(initially `()` widened to the loop type) and all in-scope bindings. The
+condition's continuation either returns the result with updated locals or
+runs the body. The body's continuation calls the function in tail position.
+Only the next iteration needs to stay live, even when a read suspends it.
+Each generated function has its own postorder `terms` array. The checked
+`types` array covers the functions in declaration order followed by the entry.
 
 Each subtree without updates produces an explicit `IO[A]`. For example, the translator
 binds the left and right sides of `readLine()! > readLine()!` in that order.

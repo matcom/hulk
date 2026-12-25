@@ -201,7 +201,7 @@ fn numeric_documents_preserve_spelling_types_and_exact_values() -> Result {
         ("evaluate", "/result/action/values/0/Number"),
     ] {
         let mut saved = c.run("compile", &source, phase, "", 0)?;
-        assert_eq!(saved["version"], 6);
+        assert_eq!(saved["version"], 7);
         assert_eq!(saved.pointer(path), Some(&payload));
         for bad in [
             json!("4340000000000000"),
@@ -740,8 +740,8 @@ fn annotation_types_and_prelude_calls() -> Result {
     assert_eq!(doc["result"]["stdout"], "ok\n");
     assert_eq!(doc["result"]["stderr"], "b = true\n");
     let mut old = c.run("compile", src, "lexer", "", 0)?;
-    assert_eq!(old["version"], 6);
-    old["version"] = json!(5);
+    assert_eq!(old["version"], 7);
+    old["version"] = json!(6);
     c.reject(&old)
 }
 
@@ -1253,4 +1253,164 @@ fn saved_assignments_require_a_bare_destination() -> Result {
     nodes[2]["span"] = json!([15, 18]);
     nodes[4]["span"][0] = json!(15);
     c.reject(&doc)
+}
+
+#[test]
+fn while_body_extends_to_the_end_of_an_expression() -> Result {
+    let empty = replay("while (false) 8 / 2", "", "execute", 0)?;
+    assert_eq!(empty["result"]["source_type"], "Number | Unit");
+    assert_eq!(empty["result"]["concrete_type"], "Unit");
+    let unit = replay("while (false) print(readLine()!)", "", "execute", 0)?;
+    assert_eq!(unit["result"]["source_type"], "Unit");
+    assert_eq!(unit["result"]["stdout"], "");
+    for (source, site) in [
+        ("(while (false) 8) / 2", "/"),
+        ("while (false) print(0) / 2", "/"),
+        ("while (true) 0 + false", "+"),
+        ("while ((debug(\"é\"))) 1", "(debug(\"é\"))"),
+        ("while (if (true) true else 1) ()", "if (true) true else 1"),
+    ] {
+        let start = source.find(site).ok_or("missing site")?;
+        let doc = replay(source, "", "typecheck", 1)?;
+        assert_eq!(doc["diagnostics"][0]["code"], "operand_type");
+        assert_eq!(
+            doc["diagnostics"][0]["span"],
+            json!([start, start + site.len()])
+        );
+    }
+    let unknown = replay("while (false) missing", "", "resolve", 1)?;
+    assert_eq!(unknown["diagnostics"][0]["code"], "unknown_name");
+    Ok(())
+}
+
+#[test]
+fn while_retests_after_success_and_forwards_the_final_test() -> Result {
+    let src = r#"let mut i=0, mut total=10, n=2 in {
+        print(while ({i:=i+1; i<=n & debug(readLine()!)=="go"}) {
+            total:=total+i; print(total); readLine()!
+        });
+        print(i); total
+    }"#;
+    let ok = replay(src, "go\na\ngo\r\nb\nextra\n", "execute", 0)?;
+    assert_eq!(ok["result"]["stdin"], "go\na\ngo\r\nb\n");
+    assert_eq!(ok["result"]["stdout"], "11\n13\nb\n3\n");
+    assert_eq!(ok["result"]["stderr"], "readLine()! = \"go\"\n".repeat(2));
+    assert_eq!(
+        ok["result"]["value"]["values"][0]["Number"]["integer"],
+        "13"
+    );
+
+    for (input, site, output, traces) in [
+        ("go\na\n", src.find('!'), "11\n", 1),
+        ("go\na\ngo\n", src.rfind('!'), "11\n13\n", 2),
+    ] {
+        let at = site.ok_or("missing extraction")?;
+        let doc = replay(src, input, "execute", 1)?;
+        assert_eq!(doc["diagnostics"][0]["span"], json!([at, at + 1]));
+        assert_eq!(doc["result"]["stdin"], input);
+        assert_eq!(doc["result"]["stdout"], output);
+        assert_eq!(
+            doc["result"]["stderr"],
+            "readLine()! = \"go\"\n".repeat(traces)
+        );
+        assert!(doc["result"]["value"].is_null());
+    }
+    Ok(())
+}
+
+#[test]
+fn nested_while_widens_once_and_restores_shadowed_locals() -> Result {
+    let src = r#"let mut i=0 in while (i<2) {
+        i:=i+1;
+        let mut i=i in while (i>0)
+            if ((i:=i-1)==0) readLine()! else i
+    }"#;
+    let doc = replay(src, "a\nb\n", "execute", 0)?;
+    assert_eq!(doc["result"]["source_type"], "Number | String | Unit");
+    assert_eq!(doc["result"]["concrete_type"], "String");
+    assert_eq!(doc["result"]["value"]["values"][0]["Text"], "b");
+    Ok(())
+}
+
+#[test]
+fn while_documents_check_function_bodies_and_suspended_locals() -> Result {
+    let c = Case::new();
+    let src = r#"let mut i=0 in while (readLine()! =="go") i:=i+1"#;
+    for phase in ["parser", "resolve", "typecheck"] {
+        let saved = c.run("compile", src, phase, "", 0)?;
+        let index = saved["result"]["nodes"]
+            .as_array()
+            .ok_or("nodes")?
+            .iter()
+            .position(|n| n["kind"] == "While" || n["kind"]["operation"] == "While")
+            .ok_or("while")?;
+        assert_eq!(saved["result"]["nodes"][index]["site"], json!([15, 20]));
+        let mut changed = saved.clone();
+        changed["result"]["nodes"][index]["site"] = json!([15, 19]);
+        c.reject(&changed)?;
+        let mut changed = saved;
+        let node = &mut changed["result"]["nodes"][index];
+        if phase == "typecheck" {
+            node["kind"]["ty"] = json!("Number");
+        } else {
+            node["kind"] = json!("Block");
+        }
+        c.reject(&changed)?;
+    }
+    let checked = c.run("compile", src, "corecheck", "", 0)?;
+    let core = &checked["result"]["core"];
+    let terms = core["functions"][0]["terms"].as_array().ok_or("function")?;
+    let entry = core["terms"].as_array().ok_or("entry")?;
+    let types = checked["result"]["types"].as_array().ok_or("types")?;
+    assert_eq!(types.len(), terms.len() + entry.len());
+    assert_eq!(types[terms.len() - 1], core["functions"][0]["result"]);
+    let mut broken = checked.clone();
+    broken["result"]["types"][0] = json!({"Data":["Unit",[]]});
+    c.reject(&broken)?;
+    let mut lower = c.run("compile", src, "lower", "", 0)?;
+    let call = lower["result"]["functions"][0]["terms"]
+        .as_array_mut()
+        .ok_or("terms")?
+        .iter_mut()
+        .find(|t| t["form"]["Ref"][0] == "$while0")
+        .ok_or("recursive call")?;
+    call["form"]["Ref"][0] = json!("$missing");
+    c.reject_at(&lower, "corecheck")?;
+
+    let mut pending = c.run("compile", src, "evaluate", "", 0)?;
+    for (input, ty) in [("stop\n", "Unit"), ("go\nstop\n", "Number")] {
+        let doc = c.run("resume", &pending.to_string(), "execute", input, 0)?;
+        assert_eq!(doc["result"]["concrete_type"], ty);
+        assert_eq!(doc["result"]["stdin"], input);
+    }
+    let env = pending["result"]["action"]["environments"]
+        .as_array_mut()
+        .ok_or("envs")?
+        .iter_mut()
+        .find(|e| e.get("$local0").is_some())
+        .ok_or("capture")?;
+    env["$local0"] = env["$last"].clone();
+    c.reject(&pending)
+}
+
+#[test]
+fn long_while_suspends_without_retaining_earlier_iterations() -> Result {
+    let case = Case::new();
+    let source = |n| format!(r#"let mut i=0 in while (i<{n} | readLine()! =="go") i:=i+1"#);
+    let mut size = None;
+    for n in [1, 100_000] {
+        let doc = case.run("compile", &source(n), "evaluate", "", 0)?;
+        let action = &doc["result"]["action"];
+        let counts = (
+            action["values"].as_array().ok_or("values")?.len(),
+            action["environments"].as_array().ok_or("envs")?.len(),
+        );
+        assert_eq!(*size.get_or_insert(counts), counts);
+        let resumed = case.run("resume", &doc.to_string(), "execute", "go\nstop\n", 0)?;
+        assert_eq!(
+            resumed["result"]["value"]["values"][0]["Number"]["integer"],
+            (n + 1).to_string()
+        );
+    }
+    Ok(())
 }

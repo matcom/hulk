@@ -67,7 +67,7 @@ impl Program {
         self.check_with(&mut |_| {}, &mut |_| {})
     }
 
-    /// Visit entry types in postorder. The versioned Prelude is checked separately.
+    /// Visit function bodies in declaration order, then the entry, each in postorder. The versioned Prelude is checked separately.
     pub(crate) fn check_with(
         &self,
         visit: &mut impl FnMut(&Type),
@@ -107,10 +107,16 @@ impl Program {
             distinct(&f.params)?;
             self.signature(&f.inputs, &f.result, &f.params)?;
         }
-        for f in self.functions() {
+        for (index, f) in self.functions().enumerate() {
+            let mut ignore = |_: &Type| {};
+            let record: &mut dyn FnMut(&Type) = if index < self.functions.len() {
+                visit
+            } else {
+                &mut ignore
+            };
             capture(&Scope::new());
             let scope = f.inputs.iter().cloned().collect();
-            self.infer(&f.body, &scope, &f.params, &mut |_| {}, capture)
+            self.infer(&f.body, &scope, &f.params, record, capture)
                 .and_then(|actual| require(&f.result, &actual))
                 .map_err(|why| format!("in {}: {why}", f.name))?;
         }

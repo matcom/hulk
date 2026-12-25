@@ -68,7 +68,7 @@ struct Observation {
     site: Span,
 }
 
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 const PHASES: [&str; 8] = [
     "lexer",
     "parser",
@@ -111,6 +111,7 @@ enum Role<'a> {
     Local(usize),
     Invalid,
     Conditional,
+    While,
     Prefix(&'a str),
     Infix(&'a str),
     Extract,
@@ -136,6 +137,13 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         .iter()
         .filter(|t| t.kind == lex::Kind::Operator && t.lexeme != "=")
         .map(|t| t.span)
+        .collect();
+    let mut loops: std::collections::HashMap<_, _> = tokens
+        .tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.lexeme == "while")
+        .map(|(i, t)| (t.span, i))
         .collect();
     let mut locals = vec![];
     let mut next_id = 0;
@@ -244,6 +252,27 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
             Extract if node.children.len() != 1 || site != "!" || end > node.site[0] => {
                 return false;
             }
+            While => {
+                let [condition, body] = node.children.as_slice() else {
+                    return false;
+                };
+                let Some(i) = loops.remove(&node.site) else {
+                    return false;
+                };
+                let [a, b] = tree.nodes[*condition].span;
+                let tokens = &tokens.tokens;
+                let close = tokens.partition_point(|t| t.span[0] < b);
+                if tokens.get(i + 1).is_none_or(|t| t.lexeme != "(")
+                    || tokens.get(i + 2).is_none_or(|t| t.span[0] != a)
+                    || tokens[..close].last().is_none_or(|t| t.span[1] != b)
+                    || tokens.get(close).is_none_or(|t| t.lexeme != ")")
+                    || tokens
+                        .get(close + 1)
+                        .is_none_or(|t| t.span[0] != tree.nodes[*body].span[0])
+                {
+                    return false;
+                }
+            }
             Conditional | Prefix(_) => {
                 let expected = match current {
                     Conditional if matches!(site, "if" | "elif") => 3,
@@ -284,7 +313,11 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         stack.truncate(start);
         stack.push(id);
     }
-    stack.len() == 1 && locals.is_empty() && numerals.next().is_none() && operators.is_empty()
+    stack.len() == 1
+        && locals.is_empty()
+        && numerals.next().is_none()
+        && operators.is_empty()
+        && loops.is_empty()
 }
 impl Document {
     fn valid(&self) -> bool {
@@ -295,7 +328,7 @@ impl Document {
         let core = |c: &Lowered| {
             !c.terms.is_empty()
                 && c.valid_sites(text)
-                && c.terms.iter().all(|t| valid_span(text, t.origin))
+                && c.all_terms().all(|t| valid_span(text, t.origin))
         };
         match &self.stage {
             Stage::Lexer(t) => lex::tokens(text).is_ok_and(|expected| expected == *t),
@@ -308,6 +341,7 @@ impl Document {
                     annotation,
                 } => Role::Bind(&declaration.name, declaration.mutable, None, annotation),
                 Syntax::Conditional => Role::Conditional,
+                Syntax::While => Role::While,
                 Syntax::Not => Role::Prefix("!"),
                 Syntax::Neg => Role::Prefix("-"),
                 Syntax::Binary(op) => Role::Infix(op),
@@ -332,6 +366,7 @@ impl Document {
                     ..
                 } => Role::Invalid,
                 Syntax::Conditional => Role::Conditional,
+                Syntax::While => Role::While,
                 Syntax::Not => Role::Prefix("!"),
                 Syntax::Neg => Role::Prefix("-"),
                 Syntax::Binary(op) => Role::Infix(op),
@@ -353,6 +388,7 @@ impl Document {
                     ),
                     Operation::Local(id) => Role::Local(*id),
                     Operation::Conditional => Role::Conditional,
+                    Operation::While => Role::While,
                     Operation::Not => Role::Prefix("!"),
                     Operation::Neg => Role::Prefix("-"),
                     Operation::Arithmetic(op) => Role::Infix(op.symbol()),

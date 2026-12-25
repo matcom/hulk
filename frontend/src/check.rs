@@ -66,6 +66,7 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
             Literal(x) => Literal(x),
             Block => Block,
             Conditional => Conditional,
+            While => While,
             Not => Not,
             Neg => Neg,
             Extract(s) => Extract(s),
@@ -187,6 +188,7 @@ pub enum Operation {
     Debug(String),
     Extract(String),
     Conditional,
+    While,
     Not,
     And,
     Or,
@@ -288,6 +290,7 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
             (Op::Boolean(_), [])
             | (Op::Not, [Boolean])
             | (Op::And | Op::Or, [Boolean, Boolean]) => Boolean,
+            (Op::While, [Boolean, body]) => body.join(Unit),
             (Op::Conditional, [Boolean, yes, no]) => yes.join(*no),
             (Op::Local(id), []) => match types.get(*id) {
                 Some(t) => *t,
@@ -455,15 +458,14 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
             }
             (Call { .. }, _) => return Err(Error::check(at, "expected_token")),
             (Name(_), _) => return Err(Error::check(at, "expected_call")),
-            (Conditional, [condition, yes, no]) => {
-                if *condition != Boolean {
-                    let [start, end] = nodes[node.children[0]].span;
-                    return Err(Error {
-                        end: Some(end),
-                        ..Error::check(start, "operand_type")
-                    });
-                }
-                (yes.join(*no), Op::Conditional)
+            (While, [Boolean, body]) => (body.join(Unit), Op::While),
+            (Conditional, [Boolean, yes, no]) => (yes.join(*no), Op::Conditional),
+            (Conditional | While, [_, ..]) => {
+                let [start, end] = nodes[node.children[0]].span;
+                return Err(Error {
+                    end: Some(end),
+                    ..Error::check(start, "operand_type")
+                });
             }
             (Not, [Boolean]) => (Boolean, Op::Not),
             (Neg, [Number]) => (Number, Op::Neg),
