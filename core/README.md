@@ -41,8 +41,11 @@ grows the stack on demand when traversing generated continuations.
 Very deep type signatures and destruction of deeply nested values remain
 subject to the host stack limit.
 
-The [Expressions frontend](../frontend/README.md) compiles chapter 1
-programs to these trees. Its pure bindings include subtraction, multiplication,
+The [Expressions frontend](../frontend/README.md) compiles programs
+from chapters 1 through 3 to these trees. Its pure bindings include subtraction, multiplication,
 remainder, negation, numeric and string comparisons and string quoting.
 `showNumber` uses fixed notation for decimal exponents from −6 to 20
-inclusive and preserves signed zero.
+inclusive and preserves signed zero. The Prelude links `validate`, `first`,
+`advance`, `at` and `showRange`. A Core match handles validation failures
+and selects between `Yield` and `End`. The shared number crate checks
+range triples and natural indices when a saved action is decoded.

@@ -39,6 +39,19 @@ fn run_and_check_files() -> std::io::Result<()> {
     assert!(
         String::from_utf8_lossy(&eof.stderr).contains(":1:21: runtime empty_option: readLine()!")
     );
+    let traversal = run("run", "for (i in range(3,0,-1)) print(i)", b"")?;
+    assert!(traversal.status.success() && traversal.stderr.is_empty());
+    assert_eq!(traversal.stdout, b"3\n2\n1\n");
+    let zero = run("run", "range(debug(3), debug(3), debug(0))", b"")?;
+    assert_eq!(zero.status.code(), Some(1));
+    assert!(zero.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(zero.stderr).ok(),
+        Some(format!(
+            "3 = 3\n3 = 3\n0 = 0\n{}:1:27: runtime zero_step: zero range step\n",
+            path.display()
+        ))
+    );
     let usage = run("other", "1", b"")?;
     assert_eq!(usage.status.code(), Some(2));
     fs::remove_file(path)

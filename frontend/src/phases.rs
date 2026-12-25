@@ -68,7 +68,7 @@ struct Observation {
     site: Span,
 }
 
-const VERSION: u32 = 7;
+const VERSION: u32 = 8;
 const PHASES: [&str; 8] = [
     "lexer",
     "parser",
@@ -114,6 +114,8 @@ enum Role<'a> {
     Invalid,
     Conditional,
     While,
+    Iter(&'a str, bool, Option<&'a Declaration>),
+    For,
     Prefix(&'a str),
     Infix(&'a str),
     Extract,
@@ -211,6 +213,10 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         }
         let mut layers = 1;
         let is_bind = |i: usize| matches!(role(&tree.nodes[i].kind), Bind(..));
+        let is_iter = |i: usize| matches!(role(&tree.nodes[i].kind), Iter(..));
+        if !matches!(current, For) && node.children.iter().any(|&i| is_iter(i)) {
+            return false;
+        }
         if !matches!(current, Let) && node.children.iter().any(|&i| is_bind(i)) {
             return false;
         }
@@ -327,6 +333,38 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                     }
                 }
             }
+            Iter(name, mutable, declaration) => {
+                let [source] = node.children.as_slice() else {
+                    return false;
+                };
+                if mutable
+                    || token.kind != lex::Kind::Identifier
+                    || !layout.take(name)
+                    || !layout.take("in")
+                    || !layout.child(tree.nodes[*source].span)
+                    || declaration.is_some_and(|d| d.id != next_id)
+                {
+                    return false;
+                }
+                locals.push((name, next_id));
+                next_id += 1;
+            }
+            For => {
+                let [header, body] = node.children.as_slice() else {
+                    return false;
+                };
+                if !is_iter(*header)
+                    || is_iter(*body)
+                    || !layout.take("for")
+                    || !layout.take("(")
+                    || !layout.child(tree.nodes[*header].span)
+                    || !layout.take(")")
+                    || !layout.child(tree.nodes[*body].span)
+                    || locals.pop().is_none()
+                {
+                    return false;
+                }
+            }
             While | Conditional => {
                 let [condition, body, rest @ ..] = node.children.as_slice() else {
                     return false;
@@ -426,6 +464,7 @@ impl Document {
             Stage::Lexer(t) => lex::tokens(text).is_ok_and(|expected| expected == *t),
             Stage::Parser(t) => valid_tree(t, text, |n| match n {
                 Syntax::Name(name) => Role::Name(name),
+                Syntax::Iter(d) => Role::Iter(&d.name, d.mutable, None),
                 Syntax::Call { name, .. } => Role::Call(name),
                 Syntax::Literal(value) => Role::Literal(value),
                 Syntax::Let => Role::Let,
@@ -435,6 +474,7 @@ impl Document {
                 } => Role::Bind(&declaration.name, declaration.mutable, None, annotation),
                 Syntax::Conditional => Role::Conditional,
                 Syntax::While => Role::While,
+                Syntax::For => Role::For,
                 Syntax::Not => Role::Prefix("!"),
                 Syntax::Neg => Role::Prefix("-"),
                 Syntax::Binary(op) => Role::Infix(op),
@@ -442,6 +482,11 @@ impl Document {
                 Syntax::Block => Role::Block,
             }),
             Stage::Resolve(t) => valid_tree(t, text, |n| match n {
+                Syntax::Iter(d) => Role::Iter(&d.name, d.mutable, Some(d)),
+                Syntax::Call {
+                    name: Symbol::Range,
+                    ..
+                } => Role::Call("range"),
                 Syntax::Literal(value) => Role::Literal(value),
                 Syntax::Let => Role::Let,
                 Syntax::Bind {
@@ -454,6 +499,7 @@ impl Document {
                     annotation,
                 ),
                 Syntax::Name(Symbol::Local(id)) => Role::Local(*id),
+                Syntax::Name(Symbol::Range) => Role::Name("range"),
                 Syntax::Name(Symbol::Print) => Role::Name("print"),
                 Syntax::Name(Symbol::Debug) => Role::Name("debug"),
                 Syntax::Name(Symbol::ReadLine) => Role::Name("readLine"),
@@ -475,6 +521,7 @@ impl Document {
                 } => Role::Invalid,
                 Syntax::Conditional => Role::Conditional,
                 Syntax::While => Role::While,
+                Syntax::For => Role::For,
                 Syntax::Not => Role::Prefix("!"),
                 Syntax::Neg => Role::Prefix("-"),
                 Syntax::Binary(op) => Role::Infix(op),
@@ -499,6 +546,9 @@ impl Document {
                     Operation::Local(id) => Role::Local(*id),
                     Operation::Conditional => Role::Conditional,
                     Operation::While => Role::While,
+                    Operation::Range => Role::Call("range"),
+                    Operation::Iter(d) => Role::Iter(&d.name, d.mutable, Some(d)),
+                    Operation::For => Role::For,
                     Operation::Not => Role::Prefix("!"),
                     Operation::Neg => Role::Prefix("-"),
                     Operation::Arithmetic(op) => Role::Infix(op.symbol()),
@@ -647,6 +697,7 @@ fn diagnostic(text: &str, e: Error, phase: &str) -> Diagnostic {
             "expected_token" if phase == "typecheck" => {
                 "The number of arguments does not match the builtin."
             }
+            "arity" => "Range expects two or three arguments.",
             "expected_name" => "Expected an identifier.",
             "unknown_type" => "Unknown annotation type.",
             "expected_call" => "This builtin requires a call.",
@@ -731,7 +782,11 @@ pub fn inspect(
                 let code = if message.starts_with("input:") {
                     "input_error"
                 } else {
-                    "empty_option"
+                    message
+                        .split_once(": runtime ")
+                        .and_then(|(_, detail)| detail.split_once(": "))
+                        .map(|(code, _)| code)
+                        .ok_or("invalid runtime diagnostic")?
                 };
                 diagnostics.push(Diagnostic {
                     phase: "execute".into(),

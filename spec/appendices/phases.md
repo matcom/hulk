@@ -2,7 +2,7 @@
 
 Each phase of the HULK compiler produces a result that can be inspected independently. A failure in a later phase leaves earlier results available. For example, in `print(80 + 91) / 2`, the parser groups the expression and the resolver identifies the declaration of `print` before the type checker rejects the division.
 
-The frontend implements the eight interpreter phases below for chapters 1 and 2 and the `while` expression in chapter 3. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A, B and D govern the language.
+The frontend implements the eight interpreter phases below for chapters 1 through 3. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A, B and D govern the language.
 
 ## Stopping at a phase
 
@@ -37,7 +37,7 @@ For a file containing only the digit `2`, the lexer produces the following JSON 
 
 ```json
 {
-  "version": 7,
+  "version": 8,
   "phase": "lexer",
   "source": {"file": "two.hulk", "text": "2"},
   "diagnostics": [],
@@ -51,7 +51,7 @@ For a file containing only the digit `2`, the lexer produces the following JSON 
 }
 ```
 
-The version identifies the representation. Version 2 introduced local declarations and references. Version 3 introduced Boolean operations and conditionals. Version 4 introduced union types, generated data declarations and concrete result types. Version 5 added writable bindings, assignments and generated state products. Version 6 introduced the numeric representation of Appendix D. Version 7 adds recursive functions for loops. The frontend rejects earlier versions. A document carries any settings that differ from its version's defaults. A consumer rejects incompatible versions, malformed references and missing required information. A diagnostic names its phase, code, message and primary span. It may also cite related spans. Static failure sets `result` to `null`. Execution failure retains its observations.
+The version identifies the representation. Version 2 introduced local declarations and references. Version 3 introduced Boolean operations and conditionals. Version 4 introduced union types, generated data declarations and concrete result types. Version 5 added writable bindings, assignments and generated state products. Version 6 introduced the numeric representation of Appendix D. Version 7 introduced recursive functions for loops. Version 8 adds range values, traversal indices and loop bindings. The frontend rejects earlier versions. A document carries any settings that differ from its version's defaults. A consumer rejects incompatible versions, malformed references and missing required information. A diagnostic names its phase, code, message and primary span. It may also cite related spans. Static failure sets `result` to `null`. Execution failure retains its observations.
 
 Prefix `!` produces a `Not` node. Postfix `!` produces an `Extract` node. During type checking, binary `&` and `|` become `And` and `Or`. A `Conditional` records the `if` or `elif` site and three child indices in source order. The first names the Boolean condition, the second the true branch and the third the next conditional or the final `else` expression. Lowering uses Core `Match` to select the required action after evaluating the condition once.
 
@@ -86,6 +86,10 @@ The translator evaluates the right side once and widens its result to the destin
 A condition passes its updates to the selected arm. Both arms supply the same fields, forwarding incoming values for locals they leave alone. The code after the conditional occurs once, in the continuation of the selected action. A binding drops its own field on scope exit and forwards any updates to outer declarations. The entry therefore retains type `IO[A]` for source result type `A`.
 
 A `While` node records the keyword site and two children, the Boolean condition and the body. The body extends through a complete expression. For a body of type `T`, the result has type `T | Unit`. Lowering generates a recursive Core function whose first argument is the last result, initially `()`. The remaining arguments carry local values. A true test passes its updates to the body, which supplies the next result and locals to the recursive call. A false test returns the last result together with any updates, including those from that test.
+
+A `For` node records the keyword site and two children, an `Iter` header and the body. In `for (i in range(0, 3)) print(i)`, the header spans `i in range(0, 3)` and its site covers `i`. Its child is the source expression of type `Range`. The resolver visits the source before introducing the read-only declaration. Inside the body, each occurrence of that local has type `Number`. The result type joins the body type with `Unit`.
+
+Lowering specializes the walk in Appendix D to the body and its enclosing locals. A saved `Range` contains three numeric payloads, including the default step when omitted. An `Index` contains a nonnegative integer payload. Resumption checks both representations and their types before executing the action.
 
 Each declaration in `functions` records its name, typed inputs, result type and body in postorder. The `types` array from `corecheck` lists the types of those terms in declaration order, followed by those of the entry expression.
 

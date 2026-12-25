@@ -201,7 +201,7 @@ fn numeric_documents_preserve_spelling_types_and_exact_values() -> Result {
         ("evaluate", "/result/action/values/0/Number"),
     ] {
         let mut saved = c.run("compile", &source, phase, "", 0)?;
-        assert_eq!(saved["version"], 7);
+        assert_eq!(saved["version"], 8);
         assert_eq!(saved.pointer(path), Some(&payload));
         for bad in [
             json!("4340000000000000"),
@@ -740,8 +740,8 @@ fn annotation_types_and_prelude_calls() -> Result {
     assert_eq!(doc["result"]["stdout"], "ok\n");
     assert_eq!(doc["result"]["stderr"], "b = true\n");
     let mut old = c.run("compile", src, "lexer", "", 0)?;
-    assert_eq!(old["version"], 7);
-    old["version"] = json!(6);
+    assert_eq!(old["version"], 8);
+    old["version"] = json!(7);
     c.reject(&old)
 }
 
@@ -1062,6 +1062,11 @@ fn published_programs_replay_through_success_or_first_failure() -> Result {
             include_str!("../../spec/chapters/02-variables-and-conditionals.md"),
             include_str!("../../spec/examples/02-variables-and-conditionals.json"),
             [13, 2, 0],
+        ),
+        (
+            include_str!("../../spec/chapters/03-loops.md"),
+            include_str!("../../spec/examples/03-loops.json"),
+            [12, 2, 1],
         ),
     ] {
         let cases: Value = serde_json::from_str(registry)?;
@@ -1547,6 +1552,187 @@ fn long_while_suspends_without_retaining_earlier_iterations() -> Result {
             resumed["result"]["value"]["values"][0]["Number"]["integer"],
             (n + 1).to_string()
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn for_threads_source_and_body_updates_and_restores_shadowed_locals() -> Result {
+    let source = r#"let mut i=2, mut n=0 in {
+        for (i in range(debug(i:=i+1), n:=i+2)) {
+            n:=n+i;
+            for (i in range(i,i+1)) print(i)
+        };
+        print(i@@n);
+        for (i in range(n:=7,0)) print(999);
+        n
+    }"#;
+    let doc = replay(source, "", "execute", 0)?;
+    assert_eq!(doc["result"]["stdout"], "3\n4\n3 12\n");
+    assert_eq!(doc["result"]["stderr"], "i:=i+1 = 3\n");
+    assert_eq!(
+        doc["result"]["value"]["values"][0]["Number"]["integer"],
+        "7"
+    );
+    let case = Case::new();
+    for (end, ty, expected) in [
+        (0, "Unit", "()"),
+        (1, "Number", "0"),
+        (2, "Range", "Range(0, 1, 1)"),
+    ] {
+        let src = format!(
+            "let r: Range=range(0,{end}) in debug(for (i in r) if(i==0) i else range(0,i))"
+        );
+        let d = case.run("compile", &src, "execute", "", 0)?;
+        assert_eq!(d["result"]["source_type"], "Number | Unit | Range");
+        assert_eq!(d["result"]["concrete_type"], ty);
+        assert!(
+            d["result"]["stderr"]
+                .as_str()
+                .ok_or("debug")?
+                .ends_with(&format!(" = {expected}\n"))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn indexed_candidates_round_once_and_keep_the_first_zero_sign() -> Result {
+    let src = "let mut n=0 in {
+        for (x in range(-0.3,4e-17,0.1)) {n:=n+1;print(x)};
+        print(n);
+        n:=0;
+        for (i in range(0,4)) if(-0.3 + i*0.1 < 4e-17) n:=n+1 else ();
+        print(n);
+        for (x in range(-0,1)) print(1/x);
+        for (x in range(1,0,-0.25)) print(x)
+    }";
+    let d = replay(src, "", "execute", 0)?;
+    assert_eq!(
+        d["result"]["stdout"],
+        "-0.3\n-0.19999999999999998\n-0.09999999999999998\n2.7755575615628914e-17\n4\n3\n-Infinity\n1\n0.75\n0.5\n0.25\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn range_checks_follow_all_argument_effects_but_stop_on_evaluation_failure() -> Result {
+    for (args, site, code, trace) in [
+        (
+            "debug(0/0),debug(1/0),debug(0)",
+            "debug(0/0)",
+            "nonfinite_range",
+            "0/0 = NaN\n1/0 = Infinity\n0 = 0\n",
+        ),
+        ("0, (1/0), -0", "(1/0)", "nonfinite_range", ""),
+        ("0, ({1/0}), 0", "({1/0})", "nonfinite_range", ""),
+        ("0,0, -1/0", "-1/0", "nonfinite_range", ""),
+        ("0,0, -0", "-0", "zero_step", ""),
+        (
+            "1/0,{print(readLine()!);1},debug(0)",
+            "!",
+            "empty_option",
+            "",
+        ),
+    ] {
+        let source = format!(r#"{{print("é"); for (i in range({args})) print(2);print(3)}}"#);
+        let doc = replay(&source, "", "execute", 1)?;
+        let at = source.find(site).ok_or("site")?;
+        assert_eq!(doc["diagnostics"][0]["span"], json!([at, at + site.len()]));
+        assert_eq!(doc["diagnostics"][0]["code"], code);
+        assert_eq!(doc["result"]["stdout"], "é\n");
+        assert_eq!(doc["result"]["stderr"], trace);
+    }
+    Ok(())
+}
+
+#[test]
+fn for_checks_binding_source_and_imports_before_io() -> Result {
+    let c = Case::new();
+    for (src, phase, code) in [
+        ("for(i in range(i,3)) i", "resolve", "unknown_name"),
+        ("for(i in 1) i", "typecheck", "operand_type"),
+        ("for(i in range(0,0)) i:=1", "typecheck", "read_only"),
+        ("range(0,true)", "typecheck", "operand_type"),
+        ("range(0)", "typecheck", "arity"),
+        ("range(0,1)==range(0,1)", "typecheck", "operand_type"),
+        ("{for(i in range(0,0)) (); i}", "resolve", "unknown_name"),
+    ] {
+        let d = c.run("compile", src, phase, "", 1)?;
+        assert_eq!(d["diagnostics"][0]["code"], code);
+    }
+    let src = "let mut i=1 in for(i in range(i,3)) {readLine();i}";
+    for (phase, path, bad) in [
+        ("parser", "/result/nodes/5/kind/Iter/mutable", json!(true)),
+        ("resolve", "/result/nodes/2/kind/Name/Local", json!(1)),
+        ("resolve", "/result/nodes/5/kind/Iter/id", json!(0)),
+        (
+            "typecheck",
+            "/result/nodes/7/kind/operation/Local",
+            json!(0),
+        ),
+        ("typecheck", "/result/nodes/5/kind/ty", json!("Number")),
+        (
+            "lower",
+            "/result/functions/0/inputs/1/1/Data/0",
+            json!("Number"),
+        ),
+    ] {
+        let mut d = c.run("compile", src, phase, "", 0)?;
+        *d.pointer_mut(path).ok_or(path)? = bad;
+        c.reject(&d)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn for_resumes_inside_body_with_private_index_last_and_updated_state() -> Result {
+    let c = Case::new();
+    let src =
+        "let mut n=0 in for (i in range(0,4)) {n:=n+1; if(i>0) print(readLine()! @@ n) else (); n}";
+    let pending = c.run("compile", src, "evaluate", "", 0)?;
+    for (input, status, consumed, output) in [
+        ("a\nb\n", 1, "a\nb\n", "a 2\nb 3\n"),
+        ("x\r\ny\nz\nextra\n", 0, "x\r\ny\nz\n", "x 2\ny 3\nz 4\n"),
+    ] {
+        let d = c.run("resume", &pending.to_string(), "execute", input, status)?;
+        assert_eq!(d, c.run("compile", src, "execute", input, status)?);
+        assert_eq!(d["result"]["stdout"], output);
+        assert_eq!(d["result"]["stdin"], consumed);
+        if status == 1 {
+            let at = src.find('!').ok_or("extract")?;
+            assert_eq!(d["diagnostics"][0]["code"], "empty_option");
+            assert_eq!(d["diagnostics"][0]["span"], json!([at, at + 1]));
+        } else {
+            assert_eq!(d["result"]["value"]["values"][0]["Number"]["integer"], "4");
+        }
+    }
+    for (key, bad) in [
+        ("Index", json!({"Index":{"integer":"-1"}})),
+        ("Index", json!({"Index":{"integer":"01"}})),
+        ("Index", json!({"Number":{"integer":"1"}})),
+        (
+            "Range",
+            json!({"Range":[{"integer":"0"},{"integer":"4"},{"integer":"0"}]}),
+        ),
+        (
+            "Range",
+            json!({"Range":[{"binary64":"7ff0000000000000"},{"integer":"4"},{"integer":"1"}]}),
+        ),
+        ("Range", json!({"Range":[{"integer":"0"},{"integer":"4"}]})),
+    ] {
+        let mut doc = pending.clone();
+        let slot = doc["result"]["action"]["values"]
+            .as_array_mut()
+            .ok_or("values")?
+            .iter_mut()
+            .find(|v| v.get(key).is_some())
+            .ok_or("capture")?;
+        if key == "Index" {
+            assert_eq!(slot[key], json!({"integer":"1"}));
+        }
+        *slot = bad;
+        c.reject(&doc)?;
     }
     Ok(())
 }

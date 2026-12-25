@@ -52,9 +52,9 @@ Every language extension has a single meaning across implementations. Given the 
 
 ## How to read this book
 
-The numbered chapters are provisional. Appendices A and B define the language through HULK Core, the Prelude and the translation of extensions to Core. Appendix C specifies phase inspection for the reference compiler.
+The numbered chapters are provisional. Appendices A and B define the language through HULK Core, the Prelude and the translation of extensions to Core. Appendix C specifies the eight phases of the inspectable frontend.
 
-Appendix D defines the numeric rules used throughout the chapters and by the reference interpreter. The separate compiler for inspecting phases uses the same numbers and currently supports Chapters 1 and 2. Loop support is pending.
+Appendix D defines the numeric rules used throughout the chapters and by the reference interpreter. The inspectable frontend uses the same rules for Chapters 1 through 3.
 
 *Programming HULK* describes the language from the point of view of someone writing programs in it. Each chapter builds on the preceding ones. The calculation of a class average introduces expressions and later illustrates how a name can stand for a result. Euclid’s algorithm first appears as a loop, then as a function and finally as a recursive definition.
 

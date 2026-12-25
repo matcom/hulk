@@ -24,7 +24,7 @@ impl Constant {
     }
 }
 
-pub(crate) const OPAQUE: [&str; 2] = ["Number", "String"];
+pub(crate) const OPAQUE: [&str; 4] = ["Number", "String", "Range", "Index"];
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,14 +43,19 @@ pub enum Native {
     LtString,
     LeString,
     ShowNumber,
+    Validate,
+    First,
+    Advance,
+    At,
+    ShowRange,
     Quote,
     Concat,
 }
 
 use Native::*;
-pub(crate) const NATIVES: [Native; 16] = [
+pub(crate) const NATIVES: [Native; 21] = [
     Add, Sub, Mul, Div, Rem, Neg, Pow, EqNumber, LtNumber, LeNumber, EqString, LtString, LeString,
-    ShowNumber, Quote, Concat,
+    ShowNumber, Validate, First, Advance, At, ShowRange, Quote, Concat,
 ];
 
 pub fn show_number(x: &hulk_number::Number) -> String {
@@ -92,6 +97,11 @@ impl Native {
             Pow => "pow",
             EqNumber => "eqNumber",
             ShowNumber => "showNumber",
+            Validate => "validate",
+            First => "first",
+            Advance => "advance",
+            At => "at",
+            ShowRange => "showRange",
             Concat => "concat",
         }
     }
@@ -109,15 +119,49 @@ impl Native {
             EqNumber | LtNumber | LeNumber => {
                 Type::arrow(vec![n.clone(), n], Type::named("Boolean"))
             }
+            Validate => Type::arrow(vec![n.clone(), n.clone(), n], Type::named("Validation")),
+            First => Type::arrow(vec![], Type::named("Index")),
+            Advance => Type::arrow(vec![Type::named("Index")], Type::named("Index")),
+            At => Type::arrow(
+                vec![Type::named("Range"), Type::named("Index")],
+                Type::named("Candidate"),
+            ),
+            ShowRange => Type::arrow(vec![Type::named("Range")], s),
             ShowNumber => Type::arrow(vec![n], s),
             Concat => Type::arrow(vec![s.clone(), s.clone()], s),
         }
     }
 
     pub(crate) fn apply<'a>(self, args: &[Value<'a>]) -> Result<Value<'a>, crate::ExecutionError> {
-        use Value::{Number, Tag, Text};
+        use Value::{Index, Number, Range, Tag, Text};
+        use hulk_number::RangeError;
         let boolean = |value| Tag(if value { "True" } else { "False" }, [].into());
         Ok(match (self, args) {
+            (Validate, [Number(a), Number(b), Number(s)]) => {
+                match hulk_number::Range::validate(a.clone(), b.clone(), Some(s.clone())) {
+                    Ok(r) => Tag("Valid", [Range(r)].into()),
+                    Err(error) => Tag(
+                        match error {
+                            RangeError::BadStart => "BadStart",
+                            RangeError::BadEnd => "BadEnd",
+                            RangeError::BadStep => "BadStep",
+                            RangeError::ZeroStep => "ZeroStep",
+                        },
+                        [].into(),
+                    ),
+                }
+            }
+            (First, []) => Index(hulk_number::Index::first()),
+            (Advance, [Index(k)]) => {
+                let mut next = k.clone();
+                next.advance();
+                Index(next)
+            }
+            (At, [Range(r), Index(k)]) => match r.at(k) {
+                Some(x) => Tag("Yield", [Number(x)].into()),
+                None => Tag("End", [].into()),
+            },
+            (ShowRange, [Range(r)]) => Text(r.to_string().into()),
             (Neg, [Number(x)]) => Number(-x.clone()),
             (Sub, [Number(x), Number(y)]) => Number(x.minus(y)?),
             (Mul, [Number(x), Number(y)]) => Number(x.times(y)?),
@@ -162,6 +206,25 @@ impl Program {
     pub fn with_prelude(entry: Expr, constants: Vec<(String, Constant)>) -> Self {
         let a = Var("A".into());
         let data = vec![
+            Data {
+                name: "Validation".into(),
+                params: vec![],
+                constructors: vec![
+                    ("Valid".into(), vec![Type::named("Range")]),
+                    ("BadStart".into(), vec![]),
+                    ("BadEnd".into(), vec![]),
+                    ("BadStep".into(), vec![]),
+                    ("ZeroStep".into(), vec![]),
+                ],
+            },
+            Data {
+                name: "Candidate".into(),
+                params: vec![],
+                constructors: vec![
+                    ("End".into(), vec![]),
+                    ("Yield".into(), vec![Type::named("Number")]),
+                ],
+            },
             Data {
                 name: "Boolean".into(),
                 params: vec![],

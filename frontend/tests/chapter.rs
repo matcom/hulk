@@ -35,6 +35,7 @@ fn observe(source: &str, input: &str) -> Json {
                 other => other,
             };
             let rendered = match value {
+                Value::Range(r) => r.to_string(),
                 Value::Number(x) => show_number(x),
                 Value::Tag("True", _) => "true".into(),
                 Value::Tag("False", _) => "false".into(),
@@ -45,6 +46,9 @@ fn observe(source: &str, input: &str) -> Json {
         }
         Err(ExecutionError::Failure(s)) if s.contains(": runtime empty_option: ") => {
             json!({"status":"failed","type":ty,"error":"empty_option"})
+        }
+        Err(ExecutionError::Failure(s)) if s.contains(": runtime zero_step: ") => {
+            json!({"status":"failed","type":ty,"error":"zero_step"})
         }
         Err(e) => panic!("{e:?}"),
     };
@@ -69,6 +73,15 @@ fn published_bindings_and_conditionals() -> Result<(), Box<dyn std::error::Error
         serde_json::from_str(include_str!(
             "../../spec/examples/02-variables-and-conditionals.json"
         ))?,
+        15,
+    )
+}
+
+#[test]
+fn published_loops() -> Result<(), Box<dyn std::error::Error>> {
+    examples(
+        include_str!("../../spec/chapters/03-loops.md"),
+        serde_json::from_str(include_str!("../../spec/examples/03-loops.json"))?,
         15,
     )
 }

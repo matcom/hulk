@@ -16,6 +16,8 @@ pub struct Bindings<'a> {
 #[derive(Clone)]
 pub enum Value<'a> {
     Number(hulk_number::Number),
+    Range(hulk_number::Range),
+    Index(hulk_number::Index),
     Text(Rc<str>),
     Tag(&'a str, Rc<[Value<'a>]>),
     Closure(&'a Params, &'a Expr, Env<'a>),

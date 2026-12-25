@@ -2,7 +2,7 @@
 
 This crate translates [Expressions](../spec/chapters/01-expressions.md),
 [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
-and the `while` expression from [Loops](../spec/chapters/03-loops.md)
+and [Loops](../spec/chapters/03-loops.md)
 to [HULK Core](../core/README.md). Install Rust 2024 and the [native build prerequisites](../number/README.md#build-and-test).
 Run from the repository root.
 
@@ -33,8 +33,8 @@ Use `run` for direct terminal I/O. Both inspection commands write one
 [Appendix C](../spec/appendices/phases.md) document to stdout. A language
 failure exits 1 with diagnostics. File and document errors go to stderr.
 
-A successful document can resume at any later phase. Version 7 includes generated functions and uses
-[Appendix D](../spec/appendices/numbers.md) numbers. Regenerate earlier documents
+A successful document can resume at any later phase. Version 8 includes generated functions and preserves
+[Appendix D](../spec/appendices/numbers.md) numbers, ranges and indices. Regenerate earlier documents
 from source before resuming. Use documents from a trusted compiler. A saved continuation is executable code.
 
 | Phase | Result |
@@ -86,8 +86,8 @@ a simple body can contain up to 94 declarations.
 In `let x = 2, x = x + 3 in x * x`, the parser emits a `Let` with two
 `Bind` children and a body. Each binding spans the declaration through the
 initializer, with the name as its diagnostic site. The optional annotation
-has its own name and span. The checker accepts `Number`, `String`, `Boolean`
-and `Unit` annotations without conversion. It can also infer `Option[String]`
+has its own name and span. The checker accepts `Number`, `String`, `Boolean`,
+`Range` and `Unit` annotations without conversion. It can also infer `Option[String]`
 from `readLine()`.
 
 Resolution numbers declarations from zero in postorder as their initializers
@@ -115,7 +115,7 @@ branch and the false branch. Each `elif` starts another `Conditional` in
 the false branch and counts toward the nesting limit. The final `else`
 is required. The checker visits every child. It flattens nested unions,
 eliminates duplicates and orders the alternatives as `Number`, `String`,
-`Boolean`, `Unit`, `Option[String]`. A single alternative keeps its own type.
+`Boolean`, `Unit`, `Option[String]`, `Range`. A single alternative keeps its own type.
 An annotation must accept every alternative. Arithmetic requires numbers,
 and comparisons require a single common comparable type. Printing, debugging
 and concatenation work when every alternative is printable.
@@ -151,6 +151,16 @@ Only the next iteration needs to stay live, even when a read suspends it.
 Each generated function has its own postorder `terms` array. The checked
 `types` array covers the functions in declaration order followed by the entry.
 
+The `range` call evaluates its two or three operands in order, then matches
+the result of `validate`. A failure points to the first nonfinite argument
+or the zero step. A `for` evaluates its source once. Its generated `$walk`
+function takes the range, an exact index, the previous result and the
+enclosing locals. A `Yield` arm binds the fresh read-only number and
+passes the body's updated state and widened result to the next call.
+An `End` arm returns the previous result, initially `()`, and the current
+state. Saved ranges include all three numbers. An index uses a canonical
+nonnegative integer payload.
+
 Each subtree without updates produces an explicit `IO[A]`. For example, the translator
 binds the left and right sides of `readLine()! > readLine()!` in that order.
 Only after both reads succeed does it apply `ltString` to the second value
@@ -159,8 +169,7 @@ A failed selection yields `Fail`. The executor stops before the next read.
 
 `Program::check` gives the entry type, `evaluate` returns the pending action
 without touching a device, and `execute` runs it on the supplied streams.
-The previous compiler
-still verifies the numbered chapters independently.
+The [reference compiler](../reference/README.md) verifies the numbered chapters independently.
 
 ## Tests
 
@@ -169,10 +178,11 @@ cargo test --locked --manifest-path frontend/Cargo.toml --all-targets
 ```
 
 The chapter tests compare the Markdown examples with the expectations for
-[chapter 1](../spec/examples/01-expressions.json) and all fifteen examples
-of [chapter 2](../spec/examples/02-variables-and-conditionals.json).
+[chapter 1](../spec/examples/01-expressions.json), [chapter 2](../spec/examples/02-variables-and-conditionals.json)
+and [chapter 3](../spec/examples/03-loops.json).
 They check the type, returned value, streams and failures. The phase tests
 compare fresh-process resumption with direct compilation on all 28 forward
 pairs for each accepted program and through the first failing phase for
-each rejection. Other tests run
+each rejection. Chapter 3 exercises 376 pairs across 12 successes, two
+type errors and one runtime failure. Other tests run
 the CLI and exercise the rules described in the chapter text.

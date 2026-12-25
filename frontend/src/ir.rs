@@ -121,7 +121,7 @@ impl Lowered {
         self.bodies().flatten()
     }
 
-    // Chapter 1 emits a reference to a constant immediately before each Fail.
+    // Each failure arm emits a reference to a constant immediately before each Fail.
     pub fn valid_sites(&self, text: &str) -> bool {
         let mut count = 0;
         for terms in self.bodies() {
@@ -145,11 +145,24 @@ impl Lowered {
                 let Some(&[start, end]) = self.failure_sites.get(message) else {
                     return false;
                 };
-                if text.get(start..end) != Some("!") || start < t.origin[0] || end > t.origin[1] {
+                let Some(token) = text.get(start..end) else {
+                    return false;
+                };
+                if token.is_empty() || start < t.origin[0] || end > t.origin[1] {
                     return false;
                 }
                 let (line, col) = crate::location(text, start);
-                if !message.starts_with(&format!("{line}:{col}: runtime empty_option: ")) {
+                let Some(detail) = message.strip_prefix(&format!("{line}:{col}: runtime ")) else {
+                    return false;
+                };
+                let valid = match detail {
+                    "zero_step: zero range step"
+                    | "nonfinite_range: nonfinite range start"
+                    | "nonfinite_range: nonfinite range end"
+                    | "nonfinite_range: nonfinite range step" => t.origin == [start, end],
+                    _ => token == "!" && detail.starts_with("empty_option: "),
+                };
+                if !valid {
                     return false;
                 }
             }
