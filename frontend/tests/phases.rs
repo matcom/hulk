@@ -1333,6 +1333,80 @@ fn nested_while_widens_once_and_restores_shadowed_locals() -> Result {
 }
 
 #[test]
+fn while_import_requires_a_complete_body_before_io() -> Result {
+    let c = Case::new();
+    let src = r#"while (readLine()! == "go") ()"#;
+    let start = src.len() - 2;
+    for phase in ["parser", "resolve", "typecheck"] {
+        let saved = c.run("compile", src, phase, "", 0)?;
+        for end in [start, start + 1] {
+            let mut doc = saved.clone();
+            let nodes = doc["result"]["nodes"].as_array_mut().ok_or("nodes")?;
+            let root = nodes.len() - 1;
+            nodes[root - 1]["span"] = json!([start, end]);
+            if end == start {
+                nodes[root - 1]["site"] = json!([start, end]);
+            }
+            c.reject(&doc)?;
+            doc["source"]["text"] = json!(&src[..end]);
+            doc["result"]["nodes"][root]["span"][1] = json!(end);
+            c.reject(&doc)?;
+        }
+        let source = "while (false) readLine()";
+        let mut doc = c.run("compile", source, phase, "", 0)?;
+        let end = source.find("Line").ok_or("missing call")?;
+        let body = &mut doc["result"]["nodes"][1];
+        body["site"][1] = json!(end);
+        body["span"][1] = json!(end);
+        c.reject(&doc)?;
+    }
+    for body in ["()", "{}", "(({}))"] {
+        let source = format!(r#"while (readLine()! == "go") {body}"#);
+        let doc = replay(&source, "go\nstop\n", "execute", 0)?;
+        assert_eq!(doc["result"]["stdin"], "go\nstop\n");
+    }
+    Ok(())
+}
+
+#[test]
+fn while_import_checks_literal_values_before_short_circuit_io() -> Result {
+    let c = Case::new();
+    for phase in ["parser", "resolve", "typecheck"] {
+        for (src, key, value) in [
+            (
+                r#"while (false & readLine()! == "go") ()"#,
+                "Boolean",
+                json!(true),
+            ),
+            (
+                r#"while (("x") == "y" & readLine()! == "go") ()"#,
+                "Text",
+                json!("y"),
+            ),
+        ] {
+            let mut doc = c.run("compile", src, phase, "", 0)?;
+            let node = &mut doc["result"]["nodes"][0];
+            if phase == "typecheck" {
+                node["kind"]["operation"][key] = value;
+            } else {
+                node["kind"]["Literal"] = value;
+            }
+            c.reject(&doc)?;
+            doc["result"]["nodes"][0]["site"] = json!([7, 7]);
+            c.reject(&doc)?;
+        }
+    }
+    let obs = replay(
+        r#"while ((false) & readLine()! == "go") ()"#,
+        "stop\n",
+        "execute",
+        0,
+    )?;
+    assert_eq!(obs["result"]["stdin"], "");
+    Ok(())
+}
+
+#[test]
 fn while_documents_check_function_bodies_and_suspended_locals() -> Result {
     let c = Case::new();
     let src = r#"let mut i=0 in while (readLine()! =="go") i:=i+1"#;

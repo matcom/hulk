@@ -106,7 +106,9 @@ enum Role<'a> {
         &'a Option<Annotation>,
     ),
     Name(&'a str),
-    Numeral(&'a str),
+    Literal(&'a lex::Literal),
+    Boolean(bool),
+    Text(&'a str),
     Number(&'a hulk_number::Number),
     Local(usize),
     Invalid,
@@ -120,16 +122,15 @@ enum Role<'a> {
 
 fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> bool {
     use Role::*;
-    // Numeric leaves occur in source order even in the postorder tree.
+    // Literal leaves occur in source order even in the postorder tree.
     // Grouping may widen the expression span, but never the token site.
     let Ok(tokens) = lex::tokens(text) else {
         return false;
     };
-    let mut numerals = tokens
+    let mut literals = tokens
         .tokens
         .iter()
-        .filter(|t| t.kind == lex::Kind::Number)
-        .map(|t| t.span);
+        .filter_map(|t| t.value.as_ref().map(|value| (t.span, value)));
     // Operators occur out of source order in postorder. Consume each site
     // once. The declaration separator '=' has no expression node.
     let mut operators: std::collections::HashSet<_> = tokens
@@ -156,6 +157,7 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         if stack[start..] != node.children
             || !valid_span(text, node.span)
             || !valid_span(text, node.site)
+            || node.site[0] == node.site[1]
             || node.span[0] > node.site[0]
             || node.span[1] < node.site[1]
         {
@@ -174,11 +176,6 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         let is_bind = |i: usize| matches!(role(&tree.nodes[i].kind), Bind(..));
         let current = role(&node.kind);
         if !matches!(current, Let) && node.children.iter().any(|&i| is_bind(i)) {
-            return false;
-        }
-        if matches!(current, Numeral(_) | Number(_))
-            && (!node.children.is_empty() || numerals.next() != Some(node.site))
-        {
             return false;
         }
         if matches!(current, Prefix(_) | Infix(_) | Extract) && !operators.remove(&node.site) {
@@ -226,18 +223,26 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 locals.push((name, next_id));
                 next_id += 1;
             }
-            Numeral(digits) => {
-                if digits != site {
+            Literal(_) | Boolean(_) | Text(_) | Number(_) => {
+                let Some((span, expected)) = literals.next() else {
+                    return false;
+                };
+                if !node.children.is_empty() || node.site != span {
                     return false;
                 }
-            }
-            Number(value) => {
-                // Equality alone cannot distinguish the two zeros. A numeral
-                // is unsigned, even when its enclosing expression negates it.
-                if site.parse::<hulk_number::Number>().as_ref() != Ok(value)
-                    || (value.is_zero() && value.to_string() != "0")
-                {
-                    return false;
+                match (current, expected) {
+                    (Literal(value), token) if value == token => (),
+                    (Boolean(value), lex::Literal::Boolean(b)) if value == *b => (),
+                    (Text(value), lex::Literal::Text(t)) if value == t => (),
+                    (Number(value), lex::Literal::Number { digits }) => {
+                        // A numeral is unsigned even inside a negation.
+                        if digits.parse::<hulk_number::Number>().as_ref() != Ok(value)
+                            || (value.is_zero() && value.to_string() != "0")
+                        {
+                            return false;
+                        }
+                    }
+                    _ => return false,
                 }
             }
             Invalid => return false,
@@ -262,13 +267,21 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 let [a, b] = tree.nodes[*condition].span;
                 let tokens = &tokens.tokens;
                 let close = tokens.partition_point(|t| t.span[0] < b);
+                let [start, end] = tree.nodes[*body].span;
+                let after = tokens.partition_point(|t| t.span[0] < end);
                 if tokens.get(i + 1).is_none_or(|t| t.lexeme != "(")
                     || tokens.get(i + 2).is_none_or(|t| t.span[0] != a)
                     || tokens[..close].last().is_none_or(|t| t.span[1] != b)
                     || tokens.get(close).is_none_or(|t| t.lexeme != ")")
                     || tokens
                         .get(close + 1)
-                        .is_none_or(|t| t.span[0] != tree.nodes[*body].span[0])
+                        .is_none_or(|t| t.kind == lex::Kind::Eof || t.span[0] != start)
+                    || tokens[..after].last().is_none_or(|t| {
+                        t.span[1] != end
+                            || !(t.value.is_some()
+                                || t.kind == lex::Kind::Identifier
+                                || matches!(t.lexeme.as_str(), ")" | "}" | "!"))
+                    })
                 {
                     return false;
                 }
@@ -315,7 +328,7 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
     }
     stack.len() == 1
         && locals.is_empty()
-        && numerals.next().is_none()
+        && literals.next().is_none()
         && operators.is_empty()
         && loops.is_empty()
 }
@@ -334,7 +347,7 @@ impl Document {
             Stage::Lexer(t) => lex::tokens(text).is_ok_and(|expected| expected == *t),
             Stage::Parser(t) => valid_tree(t, text, |n| match n {
                 Syntax::Name(name) | Syntax::Call { name, .. } => Role::Name(name),
-                Syntax::Literal(lex::Literal::Number { digits }) => Role::Numeral(digits),
+                Syntax::Literal(value) => Role::Literal(value),
                 Syntax::Let => Role::Let,
                 Syntax::Bind {
                     declaration,
@@ -349,7 +362,7 @@ impl Document {
                 _ => Role::Other,
             }),
             Stage::Resolve(t) => valid_tree(t, text, |n| match n {
-                Syntax::Literal(lex::Literal::Number { digits }) => Role::Numeral(digits),
+                Syntax::Literal(value) => Role::Literal(value),
                 Syntax::Let => Role::Let,
                 Syntax::Bind {
                     declaration,
@@ -376,6 +389,8 @@ impl Document {
             Stage::Typecheck(t) => {
                 valid_tree(t, text, |n| match &n.operation {
                     Operation::Number(n) => Role::Number(n),
+                    Operation::Text(t) => Role::Text(t),
+                    Operation::Boolean(b) => Role::Boolean(*b),
                     Operation::Let => Role::Let,
                     Operation::Bind {
                         declaration,
