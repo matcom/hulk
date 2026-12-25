@@ -1686,6 +1686,38 @@ fn for_checks_binding_source_and_imports_before_io() -> Result {
 }
 
 #[test]
+fn resolved_prelude_names_must_not_bypass_visible_locals() -> Result {
+    let c = Case::new();
+    for name in ["range", "print", "debug", "readLine"] {
+        for source in [
+            format!("for({name} in range(0,1)) print({name})"),
+            format!("let {name} = 0 in print({name})"),
+        ] {
+            let parsed = c.run("compile", &source, "parser", "", 0)?;
+            let mut saved = c.run("resume", &parsed.to_string(), "resolve", "", 0)?;
+            let result = c.run("resume", &saved.to_string(), "execute", "", 0)?;
+            assert_eq!(result["result"]["stdout"], "0\n");
+
+            let reference = saved["result"]["nodes"]
+                .as_array_mut()
+                .ok_or("nodes")?
+                .iter_mut()
+                .find_map(|node| node.pointer_mut("/kind/Name"))
+                .ok_or("name")?;
+            assert_eq!(*reference, json!({"Local": 0}));
+            *reference = json!(format!("Prelude.{name}"));
+            c.reject(&saved)?;
+        }
+        // Outside the loop the bare Prelude name resolves, then needs a call.
+        let source = format!("{{for({name} in range(0,1)) {name}; {name}}}");
+        let saved = c.run("compile", &source, "resolve", "", 0)?;
+        let error = c.run("resume", &saved.to_string(), "typecheck", "", 1)?;
+        assert_eq!(error["diagnostics"][0]["code"], "expected_call");
+    }
+    Ok(())
+}
+
+#[test]
 fn for_resumes_inside_body_with_private_index_last_and_updated_state() -> Result {
     let c = Case::new();
     let src =

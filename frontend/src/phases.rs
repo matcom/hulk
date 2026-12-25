@@ -106,6 +106,7 @@ enum Role<'a> {
         &'a Option<Annotation>,
     ),
     Name(&'a str),
+    PreludeName(&'static str),
     Literal(&'a lex::Literal),
     Boolean(bool),
     Text(&'a str),
@@ -292,17 +293,18 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 }
             }
             Invalid => return false,
-            Name(_) | Local(_) => {
+            Name(_) | PreludeName(_) | Local(_) => {
                 if !node.children.is_empty()
                     || token.kind != lex::Kind::Identifier
                     || !layout.take(site)
                 {
                     return false;
                 }
+                let visible = || locals.iter().rev().find(|(n, _)| *n == site);
                 match current {
                     Name(name) if site == name => (),
-                    Local(id)
-                        if locals.iter().rev().find(|(n, _)| *n == site) == Some(&(site, id)) => {}
+                    PreludeName(name) if site == name && visible().is_none() => (),
+                    Local(id) if visible() == Some(&(site, id)) => (),
                     _ => return false,
                 }
             }
@@ -499,10 +501,10 @@ impl Document {
                     annotation,
                 ),
                 Syntax::Name(Symbol::Local(id)) => Role::Local(*id),
-                Syntax::Name(Symbol::Range) => Role::Name("range"),
-                Syntax::Name(Symbol::Print) => Role::Name("print"),
-                Syntax::Name(Symbol::Debug) => Role::Name("debug"),
-                Syntax::Name(Symbol::ReadLine) => Role::Name("readLine"),
+                Syntax::Name(Symbol::Range) => Role::PreludeName("range"),
+                Syntax::Name(Symbol::Print) => Role::PreludeName("print"),
+                Syntax::Name(Symbol::Debug) => Role::PreludeName("debug"),
+                Syntax::Name(Symbol::ReadLine) => Role::PreludeName("readLine"),
                 Syntax::Call {
                     name: Symbol::Print,
                     ..
