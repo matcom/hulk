@@ -54,6 +54,8 @@ Every language extension has a single meaning across implementations. Given the 
 
 The numbered chapters are provisional. Appendices A and B define the language through HULK Core, the Prelude and the translation of extensions to Core. Appendix C specifies phase inspection for the reference compiler.
 
+Appendix D defines the numeric rules of the language. The numbered chapters and the current compilers still use the earlier model with binary64 `Number` and a separate `Int`. For example, Chapter 3 rejects `let n = 4 in range(1, n)`. Under Appendix D every numeral has type `Number` and this range yields 1, 2 and 3.
+
 *Programming HULK* describes the language from the point of view of someone writing programs in it. Each chapter builds on the preceding ones. The calculation of a class average introduces expressions and later illustrates how a name can stand for a result. Euclid’s algorithm first appears as a loop, then as a function and finally as a recursive definition.
 
 The table of contents also supports reading by topic. The section on parameter inference in Chapter 4, for instance, relies on the rule for contextual typing in Chapter 3. The HTML edition links these sections directly.
