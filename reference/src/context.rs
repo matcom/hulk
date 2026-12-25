@@ -18,7 +18,6 @@ pub struct Signature {
 pub struct Signatures<'a> {
     pub names: HashMap<&'a str, usize>,
     pub entries: Vec<Signature>,
-    pub exact: HashSet<usize>,
 }
 
 // A value can carry both known alternatives and unresolved contextual
@@ -27,12 +26,7 @@ pub struct Signatures<'a> {
 struct Term {
     known: Option<Type>,
     params: Vec<usize>,
-    // A numeric context selects floating remainder. Integer remainder
-    // produces a checked result, never an Int.
-    remainder_params: Vec<usize>,
-    digits: Vec<usize>,
     pending: bool,
-    defaults: bool,
 }
 
 impl Term {
@@ -52,29 +46,11 @@ impl Term {
             );
         }
         self.params.extend(other.params);
-        self.remainder_params.extend(other.remainder_params);
-        self.digits.extend(other.digits);
         self.pending |= other.pending;
-        self.defaults |= other.defaults;
     }
 
     fn incomplete(&self) -> bool {
-        self.pending || !self.params.is_empty() || !self.remainder_params.is_empty()
-    }
-
-    // Only independent integer literals default. In particular x + 1
-    // cannot supply Number as evidence about x.
-    fn default_literals(&mut self) {
-        if self.defaults {
-            self.merge(Self::fixed(Type::Number));
-            self.defaults = false;
-        }
-        self.digits.clear();
-    }
-
-    fn finish(mut self) -> Option<Type> {
-        self.default_literals();
-        self.known
+        self.pending || !self.params.is_empty()
     }
 }
 
@@ -109,22 +85,12 @@ fn singletons(mut bounds: Vec<Bounds>) -> Vec<(usize, Type)> {
     choices
 }
 
-// Both operands of % must have the type selected by its result.
-fn remainder_input(result: &Type) -> Option<Type> {
-    match result {
-        Type::Division => Some(Type::Int),
-        Type::Number => Some(Type::Number),
-        _ => None,
-    }
-}
-
 struct Context<'a, 's> {
     signatures: &'s Signatures<'a>,
     partial: Option<&'s HashSet<usize>>,
     params: Vec<Option<Type>>,
     bounds: Vec<Bounds>,
     locals: Vec<(&'a str, Option<Type>, bool)>,
-    exact: HashSet<usize>,
     callees: HashSet<usize>,
 }
 
@@ -136,7 +102,6 @@ impl<'a, 's> Context<'a, 's> {
             bounds: Vec::new(),
             params,
             locals: Vec::new(),
-            exact: HashSet::new(),
             callees: HashSet::new(),
         }
     }
@@ -161,27 +126,11 @@ impl<'a, 's> Context<'a, 's> {
             ty => std::slice::from_ref(ty),
         };
         self.restrict(&value.params, allowed);
-        // Remainder has distinct result and operand types.
-        if !value.remainder_params.is_empty() {
-            let inputs: Vec<_> = allowed.iter().filter_map(remainder_input).collect();
-            self.restrict(&value.remainder_params, &inputs);
-        }
-        if *ty == Type::Int {
-            self.exact.extend(&value.digits);
-        }
     }
 
     fn require(&mut self, term: &Term, ty: &Type) {
         for &slot in &term.params {
             self.params[slot].get_or_insert_with(|| ty.clone());
-        }
-        if let Some(input) = remainder_input(ty) {
-            for &slot in &term.remainder_params {
-                self.params[slot].get_or_insert_with(|| input.clone());
-            }
-        }
-        if *ty == Type::Int {
-            self.exact.extend(&term.digits);
         }
     }
 
@@ -230,7 +179,7 @@ impl<'a, 's> Context<'a, 's> {
                     (Some(ty), false)
                 } else {
                     let pending = init.incomplete();
-                    (init.finish(), pending)
+                    (init.known, pending)
                 };
                 self.locals.push((name, ty, pending));
                 return Ok(Term::default());
@@ -238,7 +187,7 @@ impl<'a, 's> Context<'a, 's> {
             Form::For(variable) => {
                 let source = self.visit(&node.children[0])?;
                 self.require(&source, &Range);
-                self.locals.push((variable.text, Some(Int), false));
+                self.locals.push((variable.text, Some(Number), false));
                 let body = self.visit(&node.children[1])?;
                 self.locals.truncate(base);
                 return Ok(loop_result(body));
@@ -311,9 +260,7 @@ impl<'a, 's> Context<'a, 's> {
                 }
                 target
             }
-            "!" => match last(&mut args).finish() {
-                Some(Conversion | Division) => Term::fixed(Int),
-                Some(SteppedRange) => Term::fixed(Range),
+            "!" => match last(&mut args).known {
                 Some(Line) => Term::fixed(String),
                 _ => Term {
                     pending: true,
@@ -322,39 +269,24 @@ impl<'a, 's> Context<'a, 's> {
             },
             "true" | "false" => Term::fixed(Boolean),
             "readLine" => Term::fixed(Line),
-            "&" | "|" | "/" | "^" | "Int" | "Number" | "range" | "div" => {
+            "&" | "|" | "+" | "-" | "*" | "/" | "%" | "^" | "range" => {
                 let (input, output) = match name {
                     "&" | "|" => (Boolean, Boolean),
-                    "/" | "^" => (Number, Number),
-                    "Int" => (Number, Conversion),
-                    "Number" => (Int, Number),
-                    "div" => (Int, Division),
-                    _ => (Int, if args.len() == 3 { SteppedRange } else { Range }),
+                    "range" => (Number, Range),
+                    _ => (Number, Number),
                 };
                 for arg in &args {
                     self.require(arg, &input);
                 }
                 Term::fixed(output)
             }
-            "+" | "-" | "*" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" => {
-                // A single Int branch cannot give its siblings an Int context.
-                // The other operand, or an enclosing annotation, can do so.
-                let exact_operand = args
-                    .iter()
-                    .any(|arg| arg.known == Some(Int) && !arg.defaults);
+            "==" | "!=" | "<" | "<=" | ">" | ">=" => {
                 let mut operands = Term::default();
                 for arg in args {
                     operands.merge(arg);
                 }
-                // Unlike separate conditional branches, matching operands
-                // depend on one another before literal defaulting.
                 if self.partial.is_some() && !operands.params.is_empty() {
                     let allowed = match name {
-                        // A known Int branch rules out Number for matching
-                        // parameters. Revisit the literals once they resolve.
-                        _ if operands.known == Some(Int) => vec![Int],
-                        "+" | "-" | "*" | "%" => vec![Int, Number],
-                        _ if !operands.digits.is_empty() => vec![Int, Number],
                         "==" | "!=" => Expected::for_capability(Capability::Equality).types,
                         _ => Expected::for_capability(Capability::Ordering).types,
                     };
@@ -364,42 +296,12 @@ impl<'a, 's> Context<'a, 's> {
                         self.bounds[pair[1]].peers.push(pair[0]);
                     }
                 }
-                // Checked integer remainders support neither arithmetic
-                // nor comparison, including equality.
-                if !operands.remainder_params.is_empty() {
-                    self.require(&operands, &Number);
-                }
-                operands.defaults &= operands.params.is_empty() && !operands.pending;
-                if let Some(ty) = &operands.known
-                    && (*ty != Int || exact_operand)
-                {
+                if let Some(ty) = &operands.known {
                     self.require(&operands, ty);
-                    operands = Term::fixed(ty.clone());
                 }
-                match name {
-                    "+" | "-" | "*" => operands,
-                    "%" if operands.known.is_none() && !operands.params.is_empty() => Term {
-                        remainder_params: operands.params,
-                        pending: true,
-                        ..Term::default()
-                    },
-                    "%" => match operands.finish() {
-                        Some(Int) => Term::fixed(Division),
-                        Some(Number) => Term::fixed(Number),
-                        _ => Term {
-                            pending: true,
-                            ..Term::default()
-                        },
-                    },
-                    _ => Term::fixed(Boolean),
-                }
+                Term::fixed(Boolean)
             }
             _ => match node.token.kind {
-                Kind::Number(_) if name.bytes().all(|c| c.is_ascii_digit()) => Term {
-                    digits: vec![node.token.span.start.offset],
-                    defaults: true,
-                    ..Term::default()
-                },
                 Kind::Number(_) => Term::fixed(Number),
                 Kind::Text(_) => Term::fixed(String),
                 _ => {
@@ -415,9 +317,6 @@ impl<'a, 's> Context<'a, 's> {
 }
 
 fn loop_result(mut body: Term) -> Term {
-    // Loop literals default locally. The body's parameters still contribute
-    // to the result alongside Unit from the zero-iteration path.
-    body.default_literals();
     body.merge(Term::fixed(Type::Unit));
     body
 }
@@ -467,7 +366,6 @@ pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {
                 }
             }
         };
-    let mut exact = vec![HashSet::new(); count];
     loop {
         while let Some(i) = queue.pop_front() {
             queued[i] = false;
@@ -480,7 +378,7 @@ pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {
                 ctx.require(&body, &ty);
                 Some(ty)
             } else {
-                match (&old.result, body.finish()) {
+                match (&old.result, body.known) {
                     (Some(prev), Some(next)) => Some(prev.join(&next)),
                     (_, next) => next.or_else(|| old.result.clone()),
                 }
@@ -495,8 +393,6 @@ pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {
             if next != *old {
                 signatures.entries[i] = next;
                 schedule(i, &callers[i], &mut queue, &mut queued);
-            } else {
-                exact[i] = ctx.exact;
             }
         }
         // Only a stable destination may constrain an assignment. A result
@@ -510,10 +406,7 @@ pub fn infer<'a>(module: &Module<'a>) -> Result<Signatures<'a>, Diagnostic> {
             schedule(i, &callers[i], &mut queue, &mut queued);
         }
     }
-    signatures.exact.extend(exact.into_iter().flatten());
-    let mut entry = Context::new(&signatures, Vec::new());
-    entry.visit(&module.root)?;
-    signatures.exact.extend(entry.exact);
+    Context::new(&signatures, Vec::new()).visit(&module.root)?;
     Ok(signatures)
 }
 

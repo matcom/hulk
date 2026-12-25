@@ -109,11 +109,11 @@ fn verified_tree_without_execution() -> TestResult {
     assert_eq!(extract["children"][0]["type"], "Option<String>");
     let sum = &concat["children"][1]["children"][0];
     assert_eq!(sum["kind"], "add");
-    assert_eq!(sum["children"][0]["value"], 2.0);
+    assert_eq!(sum["children"][0]["value"], json!({"integer":"2"}));
     assert_eq!(list[2]["value"], true);
     assert_eq!(
         report(Some(b"1e500"), 0)?["program"]["root"]["value"],
-        "Infinity"
+        json!({"integer":format!("1{}", "0".repeat(500))})
     );
     Ok(())
 }
@@ -262,7 +262,7 @@ fn operand_diagnostics_describe_types_and_spans() -> TestResult {
         assert_eq!(d["code"], "operand_type");
         assert_eq!(
             d["expected"],
-            json!({"types":["Number","Int","String"], "same_type":true})
+            json!({"types":["Number","String"], "same_type":true})
         );
         assert_eq!(d["actual"][0]["type"], "Option<String>");
         assert!(
@@ -291,12 +291,7 @@ fn operand_diagnostics_describe_types_and_spans() -> TestResult {
     let doc = report(Some(b"1!"), 1)?;
     assert_eq!(
         doc["diagnostics"][0]["expected"]["types"],
-        json!([
-            "Option<String>",
-            "Result<Int, ConversionError>",
-            "Result<Int, DivisionByZero>",
-            "Result<Range, ZeroStep>"
-        ])
+        json!(["Option<String>"])
     );
     Ok(())
 }
@@ -325,28 +320,28 @@ fn read_one_complete_document_at_height_limit() -> TestResult {
             assert_eq!(node["kind"], "negate");
             node = &node["children"][0];
         }
-        assert_eq!(node["value"], 1.0);
+        assert_eq!(node["value"], json!({"integer":"1"}));
     }
     Ok(())
 }
 
 #[test]
 fn exact_loop_tree_and_cli_effects() -> TestResult {
-    let source = "let n: Int = 9007199254740993 in for (k in range(0, 2)) debug(k + n)";
+    let source = "let n: Number = 9007199254740993 in for (k in range(0, 2)) debug(k + n)";
     let doc = report(Some(source.as_bytes()), 0)?;
     let children = &doc["program"]["root"]["children"];
     let lit = &children[0]["children"][0];
-    assert_eq!(lit["kind"], "int");
-    assert_eq!(lit["value"], "9007199254740993");
+    assert_eq!(lit["kind"], "number");
+    assert_eq!(lit["value"], json!({"integer":"9007199254740993"}));
     let node = &children[1];
     assert_eq!(node["kind"], "for");
-    assert_eq!(node["binding"]["start"]["offset"], 38);
+    assert_eq!(node["binding"]["start"]["offset"], 41);
     assert_eq!(node["slot"], 1);
     assert_eq!(node["name"], "k");
-    assert_eq!(node["type"], "Int | Unit");
+    assert_eq!(node["type"], "Number | Unit");
     assert_eq!(node["children"][0]["type"], "Range");
     let add = &node["children"][1]["children"][0];
-    assert_eq!(add["type"], "Int");
+    assert_eq!(add["type"], "Number");
     assert_eq!(add["children"][0]["mutable"], false);
     assert_eq!(add["children"][0]["slot"], 1);
     assert_eq!(add["children"][1]["slot"], 0);
@@ -364,16 +359,16 @@ fn exact_loop_tree_and_cli_effects() -> TestResult {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8(output.stderr)?.contains("check[read_only]"));
-    let output = invoke("run", Some(b"{print(1); while (true) div(1,0)!}"), b"")?;
+    let output = invoke("run", Some(b"{print(1); while (true) range(1,1,0)}"), b"")?;
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"1\n");
-    assert!(String::from_utf8(output.stderr)?.contains("runtime[failed_result]"));
+    assert!(String::from_utf8(output.stderr)?.contains("runtime[zero_step]"));
     Ok(())
 }
 
 #[test]
 fn function_documents_and_failures() -> TestResult {
-    let source = "function más(x, y: Int): Int => x + y;\nmás(9007199254740993, 1)";
+    let source = "function más(x, y: Number): Number => x + y;\nmás(9007199254740993, 1)";
     let doc = report(Some(source.as_bytes()), 0)?;
     let f = &doc["program"]["functions"][0];
     assert_eq!(f["span"]["start"]["offset"], 0);
@@ -384,20 +379,23 @@ fn function_documents_and_failures() -> TestResult {
     assert_eq!(f["site"]["start"]["column"], 10);
     assert_eq!(f["site"]["end"]["column"], 13);
     assert_eq!(f["site"]["end"]["offset"], 13);
-    assert_eq!(f["parameters"][0]["type"], "Int");
+    assert_eq!(f["parameters"][0]["type"], "Number");
     assert_eq!(f["parameters"][1]["slot"], 1);
     assert_eq!(f["body"]["children"][1]["mutable"], false);
     let call = &doc["program"]["root"];
     assert_eq!(call["name"], "más");
-    assert_eq!(call["children"][0]["value"], "9007199254740993");
-    assert_eq!(call["children"][1]["value"], "1");
+    assert_eq!(
+        call["children"][0]["value"],
+        json!({"integer":"9007199254740993"})
+    );
+    assert_eq!(call["children"][1]["value"], json!({"integer":"1"}));
 
-    let invalid = b"function f(a: String, b: Int) => a; f(readLine()!, 1.5)";
+    let invalid = b"function f(a: String, b: Number) => a; f(readLine()!, true)";
     let bad = report(Some(invalid), 1)?;
     let diagnostic = &bad["diagnostics"][0];
     assert_eq!(diagnostic["code"], "operand_type");
-    assert_eq!(diagnostic["expected"]["types"], json!(["Int"]));
-    assert_eq!(diagnostic["actual"][0]["type"], "Number");
+    assert_eq!(diagnostic["expected"]["types"], json!(["Number"]));
+    assert_eq!(diagnostic["actual"][0]["type"], "Boolean");
     let output = invoke("run", Some(invalid), b"unread\n")?;
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
@@ -407,5 +405,35 @@ fn function_documents_and_failures() -> TestResult {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"first\n");
     assert!(String::from_utf8(output.stderr)?.contains("1:30: runtime[empty_option]"));
+    Ok(())
+}
+
+#[test]
+fn numeric_payloads_and_resource_diagnostics() -> TestResult {
+    let source = b"print(debug(9.007199254740993e15) @@ 0.5 @@ 1/-0e400)";
+    let doc = report(Some(source), 0)?;
+    let concat = &doc["program"]["root"]["children"][0]["children"][0];
+    let debug = &concat["children"][0];
+    assert_eq!(debug["builtin"]["expression"], "9.007199254740993e15");
+    assert_eq!(
+        debug["children"][0]["value"],
+        json!({"integer":"9007199254740993"})
+    );
+    assert_eq!(
+        concat["children"][1]["value"],
+        json!({"binary64":"3fe0000000000000"})
+    );
+    let out = invoke("run", Some(source), b"")?;
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"9007199254740993 0.5 -Infinity\n");
+    assert_eq!(out.stderr, b"9.007199254740993e15 = 9007199254740993\n");
+
+    let doc = report(Some(b"1e400000"), 1)?;
+    assert_eq!(doc["diagnostics"][0]["phase"], "tool");
+    assert_eq!(doc["diagnostics"][0]["code"], "resource_limit");
+    let out = invoke("run", Some(b"{print(1);2^1048576;print(2)}"), b"")?;
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b"1\n");
+    assert!(String::from_utf8(out.stderr)?.contains("1:12: tool[resource_limit]"));
     Ok(())
 }

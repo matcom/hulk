@@ -14,9 +14,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let request: Request = serde_json::from_reader(io::stdin().lock())?;
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut response = match compile(&request.source) {
+        Err(d) if d.phase == "tool" => return Err(d.into()),
         Err(d) => json!({"status":"rejected","phase":d.phase,"error":d.code}),
         Ok(p) => match run(&p, &mut request.stdin.as_bytes(), &mut out, &mut err) {
             Ok(value) => json!({"status":"ok","type":p.result_type(),"value":value.to_string()}),
+            Err(d) if d.phase == "tool" => return Err(d.into()),
             Err(d) => json!({"status":"failed","type":p.result_type(),"error":d.code}),
         },
     };

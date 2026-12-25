@@ -4,10 +4,34 @@ use hulk_reference::{Value, compile, run};
 fn execute_at_the_tree_height_limit() -> Result<(), Box<dyn std::error::Error>> {
     for (prefix, leaf, suffix, levels, expected) in [
         ("!", "true", "", 95, Value::Boolean(false)),
-        ("-", "1", "", 95, Value::Number(-1.0)),
-        ("(", "1", ")", 95, Value::Number(1.0)),
-        ("if (true) ", "1", " else 2", 95, Value::Number(1.0)),
-        ("let x = 1 in ", "x", "", 94, Value::Number(1.0)),
+        (
+            "-",
+            "1",
+            "",
+            95,
+            Value::Number(hulk_number::Number::from(-1).into()),
+        ),
+        (
+            "(",
+            "1",
+            ")",
+            95,
+            Value::Number(hulk_number::Number::from(1).into()),
+        ),
+        (
+            "if (true) ",
+            "1",
+            " else 2",
+            95,
+            Value::Number(hulk_number::Number::from(1).into()),
+        ),
+        (
+            "let x = 1 in ",
+            "x",
+            "",
+            94,
+            Value::Number(hulk_number::Number::from(1).into()),
+        ),
         (
             "for (i in range(0, 1)) ",
             "true",

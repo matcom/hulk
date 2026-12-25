@@ -2,8 +2,7 @@ use crate::{
     Diagnostic, Program,
     check::{Builtin, Expr, Function, Op},
 };
-use num_bigint::BigInt;
-use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
+use hulk_number::{Number, Range, RangeError};
 use std::{
     borrow::Cow,
     fmt,
@@ -12,102 +11,16 @@ use std::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Interval {
-    start: BigInt,
-    end: BigInt,
-    step: BigInt,
-}
-
-impl Interval {
-    fn contains_next(&self, n: &BigInt) -> bool {
-        if self.step.is_negative() {
-            n > &self.end
-        } else {
-            n < &self.end
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Failure {
-    Fractional,
-    NonFinite,
-    DivisionByZero,
-    ZeroStep,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    Int(Arc<BigInt>),
-    Range(Arc<Interval>),
-    Checked(Result<Arc<Value>, Failure>),
-    Number(f64),
+    Range(Arc<Range>),
+    Number(Arc<Number>),
     Text(Arc<String>),
     Boolean(bool),
     Unit,
     Line(Option<Arc<String>>),
 }
 
-fn number(n: f64) -> String {
-    if !n.is_finite() {
-        return if n.is_nan() {
-            "NaN"
-        } else if n < 0.0 {
-            "-Infinity"
-        } else {
-            "Infinity"
-        }
-        .into();
-    }
-    let mut buffer = ryu::Buffer::new();
-    let raw = buffer.format_finite(n);
-    let Some((mantissa, exp)) = raw.split_once('e') else {
-        return raw.strip_suffix(".0").unwrap_or(raw).into();
-    };
-    // Ryu emits a signed decimal exponent with at most three ASCII digits
-    // for finite binary64 values. Keep its ties-to-even significand intact.
-    let magnitude = exp
-        .trim_start_matches('-')
-        .bytes()
-        .fold(0_i32, |n, digit| n * 10 + i32::from(digit - b'0'));
-    let exp = if exp.starts_with('-') {
-        -magnitude
-    } else {
-        magnitude
-    };
-    if !(-6..=20).contains(&exp) {
-        return raw.into();
-    }
-    let sign = if n < 0.0 { "-" } else { "" };
-    let digits = mantissa.trim_start_matches('-').replace('.', "");
-    if exp < 0 {
-        return format!("{sign}0.{}{digits}", "0".repeat((-exp - 1) as usize));
-    }
-    let point = exp as usize + 1;
-    if point >= digits.len() {
-        format!("{sign}{digits}{}", "0".repeat(point - digits.len()))
-    } else {
-        format!("{sign}{}.{}", &digits[..point], &digits[point..])
-    }
-}
-
 impl Value {
-    fn integer(n: BigInt) -> Self {
-        Self::Int(Arc::new(n))
-    }
-
-    fn success(value: Self) -> Self {
-        Self::Checked(Ok(Arc::new(value)))
-    }
-
-    fn integer_division(a: &BigInt, b: &BigInt, remainder: bool) -> Self {
-        if b.is_zero() {
-            Self::Checked(Err(Failure::DivisionByZero))
-        } else {
-            Self::success(Self::integer(if remainder { a % b } else { a / b }))
-        }
-    }
-
     // Borrow text operands so concatenation only allocates the result buffer.
     fn printed(&self) -> Cow<'_, str> {
         match self {
@@ -130,11 +43,8 @@ impl Value {
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Int(n) => n.fmt(f),
-            Self::Range(r) => write!(f, "Range({}, {}, {})", r.start, r.end, r.step),
-            Self::Checked(Ok(value)) => write!(f, "Ok({value})"),
-            Self::Checked(Err(tag)) => write!(f, "Err({tag:?})"),
-            Self::Number(n) => f.write_str(&number(*n)),
+            Self::Range(r) => r.fmt(f),
+            Self::Number(n) => n.fmt(f),
             Self::Text(s) => f.write_str(s),
             Self::Boolean(b) => b.fmt(f),
             Self::Unit => f.write_str("()"),
@@ -199,18 +109,15 @@ impl Evaluator<'_> {
                 let Value::Range(range) = self.eval(source)? else {
                     return Err(e.invalid_tree());
                 };
-                if *slot != self.locals.len() || range.step.is_zero() {
+                if *slot != self.locals.len() {
                     return Err(e.invalid_tree());
                 }
-                let mut n = range.start.clone();
-                while range.contains_next(&n) {
+                for n in range.iter() {
                     drop(last);
-                    let next = &n + &range.step;
-                    self.locals.push(Some(Value::integer(n)));
+                    self.locals.push(Some(Value::Number(Arc::new(n))));
                     let result = self.eval(body);
                     self.locals.truncate(*slot);
                     last = result?;
-                    n = next;
                 }
             }
             _ => return Err(e.invalid_tree()),
@@ -218,9 +125,9 @@ impl Evaluator<'_> {
         Ok(last)
     }
 
-    fn integer_arg(&mut self, child: &Expr) -> Result<Arc<BigInt>, Diagnostic> {
+    fn number_arg(&mut self, child: &Expr) -> Result<Arc<Number>, Diagnostic> {
         match self.eval(child)? {
-            Value::Int(n) => Ok(n),
+            Value::Number(n) => Ok(n),
             _ => Err(child.invalid_tree()),
         }
     }
@@ -229,26 +136,27 @@ impl Evaluator<'_> {
         let [a, b, rest @ ..] = e.children.as_slice() else {
             return Err(e.invalid_tree());
         };
-        let start = self.integer_arg(a)?;
-        let end = self.integer_arg(b)?;
+        let start = Arc::unwrap_or_clone(self.number_arg(a)?);
+        let end = Arc::unwrap_or_clone(self.number_arg(b)?);
         let step = match rest {
-            [] => BigInt::from(1),
-            [arg] => Arc::unwrap_or_clone(self.integer_arg(arg)?),
+            [] => None,
+            [arg] => Some(Arc::unwrap_or_clone(self.number_arg(arg)?)),
             _ => return Err(e.invalid_tree()),
         };
-        if step.is_zero() {
-            return Ok(Value::Checked(Err(Failure::ZeroStep)));
+        // Validate only after all argument effects have taken place.
+        match Range::validate(start, end, step) {
+            Ok(range) => Ok(Value::Range(Arc::new(range))),
+            Err(error) => {
+                let (arg, code) = match (error, rest) {
+                    (RangeError::BadStart, _) => (a, "nonfinite_range"),
+                    (RangeError::BadEnd, _) => (b, "nonfinite_range"),
+                    (RangeError::BadStep, [arg]) => (arg, "nonfinite_range"),
+                    (RangeError::ZeroStep, [arg]) => (arg, "zero_step"),
+                    _ => return Err(e.invalid_tree()),
+                };
+                Err(arg.span.error("runtime", code, error.to_string()))
+            }
         }
-        let range = Value::Range(Arc::new(Interval {
-            start: Arc::unwrap_or_clone(start),
-            end: Arc::unwrap_or_clone(end),
-            step,
-        }));
-        Ok(if rest.is_empty() {
-            range
-        } else {
-            Value::success(range)
-        })
     }
 
     fn arithmetic(&mut self, e: &Expr) -> Result<Value, Diagnostic> {
@@ -256,59 +164,26 @@ impl Evaluator<'_> {
         let [left, right] = e.children.as_slice() else {
             return Err(e.invalid_tree());
         };
-        match (self.eval(left)?, self.eval(right)?) {
-            (Value::Number(a), Value::Number(b)) => Ok(Value::Number(match e.op {
-                Add => a + b,
-                Subtract => a - b,
-                Multiply => a * b,
-                Divide => a / b,
-                Remainder => a % b,
-                Power => a.powf(b),
-                _ => return Err(e.invalid_tree()),
-            })),
-            (Value::Int(a), Value::Int(b)) => Ok(match e.op {
-                Add => Value::integer(&*a + &*b),
-                Subtract => Value::integer(&*a - &*b),
-                Multiply => Value::integer(&*a * &*b),
-                Remainder => Value::integer_division(&a, &b, true),
-                Call {
-                    builtin: Builtin::Div,
-                } => Value::integer_division(&a, &b, false),
-                _ => return Err(e.invalid_tree()),
-            }),
-            _ => Err(e.invalid_tree()),
+        let a = self.number_arg(left)?;
+        let b = self.number_arg(right)?;
+        let result = match e.op {
+            Add => a.plus(&b),
+            Subtract => a.minus(&b),
+            Multiply => a.times(&b),
+            Divide => a.divide(&b),
+            Remainder => a.remainder(&b),
+            Power => a.power(&b),
+            _ => return Err(e.invalid_tree()),
         }
+        .map_err(|error| e.site.resource_limit(error))?;
+        Ok(Value::Number(Arc::new(result)))
     }
 
     fn call(&mut self, e: &Expr, builtin: &Builtin) -> Result<Value, Diagnostic> {
         let io_error = |err: std::io::Error| e.site.error("runtime", "io", err.to_string());
         let invalid = || e.invalid_tree();
         match builtin {
-            Builtin::Div => self.arithmetic(e),
             Builtin::Range => self.range(e),
-            Builtin::Number => {
-                let [child] = e.children.as_slice() else {
-                    return Err(invalid());
-                };
-                Ok(Value::Number(
-                    self.integer_arg(child)?.to_f64().ok_or_else(invalid)?,
-                ))
-            }
-            Builtin::Int => {
-                let [child] = e.children.as_slice() else {
-                    return Err(invalid());
-                };
-                let Value::Number(n) = self.eval(child)? else {
-                    return Err(invalid());
-                };
-                Ok(if !n.is_finite() {
-                    Value::Checked(Err(Failure::NonFinite))
-                } else if n.fract() != 0.0 {
-                    Value::Checked(Err(Failure::Fractional))
-                } else {
-                    Value::success(Value::integer(BigInt::from_f64(n).ok_or_else(invalid)?))
-                })
-            }
             Builtin::Print => {
                 let [child] = e.children.as_slice() else {
                     return Err(invalid());
@@ -408,7 +283,7 @@ impl Evaluator<'_> {
         if self.depth >= 16384 {
             return Err(e
                 .site
-                .error("runtime", "stack_limit", "evaluation stack limit exceeded"));
+                .error("tool", "stack_limit", "evaluation stack limit exceeded"));
         }
         self.depth += 1;
         let result = stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.evaluate(e));
@@ -421,7 +296,6 @@ impl Evaluator<'_> {
         let invalid = || e.invalid_tree();
         match &e.op {
             While | For { .. } => self.eval_loop(e),
-            Int { value } => Ok(Value::integer(value.clone())),
             Invoke { function, .. } => self.invoke(e, *function),
             Call { builtin } => self.call(e, builtin),
             Bind { .. } => Err(invalid()), // Only Let evaluates initializers.
@@ -500,7 +374,7 @@ impl Evaluator<'_> {
                 let [] = e.children.as_slice() else {
                     return Err(invalid());
                 };
-                Ok(Value::Number(*value))
+                Ok(Value::Number(Arc::new(value.clone())))
             }
             Text { value } => {
                 let [] = e.children.as_slice() else {
@@ -524,11 +398,9 @@ impl Evaluator<'_> {
                 let [child] = e.children.as_slice() else {
                     return Err(invalid());
                 };
-                match self.eval(child)? {
-                    Value::Number(n) => Ok(Value::Number(-n)),
-                    Value::Int(n) => Ok(Value::integer(-&*n)),
-                    _ => Err(invalid()),
-                }
+                Ok(Value::Number(Arc::new(-Arc::unwrap_or_clone(
+                    self.number_arg(child)?,
+                ))))
             }
             Add | Subtract | Multiply | Divide | Remainder | Power => self.arithmetic(e),
             Boolean { value } => {
@@ -572,7 +444,6 @@ impl Evaluator<'_> {
                 };
                 let order = match (self.eval(left)?, self.eval(right)?) {
                     (Value::Number(a), Value::Number(b)) => a.partial_cmp(&b),
-                    (Value::Int(a), Value::Int(b)) => Some(a.cmp(&b)),
                     (Value::Text(a), Value::Text(b)) => Some(a.cmp(&b)),
                     _ => return Err(invalid()),
                 };
@@ -598,12 +469,6 @@ impl Evaluator<'_> {
                         "runtime",
                         "empty_option",
                         format!("{expression} cannot extract a value from None"),
-                    )),
-                    Value::Checked(Ok(value)) => Ok(Arc::unwrap_or_clone(value)),
-                    Value::Checked(Err(tag)) => Err(e.site.error(
-                        "runtime",
-                        "failed_result",
-                        format!("{expression} cannot extract a value from Err({tag:?})"),
                     )),
                     _ => Err(invalid()),
                 }

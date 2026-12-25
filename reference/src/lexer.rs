@@ -11,7 +11,7 @@ fn letter(c: char) -> bool {
 
 #[derive(Debug, Clone)]
 pub enum Kind<'a> {
-    Number(f64),
+    Number(hulk_number::Number),
     Text(String),
     Name(&'a str),
     Symbol,
@@ -145,10 +145,13 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                     l.digits(start)?;
                 }
                 let n = source[start.offset..l.pos.offset]
-                    .parse::<f64>()
-                    .map_err(|error| {
-                        l.span(start)
-                            .error("lex", "invalid_number", error.to_string())
+                    .parse::<hulk_number::Number>()
+                    .map_err(|error| match error {
+                        hulk_number::Error::InvalidNumeral => {
+                            l.span(start)
+                                .error("lex", "invalid_number", error.to_string())
+                        }
+                        hulk_number::Error::ResourceLimit => l.span(start).resource_limit(error),
                     })?;
                 Kind::Number(n)
             }

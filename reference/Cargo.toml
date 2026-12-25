@@ -8,10 +8,8 @@ default-run = "hulk"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-ryu = "1"
+hulk-number = { path = "../number" }
 unicode-general-category = "1"
-num-bigint = "0.5"
-num-traits = "0.2"
 stacker = "0.1.25"
 
 [dev-dependencies]
