@@ -85,20 +85,3 @@ impl Program {
         }
     }
 }
-
-/// JSON numbers cannot distinguish all binary64 values.
-pub mod binary64 {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error};
-    pub fn serialize<S: Serializer>(value: &f64, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&format!("{:016x}", value.to_bits()))
-    }
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
-        let bits = String::deserialize(d)?;
-        if bits.len() != 16 || !bits.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(D::Error::custom("expected 16 hexadecimal digits"));
-        }
-        u64::from_str_radix(&bits, 16)
-            .map(f64::from_bits)
-            .map_err(D::Error::custom)
-    }
-}

@@ -189,23 +189,132 @@ fn execution_uses_saved_action_and_preserves_writes_on_failure() -> Result {
 }
 
 #[test]
-fn binary64_round_trips() -> Result {
-    let case = Case::new();
-    for source in ["-0", "1e999", "1/-0", "0/0", "1e-310"] {
-        let direct = case.run("compile", source, "execute", "", 0)?;
-        let bits = direct["result"]["value"]["values"][0]["Number"]
-            .as_str()
-            .ok_or("missing bits")?;
-        assert_eq!(bits.len(), 16);
-        if source == "-0" {
-            assert_eq!(bits, "8000000000000000");
+fn numeric_documents_preserve_spelling_types_and_exact_values() -> Result {
+    let c = Case::new();
+    let spelling = "09.007199254740993E+15";
+    let source = format!("let x: Number = ({spelling}) in {{readLine(); x}}");
+    let payload = json!({"integer":"9007199254740993"});
+    for (phase, path) in [
+        ("typecheck", "/result/nodes/0/kind/operation/Number"),
+        ("lower", "/result/constants/0/1/Number"),
+        ("corecheck", "/result/core/constants/0/1/Number"),
+        ("evaluate", "/result/action/values/0/Number"),
+    ] {
+        let mut saved = c.run("compile", &source, phase, "", 0)?;
+        assert_eq!(saved["version"], 6);
+        assert_eq!(saved.pointer(path), Some(&payload));
+        for bad in [
+            json!("4340000000000000"),
+            json!(9007199254740993u64),
+            json!({"integer":"-0"}),
+            json!({"integer":"01"}),
+            json!({"integer":"+1"}),
+            json!({"integer":"1","binary64":"8000000000000000"}),
+            json!({"binary64":"0000000000000000"}),
+            json!({"binary64":"3ff0000000000000"}),
+            json!({"binary64":"7FF0000000000000"}),
+            json!({"binary64":"7ff8000000000001"}),
+        ] {
+            *saved.pointer_mut(path).ok_or("numeric payload")? = bad;
+            c.reject(&saved)?;
         }
-        for phase in ["typecheck", "lower", "evaluate"] {
-            let saved = case.run("compile", source, phase, "", 0)?;
+    }
+    for (phase, path) in [
+        ("lexer", "/result/tokens/6/value"),
+        ("parser", "/result/nodes/0/kind/Literal"),
+        ("resolve", "/result/nodes/0/kind/Literal"),
+    ] {
+        let mut saved = c.run("compile", &source, phase, "", 0)?;
+        let value = saved.pointer_mut(path).ok_or("literal")?;
+        assert_eq!(value["digits"], spelling);
+        value["digits"] = json!("2");
+        c.reject(&saved)?;
+    }
+    let doc = replay(&source, "a\nextra", "execute", 0)?;
+    assert_eq!(doc["result"]["stdin"], "a\n");
+    assert_eq!(doc["result"]["source_type"], "Number");
+    assert_eq!(doc["result"]["concrete_type"], "Number");
+    assert_eq!(doc["result"]["value"]["values"][0]["Number"], payload);
+    Ok(())
+}
+
+#[test]
+fn only_computed_zero_can_be_negative() -> Result {
+    let c = Case::new();
+    let mut typed = c.run("compile", "0e400", "typecheck", "", 0)?;
+    let negative = json!({"binary64":"8000000000000000"});
+    typed["result"]["nodes"][0]["kind"]["operation"]["Number"] = negative.clone();
+    c.reject(&typed)?;
+
+    // Change just the capture. Re-evaluating the entry would give +Infinity.
+    let mut pending = c.run(
+        "compile",
+        "let x = 0 in {readLine(); 1/x}",
+        "evaluate",
+        "",
+        0,
+    )?;
+    let capture = &mut pending["result"]["action"]["values"][0]["Number"];
+    assert_eq!(*capture, json!({"integer":"0"}));
+    *capture = negative;
+    let obs = c.run("resume", &pending.to_string(), "execute", "a\n", 0)?;
+    assert_eq!(
+        obs["result"]["value"]["values"][0]["Number"],
+        json!({"binary64":"fff0000000000000"})
+    );
+    Ok(())
+}
+
+#[test]
+fn arithmetic_survives_suspension() -> Result {
+    for (expr, payload, display) in [
+        ("-0e400", json!({"binary64":"8000000000000000"}), "-0"),
+        ("0e400", json!({"integer":"0"}), "0"),
+        ("1/-0", json!({"binary64":"fff0000000000000"}), "-Infinity"),
+        ("1/0", json!({"binary64":"7ff0000000000000"}), "Infinity"),
+        ("0/0", json!({"binary64":"7ff8000000000000"}), "NaN"),
+        ("5e-324", json!({"binary64":"0000000000000001"}), "5e-324"),
+        (
+            "1e999",
+            json!({"integer":format!("1{}", "0".repeat(999))}),
+            "1e999",
+        ),
+        (
+            "-9007199254740993",
+            json!({"integer":"-9007199254740993"}),
+            "-9007199254740993",
+        ),
+    ] {
+        let source = format!("let x = {expr} in {{readLine(); debug(x)}}");
+        let doc = replay(&source, "line\n", "execute", 0)?;
+        let obs = &doc["result"];
+        assert_eq!(obs["stderr"], format!("x = {display}\n"));
+        assert_eq!(obs["value"]["values"][0]["Number"], payload);
+    }
+    Ok(())
+}
+
+#[test]
+fn resource_limits_are_tool_errors_before_and_after_a_write() -> Result {
+    let c = Case::new();
+    for (source, output) in [
+        ("1e400000", ""),
+        ("2^1048576", ""),
+        ("{print(1);2^1048576}", "1\n"),
+    ] {
+        fs::write(&c.0, source)?;
+        for args in [vec!["run"], vec!["compile", "--until", "execute"]] {
+            let out = Command::new(env!("CARGO_BIN_EXE_hulk"))
+                .arg(args[0])
+                .arg(&c.0)
+                .args(&args[1..])
+                .output()?;
+            assert_eq!(out.status.code(), Some(1));
             assert_eq!(
-                direct,
-                case.run("resume", &saved.to_string(), "execute", "", 0)?
+                out.stdout,
+                if args[0] == "run" { output } else { "" }.as_bytes()
             );
+            assert!(String::from_utf8_lossy(&out.stderr).contains("tool resource_limit"));
         }
     }
     Ok(())
@@ -507,8 +616,8 @@ fn annotation_types_and_prelude_calls() -> Result {
     assert_eq!(doc["result"]["stdout"], "ok\n");
     assert_eq!(doc["result"]["stderr"], "b = true\n");
     let mut old = c.run("compile", src, "lexer", "", 0)?;
-    assert_eq!(old["version"], 5);
-    old["version"] = json!(4);
+    assert_eq!(old["version"], 6);
+    old["version"] = json!(5);
     c.reject(&old)
 }
 
@@ -525,7 +634,7 @@ fn binding_depth_is_checked_before_lowering() -> Result {
             let doc = c.run("resume", &parsed.to_string(), "execute", "", 0)?;
             assert_eq!(
                 doc["result"]["value"]["values"][0]["Number"],
-                "3ff0000000000000"
+                json!({"integer":"1"})
             );
         }
     }

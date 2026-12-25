@@ -178,7 +178,7 @@ pub enum Operation {
     },
     Local(usize),
     Assign(usize),
-    Number(#[serde(with = "hulk_core::binary64")] f64),
+    Number(hulk_number::Number),
     Text(String),
     Boolean(bool),
     Block,
@@ -372,11 +372,10 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
         let (ty, operation) = match (&node.kind, args.as_slice()) {
             (Literal(LiteralValue::Number { digits }), []) => (
                 Number,
-                Op::Number(
-                    digits
-                        .parse()
-                        .map_err(|_| Error::check(at, "invalid_number"))?,
-                ),
+                Op::Number(digits.parse().map_err(|e| match e {
+                    hulk_number::Error::ResourceLimit => Error::resource_limit(at),
+                    hulk_number::Error::InvalidNumeral => Error::check(at, "invalid_number"),
+                })?),
             ),
             (Literal(LiteralValue::Text(s)), []) => (Text, Op::Text(s.clone())),
             (Literal(LiteralValue::Boolean(b)), []) => (Boolean, Op::Boolean(*b)),

@@ -35,7 +35,7 @@ fn observe(source: &str, input: &str) -> Json {
                 other => other,
             };
             let rendered = match value {
-                Value::Number(x) => show_number(*x),
+                Value::Number(x) => show_number(x),
                 Value::Tag("True", _) => "true".into(),
                 Value::Tag("False", _) => "false".into(),
                 Value::Tag("MkUnit", _) => "()".into(),

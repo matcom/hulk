@@ -2,7 +2,7 @@
 
 Each phase of the HULK compiler produces a result that can be inspected independently. A failure in a later phase leaves earlier results available. For example, in `print(80 + 91) / 2`, the parser groups the expression and the resolver identifies the declaration of `print` before the type checker rejects the division.
 
-The frontend implements the eight interpreter phases below for chapters 1 and 2. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A, B and D govern the language. Version 5 documents below describe the current frontend, which predates the numeric rules of Appendix D.
+The frontend implements the eight interpreter phases below for chapters 1 and 2. The rules for later chapters, extensions and code generation describe the planned interface. Appendices A, B and D govern the language.
 
 ## Stopping at a phase
 
@@ -15,7 +15,7 @@ The compiler stops at the requested phase or the first failure. It writes one JS
 
 The lexer receives the source and settings. Each subsequent phase consumes the preceding result, which must carry every fact needed next, including the applicable rules and Prelude version. Only execution also receives program input. Each phase has a distinct result type in memory and a corresponding JSON representation.
 
-**1.** `lexer` produces ordered tokens. Each carries its kind, exact spelling, source span and decoded value where applicable. A numeric token preserves enough information to choose a type later. An end token marks the end of the source.
+**1.** `lexer` produces ordered tokens. Each carries its kind, exact spelling, source span and decoded value where applicable. A numeric token preserves the exact spelling of the numeral. An end token marks the end of the source.
 
 **2.** `parser` groups tokens into a syntax tree. Nodes identify their children in source order, the whole expression and the particular token responsible for a diagnostic. An annotation is still syntax. For the opening example, the root is division and its left operand is a call.
 
@@ -37,7 +37,7 @@ For a file containing only the digit `2`, the lexer produces the following JSON 
 
 ```json
 {
-  "version": 5,
+  "version": 6,
   "phase": "lexer",
   "source": {"file": "two.hulk", "text": "2"},
   "diagnostics": [],
@@ -51,7 +51,7 @@ For a file containing only the digit `2`, the lexer produces the following JSON 
 }
 ```
 
-The version identifies the representation. Version 2 introduced local declarations and references. Version 3 introduced Boolean operations and conditionals. Version 4 introduced union types, generated data declarations and concrete result types. Version 5 adds writable bindings, assignments and generated state products. The frontend rejects earlier versions. A document carries any settings that differ from its version's defaults. A consumer rejects incompatible versions, malformed references and missing required information. A diagnostic names its phase, code, message and primary span. It may also cite related spans. Static failure sets `result` to `null`. Execution failure retains its observations.
+The version identifies the representation. Version 2 introduced local declarations and references. Version 3 introduced Boolean operations and conditionals. Version 4 introduced union types, generated data declarations and concrete result types. Version 5 added writable bindings, assignments and generated state products. Version 6 introduces the numeric representation of Appendix D. The frontend rejects earlier versions. A document carries any settings that differ from its version's defaults. A consumer rejects incompatible versions, malformed references and missing required information. A diagnostic names its phase, code, message and primary span. It may also cite related spans. Static failure sets `result` to `null`. Execution failure retains its observations.
 
 Prefix `!` produces a `Not` node. Postfix `!` produces an `Extract` node. During type checking, binary `&` and `|` become `And` and `Or`. A `Conditional` records the `if` or `elif` site and three child indices in source order. The first names the Boolean condition, the second the true branch and the third the next conditional or the final `else` expression. Lowering uses Core `Match` to select the required action after evaluating the condition once.
 
@@ -85,7 +85,9 @@ The translator evaluates the right side once and widens its result to the destin
 
 A condition passes its updates to the selected arm. Both arms supply the same fields, forwarding incoming values for locals they leave alone. The code after the conditional occurs once, in the continuation of the selected action. A binding drops its own field on scope exit and forwards any updates to outer declarations. The entry therefore retains type `IO[A]` for source result type `A`.
 
-The same principle of stable identities applies to runtime values. A closure needs a reference to its code and the values it captured. An evaluation document must carry the reachable checked code and environments, with shared entries represented by identifiers. Native operations have symbolic names and a versioned binding. Machine addresses have no meaning in another process. Version 5 uses binary64 bit patterns. Documents implementing Appendix D require a new version that preserves arbitrary integers, signed zero, infinities and NaN across every phase. Appendix D specifies the canonical payloads.
+The same principle of stable identities applies to runtime values. A closure needs a reference to its code and the values it captured. An evaluation document must carry the reachable checked code and environments, with shared entries represented by identifiers. Native operations have symbolic names and a versioned binding. Machine addresses have no meaning in another process.
+
+The spelling in `digits` survives through `resolve`. For the example above, `typecheck` records the operation `{"Number":{"integer":"2"}}` with type `Number`. The same representation carries numeric constants, captured values, pending actions and observations. Appendix D specifies the two canonical payloads. For example, `-0` applies negation to `{"integer":"0"}` and produces `{"binary64":"8000000000000000"}`. The compiler rejects noncanonical payloads before resuming.
 
 **Phase independence.** A phase must produce the same result and diagnostics from a saved JSON document in a fresh process as it does from the preceding phase’s in-memory result. Execution also requires identical input. For example, stopping at `evaluate` on `readLine()!` leaves the line unread. Execution reads it exactly once, even when it starts from the saved document.
 

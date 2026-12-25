@@ -3,7 +3,8 @@
 This Rust library checks and evaluates the explicit trees of
 [Appendix A](../spec/appendices/core.md). A translator builds a `Program`
 in memory. The library has no source parser or dependency on the reference
-compiler. Run these commands from the repository root.
+compiler. Install the [numeric build prerequisites](../number/README.md#build-and-test).
+Run these commands from the repository root.
 
 ```bash
 cargo test --locked --manifest-path core/Cargo.toml --all-targets
@@ -29,6 +30,10 @@ example in Appendix A runs in the bare calculus.
 `execute(input, out, err)` checks for a linked `IO[A]` entry before touching
 any stream. The returned value has type `A`. Static errors, explicit
 `Fail` requests and host device errors have distinct variants.
+The Prelude uses [Appendix D](../spec/appendices/numbers.md) arithmetic.
+`Constant::Number` and `Value::Number` hold a `hulk_number::Number`.
+`evaluate`, `Verified::pending`, `execute` and `Verified::resume` propagate
+integer budget errors as `ExecutionError::Numeric`.
 The [interaction tests](tests/prelude.rs) use in-memory streams.
 
 The evaluator keeps pending calls on an explicit stack. The checker

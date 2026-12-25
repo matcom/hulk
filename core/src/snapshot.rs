@@ -20,7 +20,7 @@ pub struct Snapshot {
 
 #[derive(Serialize, Deserialize)]
 enum Saved {
-    Number(#[serde(with = "crate::binary64")] f64),
+    Number(hulk_number::Number),
     Text(String),
     Tag {
         name: String,
@@ -116,9 +116,9 @@ impl Verified {
         code
     }
 
-    pub fn pending(&self) -> Result<Snapshot, String> {
+    pub fn pending(&self) -> Result<Snapshot, ExecutionError> {
         let action = self.program.start()?;
-        self.snapshot(&action)
+        self.snapshot(&action).map_err(ExecutionError::Static)
     }
 
     pub fn snapshot(&self, value: &Value<'_>) -> Result<Snapshot, String> {
@@ -172,7 +172,7 @@ struct Writer {
 impl Writer {
     fn save(&mut self, v: &Value<'_>) -> Result<usize, String> {
         let node = match v {
-            Value::Number(x) => Saved::Number(*x),
+            Value::Number(x) => Saved::Number(x.clone()),
             Value::Text(s) => {
                 let key = Rc::as_ptr(s).cast();
                 if let Some(id) = self.texts.get(&key) {
@@ -323,7 +323,7 @@ impl Snapshot {
             // Fields and captures must point backwards. This also excludes cycles.
             let get = |i: &usize| values.get(*i).cloned().ok_or("invalid value reference");
             let value = match saved {
-                Saved::Number(n) => Value::Number(*n),
+                Saved::Number(n) => Value::Number(n.clone()),
                 Saved::Text(s) => Value::Text(s.as_str().into()),
                 Saved::Native(n) => Value::Native(*n),
                 Saved::Tag { name, fields } => Value::Tag(

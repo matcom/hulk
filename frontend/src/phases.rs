@@ -68,7 +68,7 @@ struct Observation {
     site: Span,
 }
 
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 const PHASES: [&str; 8] = [
     "lexer",
     "parser",
@@ -106,6 +106,8 @@ enum Role<'a> {
         &'a Option<Annotation>,
     ),
     Name(&'a str),
+    Numeral(&'a str),
+    Number(&'a hulk_number::Number),
     Local(usize),
     Invalid,
     Conditional,
@@ -190,6 +192,23 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                 locals.push((name, next_id));
                 next_id += 1;
             }
+            Numeral(digits) => {
+                if !node.children.is_empty()
+                    || digits != site
+                    || lex::after_numeral(site) != Some("")
+                {
+                    return false;
+                }
+            }
+            Number(value) => {
+                // Equality alone cannot distinguish the two zeros. A numeral
+                // is unsigned, even when its enclosing expression negates it.
+                if site.parse::<hulk_number::Number>().as_ref() != Ok(value)
+                    || (value.is_zero() && value.to_string() != "0")
+                {
+                    return false;
+                }
+            }
             Invalid => return false,
             Name(name) if site != name => return false,
             Local(id) => {
@@ -270,23 +289,26 @@ impl Document {
                         !t.lexeme.is_empty()
                             && t.kind != lex::Kind::Eof
                             && text.get(t.span[0]..t.span[1]) == Some(t.lexeme.as_str())
-                            && matches!(
-                                (&t.kind, &t.value),
-                                (lex::Kind::Number, Some(lex::Literal::Number { .. }))
-                                    | (lex::Kind::Boolean, Some(lex::Literal::Boolean(_)))
-                                    | (lex::Kind::String, Some(lex::Literal::Text(_)))
-                                    | (
-                                        lex::Kind::Operator
-                                            | lex::Kind::Punctuation
-                                            | lex::Kind::Keyword
-                                            | lex::Kind::Identifier,
-                                        None
-                                    )
-                            )
+                            && match (&t.kind, &t.value) {
+                                (lex::Kind::Number, Some(lex::Literal::Number { digits })) => {
+                                    digits == &t.lexeme && lex::after_numeral(digits) == Some("")
+                                }
+                                (lex::Kind::Boolean, Some(lex::Literal::Boolean(_)))
+                                | (lex::Kind::String, Some(lex::Literal::Text(_)))
+                                | (
+                                    lex::Kind::Operator
+                                    | lex::Kind::Punctuation
+                                    | lex::Kind::Keyword
+                                    | lex::Kind::Identifier,
+                                    None,
+                                ) => true,
+                                _ => false,
+                            }
                     })
             }
             Stage::Parser(t) => valid_tree(t, text, |n| match n {
                 Syntax::Name(name) | Syntax::Call { name, .. } => Role::Name(name),
+                Syntax::Literal(lex::Literal::Number { digits }) => Role::Numeral(digits),
                 Syntax::Let => Role::Let,
                 Syntax::Bind {
                     declaration,
@@ -299,6 +321,7 @@ impl Document {
                 _ => Role::Other,
             }),
             Stage::Resolve(t) => valid_tree(t, text, |n| match n {
+                Syntax::Literal(lex::Literal::Number { digits }) => Role::Numeral(digits),
                 Syntax::Let => Role::Let,
                 Syntax::Bind {
                     declaration,
@@ -322,6 +345,7 @@ impl Document {
             }),
             Stage::Typecheck(t) => {
                 valid_tree(t, text, |n| match &n.operation {
+                    Operation::Number(n) => Role::Number(n),
                     Operation::Let => Role::Let,
                     Operation::Bind {
                         declaration,
@@ -350,6 +374,13 @@ impl Document {
     }
 }
 
+fn action_error(error: ExecutionError) -> Error {
+    match error {
+        ExecutionError::Numeric(_) => Error::resource_limit(0),
+        _ => Error::core(0, "invalid_action"),
+    }
+}
+
 fn next(stage: Stage, text: &str, input: &mut dyn BufRead) -> crate::Result<Stage> {
     use Stage::*;
     Ok(match stage {
@@ -359,10 +390,7 @@ fn next(stage: Stage, text: &str, input: &mut dyn BufRead) -> crate::Result<Stag
         Typecheck(t) => Lower(translate::lower(text, t)?),
         Lower(core) => Corecheck(core.verify()?),
         Corecheck(checked) => {
-            let action = checked
-                .program
-                .pending()
-                .map_err(|_| Error::core(0, "invalid_action"))?;
+            let action = checked.program.pending().map_err(action_error)?;
             Evaluate(Pending { checked, action })
         }
         Evaluate(p) => Execute(execute(p, input)?),
@@ -420,7 +448,7 @@ fn execute(p: Pending, input: &mut dyn BufRead) -> crate::Result<Observation> {
         }
         Err(ExecutionError::Failure(_)) => return Err(bad),
         Err(ExecutionError::Device(e)) => (None, Some(format!("input: {e}"))),
-        Err(ExecutionError::Static(_)) => return Err(bad),
+        Err(e) => return Err(action_error(e)),
     };
     let site = failure
         .as_ref()
@@ -530,6 +558,13 @@ pub fn inspect(
         i += 1;
     }
     let success = match stage {
+        Err(e) if e.phase == "tool" => {
+            return Err(format!(
+                "tool {}: {}",
+                e.code,
+                hulk_number::Error::ResourceLimit
+            ));
+        }
         Err(e) if resume && e.phase == "core" => {
             return Err(format!("invalid phase document: {}", e.code));
         }

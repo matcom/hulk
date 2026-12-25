@@ -15,7 +15,7 @@ pub struct Bindings<'a> {
 
 #[derive(Clone)]
 pub enum Value<'a> {
-    Number(f64),
+    Number(hulk_number::Number),
     Text(Rc<str>),
     Tag(&'a str, Rc<[Value<'a>]>),
     Closure(&'a Params, &'a Expr, Env<'a>),
@@ -27,6 +27,23 @@ pub enum ExecutionError {
     Static(String),
     Failure(String),
     Device(io::Error),
+    Numeric(hulk_number::Error),
+}
+
+impl From<hulk_number::Error> for ExecutionError {
+    fn from(error: hulk_number::Error) -> Self {
+        Self::Numeric(error)
+    }
+}
+
+impl std::fmt::Display for ExecutionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Static(s) | Self::Failure(s) => f.write_str(s),
+            Self::Numeric(e) => e.fmt(f),
+            Self::Device(e) => e.fmt(f),
+        }
+    }
 }
 
 impl From<io::Error> for ExecutionError {
@@ -45,16 +62,21 @@ enum Task<'a> {
 }
 
 impl<'a> Program {
-    pub fn evaluate(&'a self) -> Result<Value<'a>, String> {
-        self.check()?;
+    pub fn evaluate(&'a self) -> Result<Value<'a>, ExecutionError> {
+        self.check().map_err(ExecutionError::Static)?;
         self.start()
     }
 
-    pub(crate) fn start(&'a self) -> Result<Value<'a>, String> {
+    pub(crate) fn start(&'a self) -> Result<Value<'a>, ExecutionError> {
         self.machine(vec![Task::Eval(&self.entry, Env::default())], vec![])
     }
 
-    fn lookup(&'a self, n: &str, args: &[Type], env: &Env<'a>) -> Result<Value<'a>, String> {
+    fn lookup(
+        &'a self,
+        n: &str,
+        args: &[Type],
+        env: &Env<'a>,
+    ) -> Result<Value<'a>, ExecutionError> {
         if let Some(v) = env.values.get(n) {
             return Ok(v.clone());
         }
@@ -78,14 +100,14 @@ impl<'a> Program {
                 return Ok(Value::Native(*op));
             }
         }
-        Err(format!("missing capture {n}"))
+        Err(ExecutionError::Static(format!("missing capture {n}")))
     }
 
     fn machine(
         &'a self,
         mut tasks: Vec<Task<'a>>,
         mut stack: Vec<Value<'a>>,
-    ) -> Result<Value<'a>, String> {
+    ) -> Result<Value<'a>, ExecutionError> {
         use Task::*;
         while let Some(task) = tasks.pop() {
             match task {
@@ -116,7 +138,7 @@ impl<'a> Program {
                             tasks.push(Eval(body, local));
                         }
                         Some(Value::Native(op)) => stack.push(op.apply(&args)?),
-                        _ => return Err("invalid callee".into()),
+                        _ => return Err(ExecutionError::Static("invalid callee".into())),
                     }
                 }
                 Construct(n, count) => {
@@ -125,13 +147,13 @@ impl<'a> Program {
                 }
                 Select(arms, mut local) => {
                     let Some(Value::Tag(n, fields)) = stack.pop() else {
-                        return Err("invalid subject".into());
+                        return Err(ExecutionError::Static("invalid subject".into()));
                     };
                     let Some(Arm(_, names, body)) = arms
                         .iter()
                         .find(|arm| arm.0 == n && arm.1.len() == fields.len())
                     else {
-                        return Err("invalid constructor".into());
+                        return Err(ExecutionError::Static("invalid constructor".into()));
                     };
                     Rc::make_mut(&mut local)
                         .values
@@ -160,7 +182,7 @@ impl<'a> Program {
                 "execution requires Prelude IO[A]".into(),
             ));
         }
-        let action = self.start().map_err(ExecutionError::Static)?;
+        let action = self.start()?;
         self.perform(action, input, out, err)
     }
 
@@ -192,8 +214,7 @@ impl<'a> Program {
                         }
                         Tag("Some", [Text(line.into())].into())
                     };
-                    self.machine(vec![Task::Apply(1)], vec![k.clone(), option])
-                        .map_err(ExecutionError::Static)?
+                    self.machine(vec![Task::Apply(1)], vec![k.clone(), option])?
                 }
                 ("Write", [Tag(channel, fields), Text(s), k])
                     if fields.is_empty() && matches!(*channel, "Stdout" | "Stderr") =>
@@ -205,8 +226,7 @@ impl<'a> Program {
                     };
                     writeln!(dest, "{s}")?;
                     dest.flush()?;
-                    self.machine(vec![Task::Apply(0)], vec![k.clone()])
-                        .map_err(ExecutionError::Static)?
+                    self.machine(vec![Task::Apply(0)], vec![k.clone()])?
                 }
                 _ => return Err(ExecutionError::Static("invalid action".into())),
             };

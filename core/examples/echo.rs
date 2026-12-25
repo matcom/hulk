@@ -65,6 +65,7 @@ fn main() -> std::process::ExitCode {
         Err(e) => {
             match e {
                 ExecutionError::Static(s) | ExecutionError::Failure(s) => eprintln!("{s}"),
+                ExecutionError::Numeric(e) => eprintln!("{e}"),
                 ExecutionError::Device(e) => eprintln!("{e}"),
             }
             std::process::ExitCode::FAILURE

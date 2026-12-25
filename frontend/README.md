@@ -2,7 +2,8 @@
 
 This crate translates [Expressions](../spec/chapters/01-expressions.md)
 and [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
-to [HULK Core](../core/README.md). Run from the repository root with Rust 2024.
+to [HULK Core](../core/README.md). Install Rust 2024 and the [native build prerequisites](../number/README.md#build-and-test).
+Run from the repository root.
 
 ```bash
 cargo build --locked --manifest-path frontend/Cargo.toml
@@ -31,9 +32,8 @@ Use `run` for direct terminal I/O. Both inspection commands write one
 [Appendix C](../spec/appendices/phases.md) document to stdout. A language
 failure exits 1 with diagnostics. File and document errors go to stderr.
 
-A successful document can resume at any later phase. Version 5 adds
-per-binding mutability, assignment and explicit state to version 4.
-The Prelude and native bindings stay the same. Regenerate earlier documents
+A successful document can resume at any later phase. Version 6 uses
+[Appendix D](../spec/appendices/numbers.md) numbers. Regenerate earlier documents
 from source before resuming. Use documents from a trusted compiler. A saved continuation is executable code.
 
 | Phase | Result |
@@ -52,8 +52,17 @@ and pushes one expression. `Apply(n)` consumes the callee and its n
 arguments. `Match` consumes the subject and one body per arm. On import
 the compiler checks Core again and compares the recorded types.
 
-Numbers use 16 hexadecimal digits for the binary64 bits, most significant
-digit first. The root and field indices select entries in `values`.
+Through resolution, `digits` preserves the source spelling, including
+the exponent. Type checking rounds once and sets the type to `Number`.
+For example, `9007199254740993.0` becomes `{"Number":{"integer":"9007199254740993"}}`.
+Integers including +0 use canonical decimal strings. Fractions, −0,
+infinities and NaN use 16 lowercase hexadecimal digits under `binary64`,
+most significant first. Only `7ff8000000000000` represents NaN. Constants,
+captured bindings and observations use this same encoding. Imports reject
+alternative encodings and version 5. Exceeding the integer bit budget
+reports `tool resource_limit` on stderr and exits 1 without a phase document.
+
+The root and field indices select entries in `values`.
 A closure references an environment and a code index. Code indices enumerate
 functions and their nested lambdas in preorder, then entry lambdas.
 The fixed Prelude contributes `pure`, `bind` and its read and write lambdas.

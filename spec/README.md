@@ -12,7 +12,7 @@ and the [reference interpreter](../reference/README.md) use Appendix D.
 [Appendix C](appendices/phases.md) specifies the inspection interface
 of the [inspectable frontend](../frontend/README.md). Its closing section discusses possible extension
 points. The frontend for chapters 1 and 2 supports `check`, `run`,
-`compile` and `resume`. Its version 5 documents still use binary64 arithmetic and lack loops.
+`compile` and `resume`. Its version 6 documents use Appendix D numbers. Loop support is pending.
 
 Every numbered chapter is provisional, including its prose, syntax, typing
 rules, examples, expected results and diagnostics. Publication and passing

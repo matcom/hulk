@@ -4,7 +4,7 @@ use Type::Var;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub enum Constant {
-    Number(#[serde(with = "crate::binary64")] f64),
+    Number(hulk_number::Number),
     Text(String),
 }
 
@@ -18,7 +18,7 @@ impl Constant {
 
     pub(crate) fn value(&self) -> Value<'_> {
         match self {
-            Self::Number(x) => Value::Number(*x),
+            Self::Number(x) => Value::Number(x.clone()),
             Self::Text(s) => Value::Text(s.as_str().into()),
         }
     }
@@ -53,12 +53,8 @@ pub(crate) const NATIVES: [Native; 16] = [
     ShowNumber, Quote, Concat,
 ];
 
-/// Shortest decimal with fixed notation for exponents -6 through 20.
-pub fn show_number(x: f64) -> String {
-    if x == 0.0 && x.is_sign_negative() {
-        return "-0".into();
-    }
-    ryu_js::Buffer::new().format(x).replace("e+", "e")
+pub fn show_number(x: &hulk_number::Number) -> String {
+    x.to_string()
 }
 
 fn quote(s: &str) -> String {
@@ -118,27 +114,31 @@ impl Native {
         }
     }
 
-    pub(crate) fn apply<'a>(self, args: &[Value<'a>]) -> Result<Value<'a>, String> {
+    pub(crate) fn apply<'a>(self, args: &[Value<'a>]) -> Result<Value<'a>, crate::ExecutionError> {
         use Value::{Number, Tag, Text};
         let boolean = |value| Tag(if value { "True" } else { "False" }, [].into());
         Ok(match (self, args) {
-            (Neg, [Number(x)]) => Number(-x),
-            (Sub, [Number(x), Number(y)]) => Number(x - y),
-            (Mul, [Number(x), Number(y)]) => Number(x * y),
-            (Rem, [Number(x), Number(y)]) => Number(x % y),
-            (Add, [Number(x), Number(y)]) => Number(x + y),
-            (Div, [Number(x), Number(y)]) => Number(x / y),
-            (Pow, [Number(x), Number(y)]) => Number(libm::pow(*x, *y)),
+            (Neg, [Number(x)]) => Number(-x.clone()),
+            (Sub, [Number(x), Number(y)]) => Number(x.minus(y)?),
+            (Mul, [Number(x), Number(y)]) => Number(x.times(y)?),
+            (Rem, [Number(x), Number(y)]) => Number(x.remainder(y)?),
+            (Add, [Number(x), Number(y)]) => Number(x.plus(y)?),
+            (Div, [Number(x), Number(y)]) => Number(x.divide(y)?),
+            (Pow, [Number(x), Number(y)]) => Number(x.power(y)?),
             (EqNumber, [Number(x), Number(y)]) => boolean(x == y),
             (LtNumber, [Number(x), Number(y)]) => boolean(x < y),
             (LeNumber, [Number(x), Number(y)]) => boolean(x <= y),
             (EqString, [Text(x), Text(y)]) => boolean(x == y),
             (LtString, [Text(x), Text(y)]) => boolean(x < y),
             (LeString, [Text(x), Text(y)]) => boolean(x <= y),
-            (ShowNumber, [Number(x)]) => Text(show_number(*x).into()),
+            (ShowNumber, [Number(x)]) => Text(show_number(x).into()),
             (Quote, [Text(s)]) => Text(quote(s).into()),
             (Concat, [Text(x), Text(y)]) => Text(format!("{x}{y}").into()),
-            _ => return Err("invalid native arguments".into()),
+            _ => {
+                return Err(crate::ExecutionError::Static(
+                    "invalid native arguments".into(),
+                ));
+            }
         })
     }
 }
