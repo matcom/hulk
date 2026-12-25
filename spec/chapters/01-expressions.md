@@ -18,9 +18,11 @@ This program writes `{{case.show-average.1.stdout}}` followed by a newline and r
 
 ## Numbers and comparisons
 
-Numeric literals default to `Number`, a double-precision floating-point type. In the average above, both the sum and the quotient have type `Number`. An integer literal can take its type from context. A literal with a decimal point or exponent always has type `Number`.
+Every numeric literal has type `Number`. Its spelling determines its value. For example, `2`, `2.0` and `2e0` all denote the same integer. In the average above, both the sum and the quotient have type `Number`.
 
-`Number` arithmetic follows IEEE 754. A result may be rounded. Dividing `1` by `0` gives `Infinity`, dividing by `-0` gives `-Infinity`, and `0 / 0` gives `NaN`. All three results have type `Number`.
+HULK represents every integer exactly. For fractions it uses the nonintegral values of IEEE 754 binary64. Each operation rounds its exact finite result to the nearest representable value, with ties going to even. Appendix D gives the full rules.
+
+Dividing `1` by `0` gives `Infinity`, dividing by `-0` gives `-Infinity`, and `0 / 0` gives `NaN`. All three results have type `Number`.
 
 Arithmetic operators, from highest to lowest precedence, are `^`, unary `-`, then `* / %`, then `+ -`. Exponentiation associates to the right. The other binary operators associate to the left.
 
@@ -30,7 +32,7 @@ print(-2 ^ 2);
 
 This prints `{{case.power.1.stdout}}`.
 
-Comparisons return a `Boolean` (`true` or `false`). The operators `==` and `!=` test equality and inequality. HULK compares two numbers of the same type or two strings. Strings compare lexicographically by Unicode scalar value, so `"Z" < "a"` is true. Booleans and `Unit` support only equality and inequality. Comparing `1` with `"1"` is a type error. Comparisons cannot be chained.
+Comparisons return a `Boolean` (`true` or `false`). The operators `==` and `!=` test equality and inequality. HULK compares two numbers or two strings. Strings compare lexicographically by Unicode scalar value, so `"Z" < "a"` is true. Booleans and `Unit` support only equality and inequality. Comparing `1` with `"1"` is a type error. Comparisons cannot be chained.
 
 ```hulk {id=target}
 print((80 + 91) / 2 >= 85.5);

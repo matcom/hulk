@@ -6,6 +6,5 @@ publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-libm = "0.2"
-ryu-js = "1"
+hulk-number = { path = "../number" }
 stacker = "0.1.25"

@@ -1,8 +1,10 @@
 # HULK expressions
 
-This crate translates [Expressions](../spec/chapters/01-expressions.md)
-and [Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
-to [HULK Core](../core/README.md). Run from the repository root with Rust 2024.
+This crate translates [Expressions](../spec/chapters/01-expressions.md),
+[Variables and Conditionals](../spec/chapters/02-variables-and-conditionals.md)
+and [Loops](../spec/chapters/03-loops.md)
+to [HULK Core](../core/README.md). Install Rust 2024 and the [native build prerequisites](../number/README.md#build-and-test).
+Run from the repository root.
 
 ```bash
 cargo build --locked --manifest-path frontend/Cargo.toml
@@ -31,9 +33,8 @@ Use `run` for direct terminal I/O. Both inspection commands write one
 [Appendix C](../spec/appendices/phases.md) document to stdout. A language
 failure exits 1 with diagnostics. File and document errors go to stderr.
 
-A successful document can resume at any later phase. Version 5 adds
-per-binding mutability, assignment and explicit state to version 4.
-The Prelude and native bindings stay the same. Regenerate earlier documents
+A successful document can resume at any later phase. Version 8 includes generated functions and preserves
+[Appendix D](../spec/appendices/numbers.md) numbers, ranges and indices. Regenerate earlier documents
 from source before resuming. Use documents from a trusted compiler. A saved continuation is executable code.
 
 | Phase | Result |
@@ -42,7 +43,7 @@ from source before resuming. Use documents from a trusted compiler. A saved cont
 | `parser` | Postorder nodes indexed from zero, with ordered children, expression span and diagnostic site |
 | `resolve` | Local declaration IDs and references, plus global Prelude symbols |
 | `typecheck` | Source types and chosen operations. Chapter 1 has no implicit numeric conversions |
-| `lower` | Source type, data declarations, constants and Core terms in postorder. Each term records its source origin |
+| `lower` | Source type, data and function declarations, constants and Core terms in postorder. Each term records its source origin |
 | `corecheck` | Independently inferred types indexed like the terms. The final type belongs to the entry |
 | `evaluate` | Checked code and a pending action with indexed values and environments |
 | `execute` | Source and concrete types, returned value or failure, consumed input and captured output streams |
@@ -52,8 +53,17 @@ and pushes one expression. `Apply(n)` consumes the callee and its n
 arguments. `Match` consumes the subject and one body per arm. On import
 the compiler checks Core again and compares the recorded types.
 
-Numbers use 16 hexadecimal digits for the binary64 bits, most significant
-digit first. The root and field indices select entries in `values`.
+Through resolution, `digits` preserves the source spelling, including
+the exponent. Type checking rounds once and sets the type to `Number`.
+For example, `9007199254740993.0` becomes `{"Number":{"integer":"9007199254740993"}}`.
+Integers including +0 use canonical decimal strings. Fractions, −0,
+infinities and NaN use 16 lowercase hexadecimal digits under `binary64`,
+most significant first. Only `7ff8000000000000` represents NaN. Constants,
+captured bindings and observations use this same encoding. Imports reject
+alternative encodings and earlier versions. Exceeding the integer bit budget
+reports `tool resource_limit` on stderr and exits 1 without a phase document.
+
+The root and field indices select entries in `values`.
 A closure references an environment and a code index. Code indices enumerate
 functions and their nested lambdas in preorder, then entry lambdas.
 The fixed Prelude contributes `pure`, `bind` and its read and write lambdas.
@@ -76,8 +86,8 @@ a simple body can contain up to 94 declarations.
 In `let x = 2, x = x + 3 in x * x`, the parser emits a `Let` with two
 `Bind` children and a body. Each binding spans the declaration through the
 initializer, with the name as its diagnostic site. The optional annotation
-has its own name and span. The checker accepts `Number`, `String`, `Boolean`
-and `Unit` annotations without conversion. It can also infer `Option[String]`
+has its own name and span. The checker accepts `Number`, `String`, `Boolean`,
+`Range` and `Unit` annotations without conversion. It can also infer `Option[String]`
 from `readLine()`.
 
 Resolution numbers declarations from zero in postorder as their initializers
@@ -105,7 +115,7 @@ branch and the false branch. Each `elif` starts another `Conditional` in
 the false branch and counts toward the nesting limit. The final `else`
 is required. The checker visits every child. It flattens nested unions,
 eliminates duplicates and orders the alternatives as `Number`, `String`,
-`Boolean`, `Unit`, `Option[String]`. A single alternative keeps its own type.
+`Boolean`, `Unit`, `Option[String]`, `Range`. A single alternative keeps its own type.
 An annotation must accept every alternative. Arithmetic requires numbers,
 and comparisons require a single common comparable type. Printing, debugging
 and concatenation work when every alternative is printable.
@@ -133,6 +143,24 @@ An unsuccessful right side never reaches the constructor. An arm without
 a write forwards the incoming value. Both arms share the continuation.
 At the end of a scope, the translator drops the fields for its own locals.
 
+Each `while` becomes a recursive Core function. It takes the previous result
+(initially `()` widened to the loop type) and all in-scope bindings. The
+condition's continuation either returns the result with updated locals or
+runs the body. The body's continuation calls the function in tail position.
+Only the next iteration needs to stay live, even when a read suspends it.
+Each generated function has its own postorder `terms` array. The checked
+`types` array covers the functions in declaration order followed by the entry.
+
+The `range` call evaluates its two or three operands in order, then matches
+the result of `validate`. A failure points to the first nonfinite argument
+or the zero step. A `for` evaluates its source once. Its generated `$walk`
+function takes the range, an exact index, the previous result and the
+enclosing locals. A `Yield` arm binds the fresh read-only number and
+passes the body's updated state and widened result to the next call.
+An `End` arm returns the previous result, initially `()`, and the current
+state. Saved ranges include all three numbers. An index uses a canonical
+nonnegative integer payload.
+
 Each subtree without updates produces an explicit `IO[A]`. For example, the translator
 binds the left and right sides of `readLine()! > readLine()!` in that order.
 Only after both reads succeed does it apply `ltString` to the second value
@@ -141,8 +169,7 @@ A failed selection yields `Fail`. The executor stops before the next read.
 
 `Program::check` gives the entry type, `evaluate` returns the pending action
 without touching a device, and `execute` runs it on the supplied streams.
-The previous compiler
-still verifies the numbered chapters independently.
+The [reference compiler](../reference/README.md) verifies the numbered chapters independently.
 
 ## Tests
 
@@ -151,10 +178,11 @@ cargo test --locked --manifest-path frontend/Cargo.toml --all-targets
 ```
 
 The chapter tests compare the Markdown examples with the expectations for
-[chapter 1](../spec/examples/01-expressions.json) and all fifteen examples
-of [chapter 2](../spec/examples/02-variables-and-conditionals.json).
+[chapter 1](../spec/examples/01-expressions.json), [chapter 2](../spec/examples/02-variables-and-conditionals.json)
+and [chapter 3](../spec/examples/03-loops.json).
 They check the type, returned value, streams and failures. The phase tests
 compare fresh-process resumption with direct compilation on all 28 forward
 pairs for each accepted program and through the first failing phase for
-each rejection. Other tests run
+each rejection. Chapter 3 exercises 376 pairs across 12 successes, two
+type errors and one runtime failure. Other tests run
 the CLI and exercise the rules described in the chapter text.

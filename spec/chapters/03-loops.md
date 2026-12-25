@@ -1,34 +1,60 @@
 # Loops
 
-A loop evaluates its body repeatedly. A `while` loop continues as long as its condition is true. A `for` loop evaluates its body once for each element of its source. Both are expressions whose value is the last result of the body, or `()` if the body never runs.
+A loop evaluates an expression, its *body*, some number of times. Each evaluation is an *iteration*. A `while` decides whether to start another iteration by testing a condition. A `for` starts one iteration for each element of a sequence.
+
+Both loops are expressions. When a loop finishes normally, it returns the last value of its body, or `()` if the body never ran. This distinction matters even in a program where we can tell in advance how many iterations there will be.
 
 ## The while expression
 
-A `while` condition must have type `Boolean`. HULK tests it before each iteration and stops when it is false. Here `debug` records each test.
+In `while (condition) body`, HULK evaluates the condition first. If it is true, HULK evaluates the body and goes back to the condition. If it is false, the loop ends. The condition must have type `Boolean`.
 
-```hulk {id=sum-loop}
-let n = 3, mut i = 1, mut total = 0 in
-    while (debug(i <= n)) {
-        total := total + i;
-        i := i + 1;
-    }
+```hulk {id=count}
+let mut i = 0 in
+    while (debug(i < 3))
+        i := i + 1
 ```
 
 **Standard error**
 
-```text {id=sum-loop-1-stderr}
-{{case.sum-loop.1.stderr}}
+```text {id=count-1-stderr}
+{{case.count.1.stderr}}
 ```
 
-The body runs three times. The fourth test ends the loop with `i = 4` and `total = 6`.
+The body runs with `i` equal to 0, 1 and 2. Each assignment changes the value the next test will see. The fourth test sees 3 and ends the loop.
+
+A `while` that finishes normally after *n* iterations evaluates its condition *n* + 1 times. Any effects of the last test still occur. Moving `debug` from the condition to the body would give us only three traces. If the condition or the body fails, evaluation stops at the failure. There is no further test.
 
 ## Loop results
 
-A loop returns the last value of its body. In the counting loop, `i := i + 1` returns `4` on the last iteration.
+An assignment returns the value it stores. In the counting loop the three evaluations of the body return 1, 2 and 3. The loop returns the last of these values, `{{case.count.1.value}}`.
 
-If the first test is false, the loop returns `()`, the only value of type `Unit`.
+When the first test is false, there is no last value. The loop returns `()`, the only value of type `Unit`.
 
-A block with `total` as its last expression returns the sum after the loop ends.
+```hulk {id=empty}
+while (false) 8 / 2
+```
+
+In either kind of loop, an unbraced body extends through a complete expression. Here the body is `8 / 2`. It has type `Number`. The loop has type `{{case.empty.1.type}}` and returns `{{case.empty.1.value}}`.
+
+In general, if the body has type `T`, the loop has type `T | Unit`. As with the branches of a conditional, repeated alternatives count only once. A loop whose entire body is `print(0)` has type `Unit` whether it runs a thousand times or never.
+
+Parentheses can put the division outside the loop.
+
+```hulk {id=divide-loop}
+(while (false) 8) / 2
+```
+
+Now the left operand can be `Unit`, so the division fails the type check. Replacing `false` with a condition we know will succeed on the first test still leaves `Unit` in the type. HULK also checks the body when the condition is always false.
+
+```hulk {id=invalid-loop-body}
+while (false) print(0) / 2
+```
+
+Here the division itself is inside the body. Its left operand has type `Unit`. HULK rejects the program before execution.
+
+## Counting exactly
+
+A common use of a loop is to compute a value one term at a time. To sum the integers from 1 through `n`, we can keep the next term in `i` and the sum of the preceding terms in `total`.
 
 ```hulk {id=sum-total}
 let n = 3, mut i = 1, mut total = 0 in {
@@ -40,235 +66,164 @@ let n = 3, mut i = 1, mut total = 0 in {
 }
 ```
 
-This returns `{{case.sum-total.1.value}}`. With `n = 0`, the body never runs and the block returns the initial value of `total`, `0`.
+The last assignment to `i` returns 4. That is the value of the loop. The enclosing block returns `total`, which is `{{case.sum-total.1.value}}`. With `n = 0` the block still returns a number, the initial value of `total`.
 
-A runtime error stops the loop. A body of type `T` gives the loop type `T | Unit`.
+The relation between `i` and `total` explains why this works for every nonnegative integer `n`. At the first test there are no terms before 1, and their sum is zero. Each iteration adds the next term and advances `i` by one. At the next test, `total` again holds the sum of all the terms before `i`. A property that holds each time control reaches the test is a *loop invariant*.
 
-```hulk {id=divide-loop}
-let mut i = 1 in
-    (while (i <= 3) i := i + 1) / 2
-```
-
-Even here the loop has type `Number | Unit`, so HULK rejects the division.
-
-HULK also checks unreachable bodies. Dividing `Unit` is a type error, so nothing prints.
-
-```hulk {id=invalid-loop-body}
-while (false) print(0) / 2
-```
-
-An unbraced body is a complete expression. In `while (false) 8 / 2`, the division belongs to the body. In `(while (false) 8) / 2`, the division is a type error.
-
-## Integer counters
-
-The counter `i` and the accumulator `total` above have type `Number`. At sufficiently large values, adding one to a floating-point number can leave it unchanged. For example, `9007199254740992 + 1` rounds back to `9007199254740992`.
-
-An `Int` counter remains exact at any magnitude.
+The invariant tells us what the sum will be when the loop ends. To see that it ends, count the terms left to add. At each successful test there are `n - i + 1` terms left. Each iteration removes one. This argument depends on adding one to an integer always giving the next integer.
 
 ```hulk {id=exact-counter}
-let mut i: Int = 9007199254740992 in
-    i := i + 1
+let mut i = 9007199254740992 in i := i + 1
 ```
 
-This returns `{{case.exact-counter.1.value}}`. Unary minus, addition, subtraction and multiplication give exact `Int` results on integers. Binary arithmetic requires two operands of the same type. The operators `/` and `^` require two `Number` operands. For two `Int` operands, `div` gives the quotient and `%` the remainder. Both return a `Result`, even when the divisor is nonzero.
-
-```hulk {id=integer-division-rejected}
-let i: Int = 5 in i / 2
-```
-
-HULK rejects the division before execution. The expression `Number(i) / 2` gives `2.5`. Converting an integer to `Number` permits rounding. Converting the updated counter above rounds it back to `9007199254740992`.
-
-The type of the operands determines what `%` returns.
-
-```hulk {id=two-remainders}
-let x: Int = 5 in {
-    print(5 % 3);
-    print(x % 3);
-}
-```
-
-**Output**
-
-```text {id=two-remainders-1-stdout}
-{{case.two-remainders.1.stdout}}
-```
-
-For two `Number` operands, `%` gives the remainder after truncating the quotient toward zero. Both `5 % 3` and `5.0 % 3.0` give `2`. The remainder keeps the sign of the dividend, even for zero. A zero divisor, an infinite dividend or a `NaN` operand gives `NaN`. A finite dividend and an infinite divisor give the dividend.
-
-## Contextual typing
-
-An annotation, an assignment destination or a parameter can require an `Int`. HULK applies that requirement before defaulting an integer literal to `Number`.
-
-```hulk {id=contextual-sum}
-let n: Int = debug(2 + 2) in n
-```
-
-The annotation reaches both literals through `debug` and the addition. This returns the integer `4` and writes `2 + 2 = 4` to standard error. Adding a trace preserves the type of the expression.
-
-HULK passes the expected type through parentheses and `debug`. In a block, only the last expression receives it. In a conditional, every branch receives it, including `else`. In a `let`, it reaches the body. HULK checks each initializer separately at its declaration. An expected `Int` also reaches the operand of unary minus and both operands of `+`, `-` and `*`.
-
-When an operation requires matching operands, either operand can supply the type of the other. With `i: Int`, the literals in `i + 1`, `1 + i` and `i != 0` all have type `Int`.
-
-```hulk {id=counter-step}
-let i: Int = 3, step = 1 in i + step
-```
-
-HULK fixes the type of each binding at its declaration. The initializer of `step` has no required type, so `step` is a `Number`. The addition is a type error. With `step: Int = 1`, both operands are integers.
-
-## Converting a count
-
-A range needs integer bounds. A count of type `Number` requires an explicit conversion to `Int`. The conversion returns a `Result<Int, ConversionError>`. A result holds either a success value (`Ok`) or an error (`Err`).
-
-```hulk {id=convert-count}
-let n = 3.5 in Int(n)
-```
-
-This returns `{{case.convert-count.1.value}}`. Any finite value with a fractional part gives this error.
-
-```hulk {id=convert-integral}
-Int(3.0)
-```
-
-This returns `{{case.convert-integral.1.value}}`. The conversion succeeds for every finite integer value. Both calls have the same result type.
-
-```hulk {id=convert-nonfinite}
-Int(0 / 0)
-```
-
-The division gives `NaN`. The conversion returns `{{case.convert-nonfinite.1.value}}`, the same error as for either infinity.
-
-```hulk {id=ignored-conversion}
-let ignored = Int(3.5) in print(1)
-```
-
-This prints `1`. Returning `Err` allows evaluation to continue.
-
-```hulk {id=extract-conversion}
-let n = Int(3.5)! in print(n)
-```
-
-On a `Result`, postfix `!` extracts the value inside `Ok` or stops execution with a runtime error on `Err`. Here nothing prints.
-
-HULK determines the type of the operand before applying `!`.
-
-```hulk {id=literal-remainder}
-(5 % 3)!
-```
-
-Both literals default to `Number`, so the remainder is the number `2`. There is nothing to extract. With `let x: Int = 5 in x % 3`, the remainder is `Ok(2)`.
+The result is `{{case.exact-counter.1.value}}`. At this magnitude the gap between consecutive positive binary64 values is already two. HULK’s `Number` includes every integer, so the counter can still advance by one. The same rule applies if we write the initial value as `9007199254740992.0` or bind the increment to a name.
 
 ## Ranges
 
-`range(start, end)` returns a `Range`. It yields consecutive integers starting at `start` and stopping before `end`. The arguments must have type `Int`, so the literals in `range(1, 4)` are integers. The range yields `1`, `2` and `3`. Each traversal starts again at the first bound. If `start >= end`, this two-argument range is empty.
+The counter in the sum visits a sequence we can describe before computing a single term. The expression `range(a, b)` describes the numbers starting at `a` and increasing by one while they remain strictly below `b`. The end is *exclusive*. To include `n` in the sum, we use `n + 1` as the end.
 
-```hulk {id=bound-type}
-let n = 4 in range(1, n)
+```hulk {id=bound}
+let n = 3 in range(1, n + 1)
 ```
 
-HULK rejects the `Number` argument before execution. The declaration `n: Int = 4` gives the bound the required type. For an existing `Number`, `range(1, Int(n)!)` converts the bound explicitly.
+The result has type `Range` and displays as `{{case.bound.1.value}}`. Its three fields are the start, the end and the step. Displaying a range requires only these values, regardless of how many elements it describes.
 
-```hulk {id=let-bound}
-range(0, let x = 1 in 2)
+Each traversal starts afresh at the first bound. A third argument specifies the step. A positive step takes us toward larger values and a negative step toward smaller ones. With a negative step we continue while the value is strictly *above* the end. Thus `range(5, 0, -2)` yields 5, 3 and 1. Both `range(5, 0)` and `range(0, 5, -2)` are empty.
+
+All three arguments have type `Number`. HULK evaluates them once, from left to right, then checks that each is finite and the step is nonzero. Even an empty range must satisfy these requirements.
+
+```hulk {id=zero-step}
+range(debug(3), debug(3), debug(0))
 ```
 
-The upper bound requires an `Int`, so the body of the `let` supplies the integer `2`. The initializer of `x` still defaults to `Number`. The range yields `0` and `1`.
+**Standard error before failure**
+
+```text {id=zero-step-1-stderr}
+{{case.zero-step.1.stderr}}
+```
+
+The call fails at the third argument with `zero_step`. A nonfinite argument takes precedence. In `range(0, 1 / 0, 0)` the division gives `Infinity`, so the call fails at the second argument with `nonfinite_range`.
 
 ## The for expression
 
-A `for` expression evaluates its source once and runs the body once per element, in order. Each iteration introduces a new read-only binding local to the body. Of the types introduced so far, only `Range` supplies elements for a loop. Each element has type `Int`. As with `while`, an unbraced body is a complete expression.
+In `for (x in source) body`, HULK evaluates the source once. Each successive element supplies a fresh, read-only binding for `x` in the body. The next element comes from the traversal itself. We can now write the sum with a single mutable variable.
 
 ```hulk {id=range-sum}
-let mut total: Int = 0 in {
-    for (i in range(1, 4))
+let n = 3, mut total = 0 in {
+    for (i in range(1, n + 1))
         total := total + i;
     total
 }
 ```
 
-The block returns the integer `{{case.range-sum.1.value}}`. The range supplies the successive values of `i`, so the only mutable variable is `total`.
+The assignments return 1, 3 and 6. This time the loop and the block give the same value, `{{case.range-sum.1.value}}`. The distinction between them becomes visible again when the range is empty. The loop returns `()` and the block returns 0.
 
-A `for` with body type `T` has type `T | Unit`. It returns the last body value, or `()` for an empty source.
-
-HULK checks the entire upper bound as an `Int` expression.
-
-```hulk {id=exact-bound}
-for (i in range(9007199254740992, 9007199254740992 + 1))
-    print(i)
-```
-
-The upper bound is the exact integer `9007199254740993`. This prints `{{case.exact-bound.1.stdout}}` once.
-
-## Ranges with a step
-
-The two-argument form uses a step of one. A third `Int` argument sets the step explicitly. A positive step yields values below the upper bound. A negative step yields values above the final bound. If the starting value already fails the test, the range is empty.
-
-A step of zero is invalid. The three-argument call returns `Result<Range, ZeroStep>`. A nonzero step gives `Ok` with the range. The postfix `!` extracts the range on success and stops execution on failure.
+Each element of a range has type `Number`. The source is evaluated before the loop variable comes into scope. An outer variable with the same name can therefore supply a bound.
 
 ```hulk {id=range-shadow}
-let i: Int = 5, odds = range(i, 0, -2)! in {
-    for (i in odds) print(i);
-    print(i);
+let i = 5 in {
+    for (i in range(i, 0, -2)) print(i);
+    print(i)
 }
 ```
 
-**Output**
+**Standard output**
 
 ```text {id=range-shadow-1-stdout}
 {{case.range-shadow.1.stdout}}
 ```
 
-The final `print` uses the outer binding of `i`.
+The first three lines come from the successive bindings of the inner `i`. The last line comes from the outer `i`, which has kept its value throughout.
 
-```hulk {id=range-validation}
-let a: Int = 3, b: Int = 3, step: Int = 0 in
-    range(debug(a), debug(b), debug(step))
-```
+## Fractional steps and rounding
 
-HULK evaluates the arguments once, from left to right, then checks the step. The three traces are `a = 3`, `b = 3` and `step = 0`. The call returns `{{case.range-validation.1.value}}` even when the bounds are equal. Without `!`, this error is an ordinary result.
+For integer bounds and an integer step, we can reproduce a range with a `while` that adds the step after each iteration. With a fractional step, that substitution can change how many times the body runs.
 
-## Displaying ranges and results
-
-`print`, `@`, `@@` and `debug` show a range as `Range(start, end, step)`, even when it is empty. They show the three values without traversing the range. A result wraps the printed value in `Ok(...)` or the error name in `Err(...)`.
-
-```hulk {id=show-ranges}
-{
-    debug(range(1, 4));
-    print(range(5, 0, -2) @@ range(1, 4, 0));
+```hulk {id=indexed-count}
+let mut count = 0 in {
+    for (x in range(0, 1, 0.1))
+        count := count + 1;
+    count
 }
 ```
 
-The trace is `{{case.show-ranges.1.stderr}}`. The program prints
+This returns `{{case.indexed-count.1.value}}`. Now use a variable to hold the next value of `x`.
 
-```text {id=show-ranges-1-stdout}
-{{case.show-ranges.1.stdout}}
+```hulk {id=added-count}
+let mut count = 0, mut x = 0 in {
+    while (x < 1) {
+        count := count + 1;
+        x := x + 0.1;
+    };
+    count
+}
 ```
+
+This returns `{{case.added-count.1.value}}`. The difference comes from what each loop remembers between iterations.
+
+Both start with the same step. A finite binary fraction can be written as an integer divided by a power of two. One tenth cannot, because its reduced denominator contains a factor of five. The nearest binary64 value is slightly larger than one tenth. HULK prints it as `0.1` because reading that short decimal recovers the stored value.
+
+The `while` keeps the result of the previous addition. Each addition rounds, and the next addition starts from that rounded result. After ten additions, `x` is still just below 1. The test succeeds once more.
+
+A range keeps an exact integer index `k`, starting at zero. For start `a` and step `s`, the candidate at index `k` is the result of rounding the exact value of `a + k·s` once. In particular, the product has no separate rounding step. At index 10 the exact product is just above 1 and rounds to 1. That candidate fails the test.
+
+| Index | Repeated addition | Range candidate |
+| --- | --- | --- |
+| 0 | 0 | 0 |
+| 5 | 0.5 | 0.5 |
+| 6 | 0.6 | 0.6000000000000001 |
+| 9 | 0.8999999999999999 | 0.9 |
+| 10 | 0.9999999999999999 | 1 |
+
+The last row shows the first candidate the range excludes. The `while` still has one more addition to perform.
+
+A small enough increment can even round away completely. At `9007199254740992`, adding `0.5` gives a value halfway between two representable integers. The tie goes to the even integer, so the result equals the starting value. Repeating that assignment would leave the counter there indefinitely.
+
+```hulk {id=repeated-value}
+let a = 9007199254740992 in
+    for (x in range(a, a + 2, 0.5)) print(x)
+```
+
+**Standard output**
+
+```text {id=repeated-value-1-stdout}
+{{case.repeated-value.1.stdout}}
+```
+
+The first line is the starting value. The first half step rounds back to `a`. At index 2 the two half steps give exactly one, so the range yields `a + 1`. At index 3 the tie rounds to `a + 2`, the excluded end. The index advances even when the displayed value repeats. Appendix D proves that every valid range has finitely many elements.
 
 ## Nested loops
 
-The source of an inner loop can depend on the current value of the outer variable.
+A loop body can itself be a loop. The inner loop evaluates its source each time the outer loop enters its body. We can use that fact to enumerate every unordered pair of distinct integers from 1 through 3 exactly once. Choose the larger member `i` first, then choose `j` from the integers below it.
 
 ```hulk {id=range-pairs}
 for (i in range(1, 4))
     for (j in range(1, i))
-        print(i @@ j);
+        print(i @@ j)
 ```
 
-**Output**
+**Standard output**
 
 ```text {id=range-pairs-1-stdout}
 {{case.range-pairs.1.stdout}}
 ```
 
-HULK evaluates `range(1, i)` once per outer iteration. The first range is empty. The next two yield one and two elements respectively.
+When `i` is 1, the inner range is empty. When `i` is 2, it contains only 1. When `i` is 3, it contains 1 and 2. Each pair has a unique larger member, so no pair can appear in two different outer iterations.
 
-## Integer division and Euclid’s algorithm
+## Euclid’s algorithm
 
-Euclid’s algorithm finds the greatest common divisor of 150 and 100. Each iteration replaces `(x, y)` with `(y, x % y)`. When `y` reaches zero, `x` holds the greatest common divisor.
+A range is useful when we can describe the values to visit in advance. In Euclid’s algorithm, each division tells us which division to perform next.
+
+We want the greatest common divisor of two positive integers `x` and `y`. Write `x = qy + r`, where `q` is the integer quotient and `r` is the remainder `x % y`. Any common divisor of `x` and `y` divides `x - qy`, so it divides `r`. Conversely, any common divisor of `y` and `r` divides `qy + r`, so it divides `x`.
+
+We can therefore replace the pair `(x, y)` with `(y, r)` and keep exactly the same common divisors. The set of common divisors is our loop invariant.
+
+There are other ways to preserve that set. We could exchange the two numbers at every step and go on forever. The advantage of taking the remainder is that `0 <= r < y`. Each step makes the second nonnegative integer strictly smaller. Once it reaches zero, every divisor of the first integer also divides zero, so the first integer is the answer.
 
 ```hulk {id=gcd}
-let mut x: Int = 150, mut y: Int = 100 in {
+let mut x = 150, mut y = 100 in {
     while (y != 0) {
-        let r = (x % y)! in {
+        let r = x % y in {
             x := y;
             y := r;
         }
@@ -277,8 +232,10 @@ let mut x: Int = 150, mut y: Int = 100 in {
 }
 ```
 
-For `Int` operands, `div(x, y)` and `x % y` return `Result<Int, DivisionByZero>`. A zero divisor gives `Err(DivisionByZero)`. Otherwise the quotient truncates toward zero. The remainder has the sign of the dividend when nonzero. Here the loop tests `y != 0` before each remainder, so extraction always succeeds.
+The `let` saves the remainder while both operands still have their old values. Assigning `x := y` first would make the next remainder `y % y`, which is always zero here.
 
-Each iteration binds `r` to the remainder before overwriting `x`. The successive pairs are `(150, 100)`, `(100, 50)` and `(50, 0)`. The loop returns `0` and the outer block returns `{{case.gcd.1.value}}`, giving the ratio 3:2.
+The successive pairs are `(150, 100)`, `(100, 50)` and `(50, 0)`. The last assignment returns 0. The block returns `{{case.gcd.1.value}}`. Dividing the original numbers by their greatest common divisor reduces the ratio 150:100 to 3:2.
 
-With `y = 0` initially, the block returns `150` without evaluating `x % y`.
+The proof used the fact that the inputs are positive integers. The type `Number` also admits fractions, infinities and `NaN`. For a number `x`, the test `x % 1 == 0` checks that it is a finite integer. The additional test `x > 0` restricts it to the domain of the proof.
+
+To reduce the ratio 150:100:75, we can first compute the greatest common divisor of 150 and 100, then repeat the same calculation with the result and 75. In the next chapter we give the calculation a name so we can use it twice.

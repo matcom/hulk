@@ -1,6 +1,7 @@
 # Programming HULK · Reference compiler
 
 Run these commands from the repository root with Rust 2024 edition support.
+See the [shared numeric crate](../number/README.md) for native build prerequisites.
 This crate is independent of the legacy compiler course and BANNER.
 
 ```bash
@@ -45,7 +46,7 @@ For a file named `example.hulk` containing just `2`, the result is
       },
       "type": "Number",
       "kind": "number",
-      "value": 2.0,
+      "value": {"integer":"2"},
       "children": []
     }
   }
@@ -67,15 +68,15 @@ Lines and Unicode scalar columns start at one. LF starts a new line.
 
 | Kind | Meaning |
 | --- | --- |
-| `number`, `text`, `boolean` | `value` holds a binary64 number, decoded string or Boolean. Literal overflow is encoded as the string `"Infinity"`. |
-| `int` | `value` is a decimal string so a JSON reader can preserve every digit. |
+| `number` | `value` uses the canonical Appendix D payload, e.g. `{"integer":"9007199254740993"}` or `{"binary64":"3fe0000000000000"}` for 0.5. The source span preserves the spelling. |
+| `text`, `boolean` | `value` holds a decoded string or Boolean. |
 | `unit`, `group`, `block` | The sole Unit value, one parenthesized expression, or a sequence of zero or more expressions. |
-| `negate`, `add`, `subtract`, `multiply`, `divide`, `remainder`, `power` | The operand types select Number or exact Int arithmetic. Integer remainder yields a checked result. Negation has one child, the others two. |
+| `negate`, `add`, `subtract`, `multiply`, `divide`, `remainder`, `power` | Operands and result have type Number. Negation has one child, the others two. |
 | `concat`, `concat_space` | Join two printed forms with zero or one space. |
 | `equal`, `not_equal`, `less`, `less_equal`, `greater`, `greater_equal` | Two operands of the same comparable type, returning Boolean. |
-| `call` | `builtin.name` is `print`, `debug`, `readLine`, `Number`, `Int`, `div` or `range`. Arguments appear as children in source order. For debug, `builtin.expression` preserves the argument's spelling with comments and whitespace collapsed. |
+| `call` | `builtin.name` is `print`, `debug`, `readLine` or `range`. Arguments appear as children in source order. For debug, `builtin.expression` preserves the argument's spelling with comments and whitespace collapsed. |
 | `invoke` | A user function. `name` gives the spelling and `function` indexes `program.functions`. The children are the arguments in evaluation order. |
-| `extract` | One Option or Result child yields its success value or fails at the operator. `expression` is the normalized source of the extraction. |
+| `extract` | One Option child yields its success value or fails at the operator. `expression` is the normalized source of the extraction. |
 | `let` | Sequential `bind` children followed by the body. The body determines the result. |
 | `bind` | One initializer. The new `name`, `slot`, `mutable` flag and optional `annotation` apply after the initializer. If present, `replaces` identifies the previous slot hidden in this same binding list. Release it after evaluating the initializer. Outer slots remain live. |
 | `variable` | The resolved `name`, lexical `slot` and `mutable` flag. Slots count from zero and can be reused after a scope ends. |
@@ -83,12 +84,11 @@ Lines and Unicode scalar columns start at one. LF starts a new line.
 | `not`, `and`, `or` | Boolean negation, short-circuit conjunction and disjunction. |
 | `conditional` | Alternating conditions and branch bodies followed by the fallback. Stop at the first true condition. |
 | `while` | A Boolean condition followed by the body. Test before each iteration. |
-| `for` | The Range source followed by the body. Evaluate the source once before introducing the read-only Int `name` at `slot`. The `binding` span locates the name. |
+| `for` | The Range source followed by the body. Evaluate the source once before introducing the read-only Number `name` at `slot`. The `binding` span locates the name. |
 
 The checker visits every branch. Inferred unions are flat, with duplicates
 removed. The JSON type string lists their members in the order Number,
-Int, String, Boolean, Unit, Option<String>, Range, then checked results for
-conversion, division and stepped ranges, separated by ` | `. A variable can
+String, Boolean, Unit, Option<String> and Range, separated by ` | `. A variable can
 receive a value only if its type admits every possible source type.
 A comparison requires a valid comparison for every possible operand pair.
 
@@ -144,8 +144,9 @@ including unused ones. Names within the file are unique among functions,
 and `print` and `debug` are reserved. Each parameter list has distinct names.
 
 The checker collects constraints across each body and its declared result.
-For example, `function f(x) => x + 1;` needs an annotation, while
-`function f(x): Int => x + 1;` fixes both operands at Int. Recursive
+For example, addition in `function f(x) => x + 1;` constrains both the
+parameter and result to Number. The declaration `function f(x) => x;`
+still needs an annotation. Recursive
 results start with the known alternatives. A worklist revisits callers
 when a signature changes until each union stops growing. A cycle with no
 result information needs an annotation. Each call checks a fixed signature.
@@ -154,32 +155,37 @@ An unannotated binding fixes its initializer independently of later uses.
 Arguments run once from left to right in the caller. Only after all succeed
 does the evaluator install a fresh frame. An extraction can fail at its
 own `!` inside any function, preserving earlier effects. The interpreter
-uses `stacker` to grow the native stack and reports `stack_limit` beyond
+uses `stacker` to grow the native stack and reports `tool[stack_limit]` beyond
 16,384 active expression evaluations, including pending non-tail work.
 This resource limit is independent of the static tree height.
 
 Expression height is limited to 96 nodes. Use parentheses around
 nested comparisons. The call `readLine()` returns the concrete `Option<String>`. Two options compare
 equal with `==` if both are EOF or both contain the same string. An empty
-line differs from EOF. `!=` negates equality. Only Number, Int and String
+line differs from EOF. `!=` negates equality. Only Number and String
 support ordering. Extract the line with `!` before printing, debugging or
 concatenating it. Extraction uses Rust Option directly and reports
 `empty_option` at EOF.
 
-Local, parameter and result annotations support Number, Int, String, Boolean, Unit and Range.
-The compiler infers option, result and union types. It resolves integer
-literal contexts before checking the tree. It reads exact digits from the
-source token. A later use cannot change a binding's inferred type.
-The postfix extraction operator leaves its operand's type unchanged
-during inference. It reports `failed_result` on an Err at runtime.
+Local, parameter and result annotations support Number, String, Boolean,
+Unit and Range. The compiler also infers options and unions. General Option
+and Result declarations are outside this subset.
 
-The exact integer operations use arbitrary precision. A range stores three
-integers and each traversal keeps its own current value. The evaluator
-discards the preceding iteration's result before running the next body.
-Both loops return Unit if the body never runs. The supported result types
-are `Result<Int, ConversionError>`, `Result<Int, DivisionByZero>` and
-`Result<Range, ZeroStep>`. See [Loops](../spec/chapters/03-loops.md)
-for the operator, conversion and display rules.
+The interpreter uses [Appendix D](../spec/appendices/numbers.md) for
+literal parsing, arithmetic, comparison, display and range traversal.
+Every numeral has type Number. The integer budget is 1,048,576 bits.
+Exceeding it during compilation or execution reports `tool[resource_limit]`
+and exits 1. The book adapter exits unsuccessfully in that case, so the
+checker cannot mistake resource exhaustion for a language failure.
+
+Both forms of `range` return Range directly. After all arguments evaluate,
+the first nonfinite argument fails with `nonfinite_range`. Otherwise either
+sign of zero as a step fails with `zero_step`. The diagnostic spans the
+offending argument. Each traversal starts at index zero and rounds each
+subsequent candidate once from the original start, exact index and step.
+The evaluator discards the preceding iteration's result before running
+the next body. Both loops return Unit if the body never runs.
+See [Loops](../spec/chapters/03-loops.md) for examples.
 
 The Rust library shares immutable text in `Value::Text` and `Value::Line`
 using `Arc<String>`. Reads share the payload, and reassignment replaces only

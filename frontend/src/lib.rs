@@ -20,6 +20,15 @@ pub struct Error {
 }
 
 impl Error {
+    fn resource_limit(offset: usize) -> Self {
+        Self {
+            offset,
+            end: None,
+            phase: "tool",
+            code: "resource_limit",
+        }
+    }
+
     fn core(offset: usize, code: &'static str) -> Self {
         Self {
             offset,

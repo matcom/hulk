@@ -14,12 +14,12 @@ pub(crate) fn name_continuation(c: char) -> bool {
     c == '_' || letter(c) || get_general_category(c) == GeneralCategory::DecimalNumber
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 pub struct Tokens {
     pub tokens: Vec<Token>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 pub struct Token {
     pub kind: Kind,
     pub lexeme: String,
@@ -40,12 +40,29 @@ pub enum Kind {
     Eof,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(untagged)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum Literal {
     Number { digits: String },
     Text(String),
     Boolean(bool),
+}
+
+// Keep the spelling until type checking, including on early phase imports.
+fn after_numeral(text: &str) -> Option<&str> {
+    let digits = |s: &str| {
+        let n = s.bytes().take_while(u8::is_ascii_digit).count();
+        (n > 0).then_some(n)
+    };
+    let mut rest = &text[digits(text)?..];
+    if let Some(after) = rest.strip_prefix('.') {
+        rest = &after[digits(after)?..];
+    }
+    if let Some(after) = rest.strip_prefix(['e', 'E']) {
+        let after = after.strip_prefix(['+', '-']).unwrap_or(after);
+        rest = &after[digits(after)?..];
+    }
+    Some(rest)
 }
 
 pub fn tokens(source: &str) -> Result<Tokens> {
@@ -63,21 +80,7 @@ pub fn tokens(source: &str) -> Result<Tokens> {
             c if c.is_whitespace() => continue,
             c if letter(c) => rest = rest.trim_start_matches(name_continuation),
             '0'..='9' => {
-                let digits = |x: char| x.is_ascii_digit();
-                rest = rest.trim_start_matches(digits);
-                if let Some(after) = rest.strip_prefix('.') {
-                    if !after.starts_with(digits) {
-                        return Err(Error::lex(offset, "invalid_number"));
-                    }
-                    rest = after.trim_start_matches(digits);
-                }
-                if let Some(after) = rest.strip_prefix(['e', 'E']) {
-                    let after = after.strip_prefix(['+', '-']).unwrap_or(after);
-                    if !after.starts_with(digits) {
-                        return Err(Error::lex(offset, "invalid_number"));
-                    }
-                    rest = after.trim_start_matches(digits);
-                }
+                rest = after_numeral(start).ok_or_else(|| Error::lex(offset, "invalid_number"))?;
             }
             '"' => {
                 let mut chars = rest.char_indices();

@@ -27,10 +27,13 @@ fn program(e: Expr) -> Program {
     Program::with_prelude(
         e,
         vec![
-            ("x80".into(), Constant::Number(80.0)),
-            ("x91".into(), Constant::Number(91.0)),
-            ("zero".into(), Constant::Number(0.0)),
-            ("negzero".into(), Constant::Number(-0.0)),
+            ("x80".into(), Constant::Number(80.into())),
+            ("x91".into(), Constant::Number(91.into())),
+            ("zero".into(), Constant::Number(0.into())),
+            (
+                "negzero".into(),
+                Constant::Number(-hulk_number::Number::from(0)),
+            ),
             ("label".into(), Constant::Text("80 + 91 = ".into())),
         ],
     )
@@ -55,7 +58,7 @@ fn debug_returns_the_sum_and_bind_changes_the_result_type() {
     let mut output = vec![];
     assert!(matches!(
         p.execute(&mut std::io::empty(), &mut output, &mut error),
-        Ok(Value::Number(171.0))
+        Ok(Value::Number(x)) if x == 171.into()
     ));
     assert_eq!(error, b"80 + 91 = 171\n");
     assert!(output.is_empty());
@@ -171,7 +174,7 @@ fn opaque_types_and_linkage_are_checked() {
             .is_err()
     );
     assert!(
-        Program::with_prelude(r("add"), vec![("add".into(), Constant::Number(1.0))])
+        Program::with_prelude(r("add"), vec![("add".into(), Constant::Number(1.into()))])
             .check()
             .is_err()
     );
@@ -195,10 +198,32 @@ fn native_arithmetic() {
         );
     }
     let pow = r("pow").call(vec![r("x80"), r("zero")]);
-    assert!(matches!(program(pow).evaluate(), Ok(Value::Number(1.0))));
+    assert!(matches!(program(pow).evaluate(), Ok(Value::Number(x)) if x == 1.into()));
     let nan = || r("div").call(vec![r("zero"), r("zero")]);
     assert!(matches!(
         program(r("eqNumber").call(vec![nan(), nan()])).evaluate(),
         Ok(Value::Tag("False", _))
+    ));
+}
+
+#[test]
+fn exact_native_result_and_budget_exhaustion() {
+    let power = |exponent: i32| {
+        let expr = r("pow").call(vec![r("base"), r("exponent")]);
+        Program::with_prelude(
+            pure(num(), expr),
+            vec![
+                ("base".into(), Constant::Number(2.into())),
+                ("exponent".into(), Constant::Number(exponent.into())),
+            ],
+        )
+    };
+    assert!(
+        matches!(power(100).execute(&mut std::io::empty(),&mut vec![],&mut vec![]),
+        Ok(Value::Number(n)) if n.to_string() == "1.267650600228229401496703205376e30")
+    );
+    assert!(matches!(
+        power(hulk_number::MAX_INTEGER_BITS).evaluate(),
+        Err(ExecutionError::Numeric(hulk_number::Error::ResourceLimit))
     ));
 }

@@ -6,7 +6,7 @@ mod lexer;
 mod parser;
 
 pub use check::{Expected, Operand, OperandError, Program, Type};
-pub use eval::{Failure, Interval, Value, run};
+pub use eval::{Value, run};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -53,6 +53,10 @@ impl std::fmt::Display for Diagnostic {
 impl std::error::Error for Diagnostic {}
 
 impl Span {
+    fn resource_limit(self, error: hulk_number::Error) -> Diagnostic {
+        self.error("tool", "resource_limit", error.to_string())
+    }
+
     fn error(
         self,
         phase: &'static str,

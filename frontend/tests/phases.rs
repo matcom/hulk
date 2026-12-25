@@ -189,23 +189,256 @@ fn execution_uses_saved_action_and_preserves_writes_on_failure() -> Result {
 }
 
 #[test]
-fn binary64_round_trips() -> Result {
-    let case = Case::new();
-    for source in ["-0", "1e999", "1/-0", "0/0", "1e-310"] {
-        let direct = case.run("compile", source, "execute", "", 0)?;
-        let bits = direct["result"]["value"]["values"][0]["Number"]
-            .as_str()
-            .ok_or("missing bits")?;
-        assert_eq!(bits.len(), 16);
-        if source == "-0" {
-            assert_eq!(bits, "8000000000000000");
+fn numeric_documents_preserve_spelling_types_and_exact_values() -> Result {
+    let c = Case::new();
+    let spelling = "09.007199254740993E+15";
+    let source = format!("let x: Number = ({spelling}) in {{readLine(); x}}");
+    let payload = json!({"integer":"9007199254740993"});
+    for (phase, path) in [
+        ("typecheck", "/result/nodes/0/kind/operation/Number"),
+        ("lower", "/result/constants/0/1/Number"),
+        ("corecheck", "/result/core/constants/0/1/Number"),
+        ("evaluate", "/result/action/values/0/Number"),
+    ] {
+        let mut saved = c.run("compile", &source, phase, "", 0)?;
+        assert_eq!(saved["version"], 8);
+        assert_eq!(saved.pointer(path), Some(&payload));
+        for bad in [
+            json!("4340000000000000"),
+            json!(9007199254740993u64),
+            json!({"integer":"-0"}),
+            json!({"integer":"01"}),
+            json!({"integer":"+1"}),
+            json!({"integer":"1","binary64":"8000000000000000"}),
+            json!({"binary64":"0000000000000000"}),
+            json!({"binary64":"3ff0000000000000"}),
+            json!({"binary64":"7FF0000000000000"}),
+            json!({"binary64":"7ff8000000000001"}),
+        ] {
+            *saved.pointer_mut(path).ok_or("numeric payload")? = bad;
+            c.reject(&saved)?;
         }
-        for phase in ["typecheck", "lower", "evaluate"] {
-            let saved = case.run("compile", source, phase, "", 0)?;
+    }
+    for (phase, path) in [
+        ("lexer", "/result/tokens/6/value"),
+        ("parser", "/result/nodes/0/kind/Literal"),
+        ("resolve", "/result/nodes/0/kind/Literal"),
+    ] {
+        let mut saved = c.run("compile", &source, phase, "", 0)?;
+        let value = saved.pointer_mut(path).ok_or("literal")?;
+        assert_eq!(value["digits"], spelling);
+        value["digits"] = json!("2");
+        c.reject(&saved)?;
+    }
+    let doc = replay(&source, "a\nextra", "execute", 0)?;
+    assert_eq!(doc["result"]["stdin"], "a\n");
+    assert_eq!(doc["result"]["source_type"], "Number");
+    assert_eq!(doc["result"]["concrete_type"], "Number");
+    assert_eq!(doc["result"]["value"]["values"][0]["Number"], payload);
+    Ok(())
+}
+
+#[test]
+fn imported_numerals_require_complete_source_tokens_before_io() -> Result {
+    let c = Case::new();
+    for (spelling, offset, part) in [
+        ("23", 0, "2"),
+        ("1.5", 0, "1"),
+        ("1e5", 0, "1"),
+        ("23", 1, "3"),
+    ] {
+        let source = format!("{{print({spelling});readLine()}}");
+        let start = source.find(spelling).ok_or("missing numeral")? + offset;
+        let span = json!([start, start + part.len()]);
+        for phase in ["lexer", "parser", "resolve", "typecheck"] {
+            let mut doc = c.run("compile", &source, phase, "", 0)?;
+            if phase == "lexer" {
+                let token = &mut doc["result"]["tokens"][3];
+                assert_eq!(token["lexeme"], spelling);
+                token["span"] = span.clone();
+                token["lexeme"] = json!(part);
+                token["value"]["digits"] = json!(part);
+            } else {
+                let node = &mut doc["result"]["nodes"][0];
+                node["site"] = span.clone();
+                if phase == "typecheck" {
+                    node["kind"]["operation"]["Number"] = json!({"integer":part});
+                } else {
+                    node["kind"]["Literal"]["digits"] = json!(part);
+                }
+            }
+            c.reject(&doc)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn numeric_sites_survive_grouping_and_cannot_disappear() -> Result {
+    let c = Case::new();
+    let source = "{print((23));readLine()}";
+    for phase in ["parser", "resolve"] {
+        let mut doc = c.run("compile", source, phase, "", 0)?;
+        doc["result"]["nodes"][0]["kind"]["Literal"] = json!(true);
+        c.reject(&doc)?;
+    }
+    let source = "{print(\"é23\"); // 42\n let x9 = (23) in x9 + (1e2)}";
+    let doc = replay(source, "", "execute", 0)?;
+    assert_eq!(
+        doc["result"]["value"]["values"][0]["Number"],
+        json!({"integer":"123"})
+    );
+    Ok(())
+}
+
+#[test]
+fn imported_infix_operations_match_whole_tokens_before_io() -> Result {
+    let c = Case::new();
+    for phase in ["parser", "resolve", "typecheck"] {
+        for (expr, op, replacement, site) in [
+            ("3+2", "*", json!({"Arithmetic":"mul"}), [8, 9]),
+            (
+                "3>=2",
+                ">",
+                json!({"Compare":{"operator":">","operand":"Number"}}),
+                [8, 9],
+            ),
+            (
+                "3==2",
+                "!=",
+                json!({"Compare":{"operator":"!=","operand":"Number"}}),
+                [8, 10],
+            ),
+            ("3@@2", "@", json!({"Concat":{"space":false}}), [8, 9]),
+        ] {
+            let source = format!("{{print({expr});readLine()}}");
+            let mut doc = c.run("compile", &source, phase, "", 0)?;
+            let node = &mut doc["result"]["nodes"][2];
+            node["site"] = json!(site);
+            if phase == "typecheck" {
+                node["kind"]["operation"] = replacement;
+            } else {
+                node["kind"]["Binary"] = json!(op);
+            }
+            c.reject(&doc)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn imported_negation_requires_its_own_prefix_token() -> Result {
+    let c = Case::new();
+    for phase in ["parser", "resolve", "typecheck"] {
+        let mut doc = c.run("compile", "{print(0);readLine()}", phase, "", 0)?;
+        let nodes = doc["result"]["nodes"].as_array_mut().ok_or("nodes")?;
+        let kind = if phase == "typecheck" {
+            json!({"ty":"Number","operation":"Neg"})
+        } else {
+            json!("Neg")
+        };
+        nodes.insert(
+            1,
+            json!({"site":[7,7],"span":[7,8],"children":[0],"kind":kind}),
+        );
+        nodes[2]["children"] = json!([1]);
+        nodes[4]["children"] = json!([2, 3]);
+        c.reject(&doc)?;
+
+        let mut doc = c.run("compile", "{print(-0);readLine()}", phase, "", 0)?;
+        doc["source"]["text"] = json!("{print( 0);readLine()}");
+        c.reject(&doc)?;
+        let mut doc = c.run("compile", "{print( 0);readLine()}", phase, "", 0)?;
+        doc["source"]["text"] = json!("{print(-0);readLine()}");
+        c.reject(&doc)?;
+    }
+    let obs = replay(
+        "{print((-(-0)) + 2 * -3);readLine()}",
+        "abc\n",
+        "execute",
+        0,
+    )?;
+    assert_eq!(obs["result"]["stdout"], "-6\n");
+    Ok(())
+}
+
+#[test]
+fn only_computed_zero_can_be_negative() -> Result {
+    let c = Case::new();
+    let mut typed = c.run("compile", "0e400", "typecheck", "", 0)?;
+    let negative = json!({"binary64":"8000000000000000"});
+    typed["result"]["nodes"][0]["kind"]["operation"]["Number"] = negative.clone();
+    c.reject(&typed)?;
+
+    // Change just the capture. Re-evaluating the entry would give +Infinity.
+    let mut pending = c.run(
+        "compile",
+        "let x = 0 in {readLine(); 1/x}",
+        "evaluate",
+        "",
+        0,
+    )?;
+    let capture = &mut pending["result"]["action"]["values"][0]["Number"];
+    assert_eq!(*capture, json!({"integer":"0"}));
+    *capture = negative;
+    let obs = c.run("resume", &pending.to_string(), "execute", "a\n", 0)?;
+    assert_eq!(
+        obs["result"]["value"]["values"][0]["Number"],
+        json!({"binary64":"fff0000000000000"})
+    );
+    Ok(())
+}
+
+#[test]
+fn arithmetic_survives_suspension() -> Result {
+    for (expr, payload, display) in [
+        ("-0e400", json!({"binary64":"8000000000000000"}), "-0"),
+        ("0e400", json!({"integer":"0"}), "0"),
+        ("1/-0", json!({"binary64":"fff0000000000000"}), "-Infinity"),
+        ("1/0", json!({"binary64":"7ff0000000000000"}), "Infinity"),
+        ("0/0", json!({"binary64":"7ff8000000000000"}), "NaN"),
+        ("5e-324", json!({"binary64":"0000000000000001"}), "5e-324"),
+        (
+            "1e999",
+            json!({"integer":format!("1{}", "0".repeat(999))}),
+            "1e999",
+        ),
+        (
+            "-9007199254740993",
+            json!({"integer":"-9007199254740993"}),
+            "-9007199254740993",
+        ),
+    ] {
+        let source = format!("let x = {expr} in {{readLine(); debug(x)}}");
+        let doc = replay(&source, "line\n", "execute", 0)?;
+        let obs = &doc["result"];
+        assert_eq!(obs["stderr"], format!("x = {display}\n"));
+        assert_eq!(obs["value"]["values"][0]["Number"], payload);
+    }
+    Ok(())
+}
+
+#[test]
+fn resource_limits_are_tool_errors_before_and_after_a_write() -> Result {
+    let c = Case::new();
+    for (source, output) in [
+        ("1e400000", ""),
+        ("2^1048576", ""),
+        ("{print(1);2^1048576}", "1\n"),
+    ] {
+        fs::write(&c.0, source)?;
+        for args in [vec!["run"], vec!["compile", "--until", "execute"]] {
+            let out = Command::new(env!("CARGO_BIN_EXE_hulk"))
+                .arg(args[0])
+                .arg(&c.0)
+                .args(&args[1..])
+                .output()?;
+            assert_eq!(out.status.code(), Some(1));
             assert_eq!(
-                direct,
-                case.run("resume", &saved.to_string(), "execute", "", 0)?
+                out.stdout,
+                if args[0] == "run" { output } else { "" }.as_bytes()
             );
+            assert!(String::from_utf8_lossy(&out.stderr).contains("tool resource_limit"));
         }
     }
     Ok(())
@@ -507,8 +740,8 @@ fn annotation_types_and_prelude_calls() -> Result {
     assert_eq!(doc["result"]["stdout"], "ok\n");
     assert_eq!(doc["result"]["stderr"], "b = true\n");
     let mut old = c.run("compile", src, "lexer", "", 0)?;
-    assert_eq!(old["version"], 5);
-    old["version"] = json!(4);
+    assert_eq!(old["version"], 8);
+    old["version"] = json!(7);
     c.reject(&old)
 }
 
@@ -525,7 +758,7 @@ fn binding_depth_is_checked_before_lowering() -> Result {
             let doc = c.run("resume", &parsed.to_string(), "execute", "", 0)?;
             assert_eq!(
                 doc["result"]["value"]["values"][0]["Number"],
-                "3ff0000000000000"
+                json!({"integer":"1"})
             );
         }
     }
@@ -830,6 +1063,11 @@ fn published_programs_replay_through_success_or_first_failure() -> Result {
             include_str!("../../spec/examples/02-variables-and-conditionals.json"),
             [13, 2, 0],
         ),
+        (
+            include_str!("../../spec/chapters/03-loops.md"),
+            include_str!("../../spec/examples/03-loops.json"),
+            [12, 2, 1],
+        ),
     ] {
         let cases: Value = serde_json::from_str(registry)?;
         let mut counts = [0; 3];
@@ -1020,4 +1258,513 @@ fn saved_assignments_require_a_bare_destination() -> Result {
     nodes[2]["span"] = json!([15, 18]);
     nodes[4]["span"][0] = json!(15);
     c.reject(&doc)
+}
+
+#[test]
+fn while_body_extends_to_the_end_of_an_expression() -> Result {
+    let empty = replay("while (false) 8 / 2", "", "execute", 0)?;
+    assert_eq!(empty["result"]["source_type"], "Number | Unit");
+    assert_eq!(empty["result"]["concrete_type"], "Unit");
+    let unit = replay("while (false) print(readLine()!)", "", "execute", 0)?;
+    assert_eq!(unit["result"]["source_type"], "Unit");
+    assert_eq!(unit["result"]["stdout"], "");
+    for (source, site) in [
+        ("(while (false) 8) / 2", "/"),
+        ("while (false) print(0) / 2", "/"),
+        ("while (true) 0 + false", "+"),
+        ("while ((debug(\"é\"))) 1", "(debug(\"é\"))"),
+        ("while (if (true) true else 1) ()", "if (true) true else 1"),
+    ] {
+        let start = source.find(site).ok_or("missing site")?;
+        let doc = replay(source, "", "typecheck", 1)?;
+        assert_eq!(doc["diagnostics"][0]["code"], "operand_type");
+        assert_eq!(
+            doc["diagnostics"][0]["span"],
+            json!([start, start + site.len()])
+        );
+    }
+    let unknown = replay("while (false) missing", "", "resolve", 1)?;
+    assert_eq!(unknown["diagnostics"][0]["code"], "unknown_name");
+    Ok(())
+}
+
+#[test]
+fn while_retests_after_success_and_forwards_the_final_test() -> Result {
+    let src = r#"let mut i=0, mut total=10, n=2 in {
+        print(while ({i:=i+1; i<=n & debug(readLine()!)=="go"}) {
+            total:=total+i; print(total); readLine()!
+        });
+        print(i); total
+    }"#;
+    let ok = replay(src, "go\na\ngo\r\nb\nextra\n", "execute", 0)?;
+    assert_eq!(ok["result"]["stdin"], "go\na\ngo\r\nb\n");
+    assert_eq!(ok["result"]["stdout"], "11\n13\nb\n3\n");
+    assert_eq!(ok["result"]["stderr"], "readLine()! = \"go\"\n".repeat(2));
+    assert_eq!(
+        ok["result"]["value"]["values"][0]["Number"]["integer"],
+        "13"
+    );
+
+    for (input, site, output, traces) in [
+        ("go\na\n", src.find('!'), "11\n", 1),
+        ("go\na\ngo\n", src.rfind('!'), "11\n13\n", 2),
+    ] {
+        let at = site.ok_or("missing extraction")?;
+        let doc = replay(src, input, "execute", 1)?;
+        assert_eq!(doc["diagnostics"][0]["span"], json!([at, at + 1]));
+        assert_eq!(doc["result"]["stdin"], input);
+        assert_eq!(doc["result"]["stdout"], output);
+        assert_eq!(
+            doc["result"]["stderr"],
+            "readLine()! = \"go\"\n".repeat(traces)
+        );
+        assert!(doc["result"]["value"].is_null());
+    }
+    Ok(())
+}
+
+#[test]
+fn nested_while_widens_once_and_restores_shadowed_locals() -> Result {
+    let src = r#"let mut i=0 in while (i<2) {
+        i:=i+1;
+        let mut i=i in while (i>0)
+            if ((i:=i-1)==0) readLine()! else i
+    }"#;
+    let doc = replay(src, "a\nb\n", "execute", 0)?;
+    assert_eq!(doc["result"]["source_type"], "Number | String | Unit");
+    assert_eq!(doc["result"]["concrete_type"], "String");
+    assert_eq!(doc["result"]["value"]["values"][0]["Text"], "b");
+    Ok(())
+}
+
+#[test]
+fn while_import_requires_a_complete_body_before_io() -> Result {
+    let c = Case::new();
+    let src = r#"while (readLine()! == "go") ()"#;
+    let start = src.len() - 2;
+    for phase in ["parser", "resolve", "typecheck"] {
+        let saved = c.run("compile", src, phase, "", 0)?;
+        for end in [start, start + 1] {
+            let mut doc = saved.clone();
+            let nodes = doc["result"]["nodes"].as_array_mut().ok_or("nodes")?;
+            let root = nodes.len() - 1;
+            nodes[root - 1]["span"] = json!([start, end]);
+            if end == start {
+                nodes[root - 1]["site"] = json!([start, end]);
+            }
+            c.reject(&doc)?;
+            doc["source"]["text"] = json!(&src[..end]);
+            doc["result"]["nodes"][root]["span"][1] = json!(end);
+            c.reject(&doc)?;
+        }
+        let source = "while (false) readLine()";
+        let mut doc = c.run("compile", source, phase, "", 0)?;
+        let end = source.find("Line").ok_or("missing call")?;
+        let body = &mut doc["result"]["nodes"][1];
+        body["site"][1] = json!(end);
+        body["span"][1] = json!(end);
+        c.reject(&doc)?;
+    }
+    for body in ["()", "{}", "(({}))"] {
+        let source = format!(r#"while (readLine()! == "go") {body}"#);
+        let doc = replay(&source, "go\nstop\n", "execute", 0)?;
+        assert_eq!(doc["result"]["stdin"], "go\nstop\n");
+    }
+    Ok(())
+}
+
+#[test]
+fn while_import_requires_matching_delimiters_before_io() -> Result {
+    let c = Case::new();
+    for (body, cut) in [
+        ("{print(1)}", 1),
+        ("readLine()", 2),
+        ("(1)", 1),
+        ("((readLine()))", 1),
+        ("{{print(1)}}", 1),
+    ] {
+        let source = format!(r#"while (readLine()! == "go") {body}"#);
+        let end = source.len() - cut;
+        for phase in ["parser", "resolve", "typecheck"] {
+            let mut doc = c.run("compile", &source, phase, "", 0)?;
+            let nodes = doc["result"]["nodes"].as_array_mut().ok_or("nodes")?;
+            let root = nodes.len() - 1;
+            nodes[root - 1]["span"][1] = json!(end);
+            c.reject(&doc)?;
+            doc["source"]["text"] = json!(&source[..end]);
+            doc["result"]["nodes"][root]["span"][1] = json!(end);
+            c.reject(&doc)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn imported_call_cannot_lose_its_argument_list() -> Result {
+    let c = Case::new();
+    for phase in ["parser", "resolve", "typecheck"] {
+        let mut doc = c.run("compile", "while (false) readLine()", phase, "", 0)?;
+        doc["source"]["text"] = json!("while (false) readLine");
+        for i in [1, 2] {
+            doc["result"]["nodes"][i]["span"][1] = json!("while (false) readLine".len());
+        }
+        c.reject(&doc)?;
+    }
+    for phase in ["parser", "resolve", "typecheck"] {
+        let source = "while (false) {print(1);readLine()}";
+        let saved = c.run("compile", source, phase, "", 0)?;
+        for changed in [
+            source.replace(';', ","),
+            source.replace("readLine()", "readLine{}"),
+            source.replace("print(1)", "print{1}"),
+        ] {
+            let mut doc = saved.clone();
+            doc["source"]["text"] = json!(changed);
+            c.reject(&doc)?;
+        }
+    }
+    let source = r#"let x = 1 in {
+        ((while (readLine()! == "go") (({print((x));}))));
+        while (false) (x);
+        while (false) ((readLine()));
+        while (false) print(debug("}("))
+    }"#;
+    let obs = replay(source, "go\nstop\n", "execute", 0)?;
+    assert_eq!(obs["result"]["stdout"], "1\n");
+    assert_eq!(obs["result"]["stdin"], "go\nstop\n");
+    Ok(())
+}
+
+#[test]
+fn while_import_checks_literal_values_before_short_circuit_io() -> Result {
+    let c = Case::new();
+    for phase in ["parser", "resolve", "typecheck"] {
+        for (src, key, value) in [
+            (
+                r#"while (false & readLine()! == "go") ()"#,
+                "Boolean",
+                json!(true),
+            ),
+            (
+                r#"while (("x") == "y" & readLine()! == "go") ()"#,
+                "Text",
+                json!("y"),
+            ),
+        ] {
+            let mut doc = c.run("compile", src, phase, "", 0)?;
+            let node = &mut doc["result"]["nodes"][0];
+            if phase == "typecheck" {
+                node["kind"]["operation"][key] = value;
+            } else {
+                node["kind"]["Literal"] = value;
+            }
+            c.reject(&doc)?;
+            doc["result"]["nodes"][0]["site"] = json!([7, 7]);
+            c.reject(&doc)?;
+        }
+    }
+    let obs = replay(
+        r#"while ((false) & readLine()! == "go") ()"#,
+        "stop\n",
+        "execute",
+        0,
+    )?;
+    assert_eq!(obs["result"]["stdin"], "");
+    Ok(())
+}
+
+#[test]
+fn while_documents_check_function_bodies_and_suspended_locals() -> Result {
+    let c = Case::new();
+    let src = r#"let mut i=0 in while (readLine()! =="go") i:=i+1"#;
+    for phase in ["parser", "resolve", "typecheck"] {
+        let saved = c.run("compile", src, phase, "", 0)?;
+        let index = saved["result"]["nodes"]
+            .as_array()
+            .ok_or("nodes")?
+            .iter()
+            .position(|n| n["kind"] == "While" || n["kind"]["operation"] == "While")
+            .ok_or("while")?;
+        assert_eq!(saved["result"]["nodes"][index]["site"], json!([15, 20]));
+        let mut changed = saved.clone();
+        changed["result"]["nodes"][index]["site"] = json!([15, 19]);
+        c.reject(&changed)?;
+        let mut changed = saved;
+        let node = &mut changed["result"]["nodes"][index];
+        if phase == "typecheck" {
+            node["kind"]["ty"] = json!("Number");
+        } else {
+            node["kind"] = json!("Block");
+        }
+        c.reject(&changed)?;
+    }
+    let checked = c.run("compile", src, "corecheck", "", 0)?;
+    let core = &checked["result"]["core"];
+    let terms = core["functions"][0]["terms"].as_array().ok_or("function")?;
+    let entry = core["terms"].as_array().ok_or("entry")?;
+    let types = checked["result"]["types"].as_array().ok_or("types")?;
+    assert_eq!(types.len(), terms.len() + entry.len());
+    assert_eq!(types[terms.len() - 1], core["functions"][0]["result"]);
+    let mut broken = checked.clone();
+    broken["result"]["types"][0] = json!({"Data":["Unit",[]]});
+    c.reject(&broken)?;
+    let mut lower = c.run("compile", src, "lower", "", 0)?;
+    let call = lower["result"]["functions"][0]["terms"]
+        .as_array_mut()
+        .ok_or("terms")?
+        .iter_mut()
+        .find(|t| t["form"]["Ref"][0] == "$while0")
+        .ok_or("recursive call")?;
+    call["form"]["Ref"][0] = json!("$missing");
+    c.reject_at(&lower, "corecheck")?;
+
+    let mut pending = c.run("compile", src, "evaluate", "", 0)?;
+    for (input, ty) in [("stop\n", "Unit"), ("go\nstop\n", "Number")] {
+        let doc = c.run("resume", &pending.to_string(), "execute", input, 0)?;
+        assert_eq!(doc["result"]["concrete_type"], ty);
+        assert_eq!(doc["result"]["stdin"], input);
+    }
+    let env = pending["result"]["action"]["environments"]
+        .as_array_mut()
+        .ok_or("envs")?
+        .iter_mut()
+        .find(|e| e.get("$local0").is_some())
+        .ok_or("capture")?;
+    env["$local0"] = env["$last"].clone();
+    c.reject(&pending)
+}
+
+#[test]
+fn long_while_suspends_without_retaining_earlier_iterations() -> Result {
+    let case = Case::new();
+    let source = |n| format!(r#"let mut i=0 in while (i<{n} | readLine()! =="go") i:=i+1"#);
+    let mut size = None;
+    for n in [1, 100_000] {
+        let doc = case.run("compile", &source(n), "evaluate", "", 0)?;
+        let action = &doc["result"]["action"];
+        let counts = (
+            action["values"].as_array().ok_or("values")?.len(),
+            action["environments"].as_array().ok_or("envs")?.len(),
+        );
+        assert_eq!(*size.get_or_insert(counts), counts);
+        let resumed = case.run("resume", &doc.to_string(), "execute", "go\nstop\n", 0)?;
+        assert_eq!(
+            resumed["result"]["value"]["values"][0]["Number"]["integer"],
+            (n + 1).to_string()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn for_threads_source_and_body_updates_and_restores_shadowed_locals() -> Result {
+    let source = r#"let mut i=2, mut n=0 in {
+        for (i in range(debug(i:=i+1), n:=i+2)) {
+            n:=n+i;
+            for (i in range(i,i+1)) print(i)
+        };
+        print(i@@n);
+        for (i in range(n:=7,0)) print(999);
+        n
+    }"#;
+    let doc = replay(source, "", "execute", 0)?;
+    assert_eq!(doc["result"]["stdout"], "3\n4\n3 12\n");
+    assert_eq!(doc["result"]["stderr"], "i:=i+1 = 3\n");
+    assert_eq!(
+        doc["result"]["value"]["values"][0]["Number"]["integer"],
+        "7"
+    );
+    let case = Case::new();
+    for (end, ty, expected) in [
+        (0, "Unit", "()"),
+        (1, "Number", "0"),
+        (2, "Range", "Range(0, 1, 1)"),
+    ] {
+        let src = format!(
+            "let r: Range=range(0,{end}) in debug(for (i in r) if(i==0) i else range(0,i))"
+        );
+        let d = case.run("compile", &src, "execute", "", 0)?;
+        assert_eq!(d["result"]["source_type"], "Number | Unit | Range");
+        assert_eq!(d["result"]["concrete_type"], ty);
+        assert!(
+            d["result"]["stderr"]
+                .as_str()
+                .ok_or("debug")?
+                .ends_with(&format!(" = {expected}\n"))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn indexed_candidates_round_once_and_keep_the_first_zero_sign() -> Result {
+    let src = "let mut n=0 in {
+        for (x in range(-0.3,4e-17,0.1)) {n:=n+1;print(x)};
+        print(n);
+        n:=0;
+        for (i in range(0,4)) if(-0.3 + i*0.1 < 4e-17) n:=n+1 else ();
+        print(n);
+        for (x in range(-0,1)) print(1/x);
+        for (x in range(1,0,-0.25)) print(x)
+    }";
+    let d = replay(src, "", "execute", 0)?;
+    assert_eq!(
+        d["result"]["stdout"],
+        "-0.3\n-0.19999999999999998\n-0.09999999999999998\n2.7755575615628914e-17\n4\n3\n-Infinity\n1\n0.75\n0.5\n0.25\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn range_checks_follow_all_argument_effects_but_stop_on_evaluation_failure() -> Result {
+    for (args, site, code, trace) in [
+        (
+            "debug(0/0),debug(1/0),debug(0)",
+            "debug(0/0)",
+            "nonfinite_range",
+            "0/0 = NaN\n1/0 = Infinity\n0 = 0\n",
+        ),
+        ("0, (1/0), -0", "(1/0)", "nonfinite_range", ""),
+        ("0, ({1/0}), 0", "({1/0})", "nonfinite_range", ""),
+        ("0,0, -1/0", "-1/0", "nonfinite_range", ""),
+        ("0,0, -0", "-0", "zero_step", ""),
+        (
+            "1/0,{print(readLine()!);1},debug(0)",
+            "!",
+            "empty_option",
+            "",
+        ),
+    ] {
+        let source = format!(r#"{{print("é"); for (i in range({args})) print(2);print(3)}}"#);
+        let doc = replay(&source, "", "execute", 1)?;
+        let at = source.find(site).ok_or("site")?;
+        assert_eq!(doc["diagnostics"][0]["span"], json!([at, at + site.len()]));
+        assert_eq!(doc["diagnostics"][0]["code"], code);
+        assert_eq!(doc["result"]["stdout"], "é\n");
+        assert_eq!(doc["result"]["stderr"], trace);
+    }
+    Ok(())
+}
+
+#[test]
+fn for_checks_binding_source_and_imports_before_io() -> Result {
+    let c = Case::new();
+    for (src, phase, code) in [
+        ("for(i in range(i,3)) i", "resolve", "unknown_name"),
+        ("for(i in 1) i", "typecheck", "operand_type"),
+        ("for(i in range(0,0)) i:=1", "typecheck", "read_only"),
+        ("range(0,true)", "typecheck", "operand_type"),
+        ("range(0)", "typecheck", "arity"),
+        ("range(0,1)==range(0,1)", "typecheck", "operand_type"),
+        ("{for(i in range(0,0)) (); i}", "resolve", "unknown_name"),
+    ] {
+        let d = c.run("compile", src, phase, "", 1)?;
+        assert_eq!(d["diagnostics"][0]["code"], code);
+    }
+    let src = "let mut i=1 in for(i in range(i,3)) {readLine();i}";
+    for (phase, path, bad) in [
+        ("parser", "/result/nodes/5/kind/Iter/mutable", json!(true)),
+        ("resolve", "/result/nodes/2/kind/Name/Local", json!(1)),
+        ("resolve", "/result/nodes/5/kind/Iter/id", json!(0)),
+        (
+            "typecheck",
+            "/result/nodes/7/kind/operation/Local",
+            json!(0),
+        ),
+        ("typecheck", "/result/nodes/5/kind/ty", json!("Number")),
+        (
+            "lower",
+            "/result/functions/0/inputs/1/1/Data/0",
+            json!("Number"),
+        ),
+    ] {
+        let mut d = c.run("compile", src, phase, "", 0)?;
+        *d.pointer_mut(path).ok_or(path)? = bad;
+        c.reject(&d)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn resolved_prelude_names_must_not_bypass_visible_locals() -> Result {
+    let c = Case::new();
+    for name in ["range", "print", "debug", "readLine"] {
+        for source in [
+            format!("for({name} in range(0,1)) print({name})"),
+            format!("let {name} = 0 in print({name})"),
+        ] {
+            let parsed = c.run("compile", &source, "parser", "", 0)?;
+            let mut saved = c.run("resume", &parsed.to_string(), "resolve", "", 0)?;
+            let result = c.run("resume", &saved.to_string(), "execute", "", 0)?;
+            assert_eq!(result["result"]["stdout"], "0\n");
+
+            let reference = saved["result"]["nodes"]
+                .as_array_mut()
+                .ok_or("nodes")?
+                .iter_mut()
+                .find_map(|node| node.pointer_mut("/kind/Name"))
+                .ok_or("name")?;
+            assert_eq!(*reference, json!({"Local": 0}));
+            *reference = json!(format!("Prelude.{name}"));
+            c.reject(&saved)?;
+        }
+        // Outside the loop the bare Prelude name resolves, then needs a call.
+        let source = format!("{{for({name} in range(0,1)) {name}; {name}}}");
+        let saved = c.run("compile", &source, "resolve", "", 0)?;
+        let error = c.run("resume", &saved.to_string(), "typecheck", "", 1)?;
+        assert_eq!(error["diagnostics"][0]["code"], "expected_call");
+    }
+    Ok(())
+}
+
+#[test]
+fn for_resumes_inside_body_with_private_index_last_and_updated_state() -> Result {
+    let c = Case::new();
+    let src =
+        "let mut n=0 in for (i in range(0,4)) {n:=n+1; if(i>0) print(readLine()! @@ n) else (); n}";
+    let pending = c.run("compile", src, "evaluate", "", 0)?;
+    for (input, status, consumed, output) in [
+        ("a\nb\n", 1, "a\nb\n", "a 2\nb 3\n"),
+        ("x\r\ny\nz\nextra\n", 0, "x\r\ny\nz\n", "x 2\ny 3\nz 4\n"),
+    ] {
+        let d = c.run("resume", &pending.to_string(), "execute", input, status)?;
+        assert_eq!(d, c.run("compile", src, "execute", input, status)?);
+        assert_eq!(d["result"]["stdout"], output);
+        assert_eq!(d["result"]["stdin"], consumed);
+        if status == 1 {
+            let at = src.find('!').ok_or("extract")?;
+            assert_eq!(d["diagnostics"][0]["code"], "empty_option");
+            assert_eq!(d["diagnostics"][0]["span"], json!([at, at + 1]));
+        } else {
+            assert_eq!(d["result"]["value"]["values"][0]["Number"]["integer"], "4");
+        }
+    }
+    for (key, bad) in [
+        ("Index", json!({"Index":{"integer":"-1"}})),
+        ("Index", json!({"Index":{"integer":"01"}})),
+        ("Index", json!({"Number":{"integer":"1"}})),
+        (
+            "Range",
+            json!({"Range":[{"integer":"0"},{"integer":"4"},{"integer":"0"}]}),
+        ),
+        (
+            "Range",
+            json!({"Range":[{"binary64":"7ff0000000000000"},{"integer":"4"},{"integer":"1"}]}),
+        ),
+        ("Range", json!({"Range":[{"integer":"0"},{"integer":"4"}]})),
+    ] {
+        let mut doc = pending.clone();
+        let slot = doc["result"]["action"]["values"]
+            .as_array_mut()
+            .ok_or("values")?
+            .iter_mut()
+            .find(|v| v.get(key).is_some())
+            .ok_or("capture")?;
+        if key == "Index" {
+            assert_eq!(slot[key], json!({"integer":"1"}));
+        }
+        *slot = bad;
+        c.reject(&doc)?;
+    }
+    Ok(())
 }

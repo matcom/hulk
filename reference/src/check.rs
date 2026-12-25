@@ -4,7 +4,7 @@ use crate::{
     lexer::{Kind, Token},
     parser::{Form, Module, Syntax},
 };
-use num_bigint::BigInt;
+use hulk_number::Number;
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -43,15 +43,11 @@ impl Program {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Type {
     Number,
-    Int,
     String,
     Boolean,
     Unit,
     Line,
     Range,
-    Conversion,
-    Division,
-    SteppedRange,
     Union(Vec<Type>),
 }
 
@@ -64,9 +60,6 @@ impl Serialize for Type {
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Conversion => f.write_str("Result<Int, ConversionError>"),
-            Self::Division => f.write_str("Result<Int, DivisionByZero>"),
-            Self::SteppedRange => f.write_str("Result<Range, ZeroStep>"),
             Self::Line => f.write_str("Option<String>"),
             Self::Union(types) => {
                 for (i, ty) in types.iter().enumerate() {
@@ -120,14 +113,12 @@ impl Type {
     fn supports(&self, capability: Capability) -> bool {
         use Capability::*;
         match self {
-            Self::Number | Self::Int | Self::String => {
+            Self::Number | Self::String => {
                 matches!(capability, Equality | Ordering | Printing)
             }
             Self::Boolean | Self::Unit => matches!(capability, Equality | Printing),
             Self::Line => capability == Equality,
-            Self::Range | Self::Conversion | Self::Division | Self::SteppedRange => {
-                capability == Printing
-            }
+            Self::Range => capability == Printing,
             // A mixed pair cannot satisfy the same-type comparison rule.
             Self::Union(types) => {
                 capability == Printing && types.iter().all(|t| t.supports(Printing))
@@ -166,21 +157,10 @@ impl Expected {
     pub(crate) fn for_capability(capability: Capability) -> Self {
         use Type::*;
         Self {
-            types: [
-                Number,
-                Int,
-                String,
-                Boolean,
-                Unit,
-                Line,
-                Range,
-                Conversion,
-                Division,
-                SteppedRange,
-            ]
-            .into_iter()
-            .filter(|ty| ty.supports(capability))
-            .collect(),
+            types: [Number, String, Boolean, Unit, Line, Range]
+                .into_iter()
+                .filter(|ty| ty.supports(capability))
+                .collect(),
             same_type: capability != Capability::Printing,
         }
     }
@@ -201,12 +181,7 @@ pub(crate) struct Expr {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum Op {
     Number {
-        #[serde(serialize_with = "serialize_number")]
-        value: f64,
-    },
-    Int {
-        #[serde(serialize_with = "serialize_int")]
-        value: BigInt,
+        value: Number,
     },
     Text {
         value: String,
@@ -269,38 +244,18 @@ pub(crate) enum Op {
     },
 }
 
-fn serialize_int<S: serde::Serializer>(n: &BigInt, s: S) -> Result<S::Ok, S::Error> {
-    s.collect_str(n)
-}
-
-fn serialize_number<S: serde::Serializer>(n: &f64, s: S) -> Result<S::Ok, S::Error> {
-    if n.is_infinite() {
-        s.serialize_str("Infinity")
-    } else {
-        s.serialize_f64(*n)
-    }
-}
-
 #[derive(Debug, Serialize)]
 #[serde(tag = "name", rename_all = "camelCase")]
 pub(crate) enum Builtin {
     Print,
-    Debug {
-        expression: String,
-    },
+    Debug { expression: String },
     ReadLine,
     Range,
-    Div,
-    #[serde(rename = "Number")]
-    Number,
-    #[serde(rename = "Int")]
-    Int,
 }
 
 pub(crate) fn annotation(t: &Token) -> Result<Type, Diagnostic> {
     Ok(match t.text {
         "Number" => Type::Number,
-        "Int" => Type::Int,
         "Range" => Type::Range,
         "String" => Type::String,
         "Boolean" => Type::Boolean,
@@ -402,7 +357,7 @@ fn check<'a>(
             {
                 locals.push(Local {
                     name: name.text,
-                    ty: Type::Int,
+                    ty: Type::Number,
                     mutable: false,
                 });
             }
@@ -428,17 +383,9 @@ fn check<'a>(
             }
         }
     }
-    let (ty, op) = if signatures.exact.contains(&node.token.span.start.offset) {
-        let value = node.token.text.parse::<BigInt>().map_err(|_| {
-            node.span
-                .error("check", "invalid_number", "invalid integer")
-        })?;
-        (Type::Int, Op::Int { value })
-    } else {
-        resolve(
-            tokens, node.token, node.form, node.span, &children, locals, signatures,
-        )?
-    };
+    let (ty, op) = resolve(
+        tokens, node.token, node.form, node.span, &children, locals, signatures,
+    )?;
     Ok(Expr {
         span: node.span,
         site: node.token.span,
@@ -682,13 +629,11 @@ fn resolve<'a>(
             "!" => {
                 let ty = match unary()?.ty {
                     Line => String,
-                    Division | Conversion => Int,
-                    SteppedRange => Range,
                     _ => {
                         return Err(invalid(
                             "an Option or Result",
                             Expected {
-                                types: vec![Line, Conversion, Division, SteppedRange],
+                                types: vec![Line],
                                 same_type: false,
                             },
                         ));
@@ -702,22 +647,12 @@ fn resolve<'a>(
                 )
             }
             "+" | "-" | "*" | "/" | "%" | "^" => {
-                let number_only = matches!(text, "/" | "^");
-                let ty = if args.iter().all(|e| e.ty == Number) {
-                    Number
-                } else if number_only {
-                    return Err(invalid("Number operands", Expected::exact(Number, 2)));
-                } else if args.iter().all(|e| e.ty == Int) {
-                    if text == "%" { Division } else { Int }
-                } else {
+                if args.iter().any(|e| e.ty != Number) {
                     return Err(invalid(
-                        "matching numeric operands",
-                        Expected {
-                            types: vec![Number, Int],
-                            same_type: args.len() > 1,
-                        },
+                        "Number operands",
+                        Expected::exact(Number, args.len()),
                     ));
-                };
+                }
                 let op = match text {
                     "+" => Op::Add,
                     "-" if children.len() == 1 => Op::Negate,
@@ -727,7 +662,7 @@ fn resolve<'a>(
                     "%" => Op::Remainder,
                     _ => Op::Power,
                 };
-                (ty, op)
+                (Number, op)
             }
             "@" | "@@" => {
                 if children
@@ -755,7 +690,7 @@ fn resolve<'a>(
                 let (capability, description) = if matches!(text, "==" | "!=") {
                     (Capability::Equality, "equatable operands of the same type")
                 } else {
-                    (Capability::Ordering, "two Numbers, two Ints or two Strings")
+                    (Capability::Ordering, "two Numbers or two Strings")
                 };
                 if left.ty != right.ty || !left.ty.supports(capability) {
                     return Err(invalid(description, Expected::for_capability(capability)));
@@ -773,7 +708,7 @@ fn resolve<'a>(
                 )
             }
             _ => match &token.kind {
-                Kind::Number(n) => (Number, Op::Number { value: *n }),
+                Kind::Number(n) => (Number, Op::Number { value: n.clone() }),
                 Kind::Text(s) => (String, Op::Text { value: s.clone() }),
                 Kind::Name(name) => {
                     if let Some(&function) = signatures.names.get(name) {
@@ -806,33 +741,21 @@ fn resolve<'a>(
                         ));
                     }
                     let (ty, builtin) = match *name {
-                        "range" | "div" | "Int" | "Number" => {
-                            let (count, input, result, builtin) = match *name {
-                                "range" => match args.len() {
-                                    2 => (2, Int, Range, Builtin::Range),
-                                    3 => (3, Int, SteppedRange, Builtin::Range),
-                                    _ => {
-                                        return Err(site.error(
-                                            "check",
-                                            "arity",
-                                            "range expects two or three arguments",
-                                        ));
-                                    }
-                                },
-                                "div" => (2, Int, Division, Builtin::Div),
-                                "Int" => (1, Number, Conversion, Builtin::Int),
-                                _ => (1, Int, Number, Builtin::Number),
-                            };
-                            if args.len() != count {
-                                return Err(arity(count));
-                            }
-                            if args.iter().any(|e| e.ty != input) {
-                                return Err(invalid(
-                                    &format!("{input} operands"),
-                                    Expected::exact(input, count),
+                        "range" => {
+                            if !matches!(args.len(), 2 | 3) {
+                                return Err(site.error(
+                                    "check",
+                                    "arity",
+                                    "range expects two or three arguments",
                                 ));
                             }
-                            (result, builtin)
+                            if args.iter().any(|e| e.ty != Number) {
+                                return Err(invalid(
+                                    "Number operands",
+                                    Expected::exact(Number, args.len()),
+                                ));
+                            }
+                            (Range, Builtin::Range)
                         }
                         "readLine" => {
                             if !args.is_empty() {

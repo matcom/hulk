@@ -14,6 +14,8 @@ pub enum Symbol {
     Debug,
     #[serde(rename = "Prelude.readLine")]
     ReadLine,
+    #[serde(rename = "Prelude.range")]
+    Range,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -34,6 +36,7 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
             "print" => Ok(Symbol::Print),
             "debug" => Ok(Symbol::Debug),
             "readLine" => Ok(Symbol::ReadLine),
+            "range" => Ok(Symbol::Range),
             _ => Err(Error {
                 phase: "resolve",
                 offset: node.site[0],
@@ -59,6 +62,20 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
                     annotation,
                 }
             }
+            Iter(binding) => {
+                let declaration = Declaration {
+                    id: next_id,
+                    name: binding.name,
+                    mutable: false,
+                };
+                next_id += 1;
+                locals.push(declaration.clone());
+                Iter(declaration)
+            }
+            For => {
+                locals.pop();
+                For
+            }
             Let => {
                 locals.truncate(locals.len() - (node.children.len() - 1));
                 Let
@@ -66,6 +83,7 @@ pub fn resolve(tree: Tree<Syntax>) -> Result<Resolved> {
             Literal(x) => Literal(x),
             Block => Block,
             Conditional => Conditional,
+            While => While,
             Not => Not,
             Neg => Neg,
             Extract(s) => Extract(s),
@@ -92,17 +110,19 @@ pub enum Ty {
     Boolean,
     Unit,
     Line,
+    Range,
     Union(u8),
 }
 
 impl Ty {
     // One bit per source type. The table also fixes the order on the wire.
-    const MEMBERS: [(Self, &str); 5] = [
+    const MEMBERS: [(Self, &str); 6] = [
         (Self::Number, "Number"),
         (Self::Text, "String"),
         (Self::Boolean, "Boolean"),
         (Self::Unit, "Unit"),
         (Self::Line, "Option[String]"),
+        (Self::Range, "Range"),
     ];
 
     fn mask(self) -> u8 {
@@ -112,6 +132,7 @@ impl Ty {
             Self::Boolean => 1 << 2,
             Self::Unit => 1 << 3,
             Self::Line => 1 << 4,
+            Self::Range => 1 << 5,
             Self::Union(bits) => bits,
         }
     }
@@ -178,7 +199,7 @@ pub enum Operation {
     },
     Local(usize),
     Assign(usize),
-    Number(#[serde(with = "hulk_core::binary64")] f64),
+    Number(hulk_number::Number),
     Text(String),
     Boolean(bool),
     Block,
@@ -187,6 +208,10 @@ pub enum Operation {
     Debug(String),
     Extract(String),
     Conditional,
+    While,
+    Iter(Declaration),
+    For,
+    Range,
     Not,
     And,
     Or,
@@ -233,8 +258,19 @@ impl TryFrom<String> for Comparison {
 }
 
 impl Comparison {
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            Self::Eq => "==",
+            Self::Ne => "!=",
+            Self::Lt => "<",
+            Self::Le => "<=",
+            Self::Gt => ">",
+            Self::Ge => ">=",
+        }
+    }
+
     pub fn accepts(self, t: Ty) -> bool {
-        !matches!(t, Ty::Union(_))
+        !matches!(t, Ty::Union(_) | Ty::Range)
             && (matches!(self, Self::Eq | Self::Ne) || matches!(t, Ty::Number | Ty::Text))
     }
 }
@@ -245,6 +281,7 @@ fn annotated(hint: &Annotation) -> Result<Ty> {
         "String" => Ok(Ty::Text),
         "Boolean" => Ok(Ty::Boolean),
         "Unit" => Ok(Ty::Unit),
+        "Range" => Ok(Ty::Range),
         _ => Err(Error::check(hint.span[0], "unknown_type")),
     }
 }
@@ -277,6 +314,14 @@ pub fn valid_types(tree: &Tree<Typed>) -> bool {
             (Op::Boolean(_), [])
             | (Op::Not, [Boolean])
             | (Op::And | Op::Or, [Boolean, Boolean]) => Boolean,
+            (Op::Range, [Number, Number] | [Number, Number, Number]) => Range,
+            (Op::Iter(_), [Range]) => {
+                types.push(Number);
+                writable.push(false);
+                Range
+            }
+            (Op::For, [Range, body]) => body.join(Unit),
+            (Op::While, [Boolean, body]) => body.join(Unit),
             (Op::Conditional, [Boolean, yes, no]) => yes.join(*no),
             (Op::Local(id), []) => match types.get(*id) {
                 Some(t) => *t,
@@ -339,6 +384,17 @@ pub enum Arithmetic {
     Pow,
 }
 impl Arithmetic {
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::Rem => "%",
+            Self::Pow => "^",
+        }
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             Self::Add => "add",
@@ -372,11 +428,10 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
         let (ty, operation) = match (&node.kind, args.as_slice()) {
             (Literal(LiteralValue::Number { digits }), []) => (
                 Number,
-                Op::Number(
-                    digits
-                        .parse()
-                        .map_err(|_| Error::check(at, "invalid_number"))?,
-                ),
+                Op::Number(digits.parse().map_err(|e| match e {
+                    hulk_number::Error::ResourceLimit => Error::resource_limit(at),
+                    hulk_number::Error::InvalidNumeral => Error::check(at, "invalid_number"),
+                })?),
             ),
             (Literal(LiteralValue::Text(s)), []) => (Text, Op::Text(s.clone())),
             (Literal(LiteralValue::Boolean(b)), []) => (Boolean, Op::Boolean(*b)),
@@ -432,17 +487,37 @@ pub fn typecheck(tree: Resolved) -> Result<Tree<Typed>> {
                 printable(*t)?;
                 (*t, Op::Debug(label.clone()))
             }
+            (
+                Call {
+                    name: Symbol::Range,
+                    ..
+                },
+                operands,
+            ) => {
+                if !matches!(operands.len(), 2 | 3) {
+                    return Err(Error::check(at, "arity"));
+                }
+                if operands.iter().any(|t| *t != Number) {
+                    return Err(bad);
+                }
+                (Range, Op::Range)
+            }
             (Call { .. }, _) => return Err(Error::check(at, "expected_token")),
             (Name(_), _) => return Err(Error::check(at, "expected_call")),
-            (Conditional, [condition, yes, no]) => {
-                if *condition != Boolean {
-                    let [start, end] = nodes[node.children[0]].span;
-                    return Err(Error {
-                        end: Some(end),
-                        ..Error::check(start, "operand_type")
-                    });
-                }
-                (yes.join(*no), Op::Conditional)
+            (Iter(decl), [Range]) => {
+                types.push(Number);
+                writable.push(false);
+                (Range, Op::Iter(decl.clone()))
+            }
+            (For, [Range, body]) => (body.join(Unit), Op::For),
+            (While, [Boolean, body]) => (body.join(Unit), Op::While),
+            (Conditional, [Boolean, yes, no]) => (yes.join(*no), Op::Conditional),
+            (Conditional | While | Iter(_), [_, ..]) => {
+                let [start, end] = nodes[node.children[0]].span;
+                return Err(Error {
+                    end: Some(end),
+                    ..Error::check(start, "operand_type")
+                });
             }
             (Not, [Boolean]) => (Boolean, Op::Not),
             (Neg, [Number]) => (Number, Op::Neg),

@@ -29,6 +29,10 @@ fn arithmetic() -> TestResult {
         ("1e-7", "1e-7"),
         ("1e20", "100000000000000000000"),
         ("1e21", "1e21"),
+        ("1e400/1e400", "1"),
+        ("1 / (-0e400)", "-Infinity"),
+        ("81129638414606699710187514626049 ^ 0.5", "9007199254740993"),
+        ("1 / (-6 % 3)", "-Infinity"),
         ("0.1+0.2", "0.30000000000000004"),
     ] {
         assert_eq!(compile(expr)?.result_type(), Type::Number);
@@ -92,7 +96,10 @@ fn composition() -> TestResult {
     }
     for expr in ["{ 42 }", "{ 42; }", "{{};{42;}}"] {
         assert_eq!(compile(expr)?.result_type(), Type::Number);
-        assert_eq!(evaluate(expr, "")?.0, Value::Number(42.0));
+        assert_eq!(
+            evaluate(expr, "")?.0,
+            Value::Number(hulk_number::Number::from(42).into())
+        );
     }
     assert_eq!(evaluate("{}", "")?.0, Value::Unit);
     assert_eq!(evaluate("print(() @@ true @ 2)", "")?.1, "() true2\n");
@@ -105,7 +112,7 @@ fn debug() -> TestResult {
     assert_eq!(
         evaluate(source, "")?,
         (
-            Value::Number(85.5),
+            Value::Number("85.5".parse::<hulk_number::Number>()?.into()),
             "Average:\n".into(),
             "{ print(\"Average:\"); (80 + 91) / 2; } = 85.5\n".into()
         )

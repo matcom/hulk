@@ -9,10 +9,10 @@ A function declaration begins with `function`, followed by the name and a parame
 The function `gcd` implements Euclid’s algorithm from Chapter 3.
 
 ```hulk {id=three-terms}
-function gcd(a: Int, b: Int): Int {
+function gcd(a: Number, b: Number): Number {
     let mut x = a, mut y = b in {
         while (y != 0) {
-            let r = (x % y)! in {
+            let r = x % y in {
                 x := y;
                 y := r;
             }
@@ -24,7 +24,7 @@ function gcd(a: Int, b: Int): Int {
 print(gcd(gcd(150, 100), 75))
 ```
 
-In `gcd(a: Int, b: Int): Int`, the first two annotations give the parameter types. The annotation after the closing parenthesis gives the result type. Each argument must fit its parameter, so the three integer literals have type `Int`.
+In `gcd(a: Number, b: Number): Number`, the first two annotations give the parameter types. The annotation after the closing parenthesis gives the result type. Each argument must fit its parameter. The algorithm also requires positive integers. A `Number` annotation alone cannot enforce that precondition.
 
 Parameters are read-only. Each call creates fresh bindings for its parameters and local variables. The loop changes the local copies `x` and `y`. The block returns `x` even when the loop runs zero times.
 
@@ -45,12 +45,12 @@ This returns `{{case.average-function.1.value}}`. Without a result annotation, H
 A result annotation gives the body an expected type.
 
 ```hulk {id=exact-limit}
-function limit(): Int => 9007199254740992 + 1;
+function limit(): Number => 9007199254740992 + 1;
 
 limit()
 ```
 
-The expected type reaches both operands of the addition. The result is `{{case.exact-limit.1.value}}`. Without the annotation, both literals default to `Number` and the sum rounds to `9007199254740992`.
+The result is `{{case.exact-limit.1.value}}`. Removing the annotation leaves the sum unchanged. HULK represents both operands and their sum exactly.
 
 ## Argument order
 
@@ -103,7 +103,7 @@ The binding of `factor` is visible at the call to `scale`. Inside the declaratio
 A function cannot replace `print` or `debug`. Function names must be unique in a file, and parameter names must be distinct within a declaration. Each call must supply exactly one argument per parameter. HULK checks every body before execution, including those the program never calls.
 
 ```hulk {id=unused-body}
-function increment(n: Int) => n := n + 1;
+function increment(n: Number) => n := n + 1;
 
 print("start")
 ```
@@ -122,7 +122,7 @@ The call supplies one argument for two parameters. HULK rejects it before readin
 
 ## Inferring parameter types
 
-HULK combines the requirements of every use of a parameter in the body with those of the declared result. Each unannotated parameter must have a unique type before HULK applies the default to integer literals that depend on it.
+HULK combines the requirements of every use of a parameter in the body with those of the declared result. Each unannotated parameter must have a unique type before HULK checks any calls to the function.
 
 ```hulk {id=infer-half}
 function half(x) => x / 2;
@@ -132,94 +132,96 @@ half(5)
 
 Division requires two `Number` operands. This determines the type of `x` and the result type. The call returns `{{case.infer-half.1.value}}`.
 
-```hulk {id=ambiguous-next}
-function next(x) => x + 1;
-
-next(5)
-```
-
-Both `Int` and `Number` support addition. The literal `1` fits either type. HULK needs a unique type for the parameter before it checks the call. Here the declaration needs an annotation.
+Addition also determines both operand types, even when the only other operand is an integer literal.
 
 ```hulk {id=exact-next}
-function next(x: Int) => x + 1;
+function next(x) => x + 1;
 
 next(9007199254740992)
 ```
 
-The parameter gives the argument type `Int`, and `x` gives the same type to `1`. The result is exactly `{{case.exact-next.1.value}}`. With `x: Number`, the sum rounds back to `9007199254740992`.
+The result is exactly `{{case.exact-next.1.value}}`. Writing the argument as `9007199254740992.0` gives the same result.
 
-A result annotation can settle the same ambiguity.
+When the body simply returns a parameter, it gives us no way to choose the parameter’s type.
 
-```hulk {id=result-constraint}
-function next(x): Int => x + 1;
+```hulk {id=ambiguous-parameter}
+function identity(x) => x;
 
-next(5)
+identity(5)
 ```
 
-The expected result type reaches both operands of the addition, so `x` has type `Int`. The call returns `{{case.result-constraint.1.value}}`.
+HULK rejects the declaration. The argument in the call cannot supply the missing information. A result annotation can.
+
+```hulk {id=result-constraint}
+function identity(x): Number => x;
+
+identity(5)
+```
+
+The body must produce a `Number`, so `x` must have that type. The call returns `{{case.result-constraint.1.value}}`.
 
 A later use can also determine the type of an earlier expression.
 
 ```hulk {id=whole-body}
-function half(x) => { x + 1; x / 2 };
+function half(x) => { x == x; x / 2 };
 
 half(5)
 ```
 
-Division requires `Number`, so both the addition and the division operate on numbers of that type. The block returns `{{case.whole-body.1.value}}`.
+Several types support equality. Division requires `Number`, so the comparison uses numeric equality. The block returns `{{case.whole-body.1.value}}`.
 
 ## Passing a value with a known type
 
-A parameter can determine the type of a literal in the call. It cannot change the type of a binding that already exists.
+A parameter specifies which values the function accepts. Giving an argument a name preserves its type and value.
 
 ```hulk {id=bound-number}
-function next(x: Int) => x + 1;
+function next(x: Number) => x + 1;
 
-let n = 5 in next(n)
+let n = 5.0 in next(n)
 ```
 
-The initializer has no expected type, so `n` has type `Number`. HULK rejects the call. The expression `let n: Int = 5 in next(n)` returns `6`.
+The initializer gives `n` type `Number`. The call returns `{{case.bound-number.1.value}}`, just as `next(5)` does.
 
-An explicit conversion produces an integer argument while `n` retains its type.
+A string of digits still has type `String`.
 
-```hulk {id=converted-argument}
-function next(x: Int) => x + 1;
+```hulk {id=wrong-argument}
+function next(x: Number) => x + 1;
 
-let n = 5.0 in next(Int(n)!)
+let n = "5" in next(n)
 ```
 
-The conversion returns `Ok(5)`. Extraction supplies the integer `5` and the call returns `{{case.converted-argument.1.value}}`. With `5.5`, the conversion returns `Err(Fractional)` and the extraction stops execution before the body runs.
+HULK rejects the call before entering the body.
 
 The signature of a function is fixed at its declaration. Neither the arguments nor the expected type of a call change that signature.
 
 ```hulk {id=fixed-result}
 function one() => 1;
 
-let n: Int = one() in n
+let n: String = one() in n
 ```
 
-The literal in the body defaults to `Number`. The binding requires `Int`, so HULK rejects the program.
+The literal in the body has type `Number`. The binding requires `String`, so HULK rejects the program.
 
 ## Recursion
 
 A function can call itself. Each step of Euclid’s algorithm replaces the pair `(a, b)` with `(b, a % b)` when `b` is nonzero. A recursive call can pass the new pair directly.
 
 ```hulk {id=recursive-gcd}
-function gcd(a: Int, b: Int): Int =>
+function gcd(a: Number, b: Number): Number =>
     if (b == 0) a
-    else gcd(b, (a % b)!);
+    else gcd(b, a % b);
 
 gcd(150, 100)
 ```
 
 The calls receive `(150, 100)`, `(100, 50)` and `(50, 0)` in order. The last call returns `50` without evaluating the remainder. Each waiting call returns the value it receives, so the entire expression returns `{{case.recursive-gcd.1.value}}`.
 
-For nonnegative inputs, each nonzero divisor gives a smaller nonnegative remainder. This is why the calls eventually reach the base case.
+For nonnegative integer inputs, each nonzero divisor gives a smaller nonnegative remainder. This is why the calls eventually reach the base case.
 
-A recursive call can also leave work pending in its caller.
+A recursive call can also leave work pending in its caller. The following function sums the integers from 1 through a nonnegative integer `n`.
 
 ```hulk {id=recursive-sum}
-function sum(n: Int): Int =>
+function sum(n: Number): Number =>
     if (n == 0) 0 else n + sum(n - 1);
 
 sum(3)
@@ -232,10 +234,10 @@ Each call retains its own `n`. Once `sum(0)` returns `0`, the pending additions 
 Functions can call functions declared later in the file. Two functions that call each other are mutually recursive.
 
 ```hulk {id=parity}
-function even(n: Int) =>
+function even(n: Number) =>
     if (n == 0) true else odd(n - 1);
 
-function odd(n: Int) =>
+function odd(n: Number) =>
     if (n == 0) false else even(n - 1);
 
 even(3)
@@ -248,10 +250,10 @@ HULK checks the two declarations together. Both base cases return a `Boolean`, a
 The base cases can also supply different types.
 
 ```hulk {id=recursive-union}
-function left(n: Int) =>
+function left(n: Number) =>
     if (n == 0) true else right(n - 1);
 
-function right(n: Int) =>
+function right(n: Number) =>
     if (n == 0) "stop" else left(n - 1);
 
 left(1)
@@ -267,4 +269,4 @@ function repeat() => repeat();
 42
 ```
 
-Here the only information about the result is that it has the same type as itself. HULK rejects the declaration. In `function repeat(): Int => repeat();`, the annotation supplies the missing type. The program then returns `42`. Calling `repeat()` would never produce an integer.
+Here the only information about the result is that it has the same type as itself. HULK rejects the declaration. In `function repeat(): Number => repeat();`, the annotation supplies the missing type. The program then returns `42`. Calling `repeat()` would never produce a value.

@@ -4,7 +4,7 @@ use Type::Var;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub enum Constant {
-    Number(#[serde(with = "crate::binary64")] f64),
+    Number(hulk_number::Number),
     Text(String),
 }
 
@@ -18,13 +18,13 @@ impl Constant {
 
     pub(crate) fn value(&self) -> Value<'_> {
         match self {
-            Self::Number(x) => Value::Number(*x),
+            Self::Number(x) => Value::Number(x.clone()),
             Self::Text(s) => Value::Text(s.as_str().into()),
         }
     }
 }
 
-pub(crate) const OPAQUE: [&str; 2] = ["Number", "String"];
+pub(crate) const OPAQUE: [&str; 4] = ["Number", "String", "Range", "Index"];
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,22 +43,23 @@ pub enum Native {
     LtString,
     LeString,
     ShowNumber,
+    Validate,
+    First,
+    Advance,
+    At,
+    ShowRange,
     Quote,
     Concat,
 }
 
 use Native::*;
-pub(crate) const NATIVES: [Native; 16] = [
+pub(crate) const NATIVES: [Native; 21] = [
     Add, Sub, Mul, Div, Rem, Neg, Pow, EqNumber, LtNumber, LeNumber, EqString, LtString, LeString,
-    ShowNumber, Quote, Concat,
+    ShowNumber, Validate, First, Advance, At, ShowRange, Quote, Concat,
 ];
 
-/// Shortest decimal with fixed notation for exponents -6 through 20.
-pub fn show_number(x: f64) -> String {
-    if x == 0.0 && x.is_sign_negative() {
-        return "-0".into();
-    }
-    ryu_js::Buffer::new().format(x).replace("e+", "e")
+pub fn show_number(x: &hulk_number::Number) -> String {
+    x.to_string()
 }
 
 fn quote(s: &str) -> String {
@@ -96,6 +97,11 @@ impl Native {
             Pow => "pow",
             EqNumber => "eqNumber",
             ShowNumber => "showNumber",
+            Validate => "validate",
+            First => "first",
+            Advance => "advance",
+            At => "at",
+            ShowRange => "showRange",
             Concat => "concat",
         }
     }
@@ -113,32 +119,70 @@ impl Native {
             EqNumber | LtNumber | LeNumber => {
                 Type::arrow(vec![n.clone(), n], Type::named("Boolean"))
             }
+            Validate => Type::arrow(vec![n.clone(), n.clone(), n], Type::named("Validation")),
+            First => Type::arrow(vec![], Type::named("Index")),
+            Advance => Type::arrow(vec![Type::named("Index")], Type::named("Index")),
+            At => Type::arrow(
+                vec![Type::named("Range"), Type::named("Index")],
+                Type::named("Candidate"),
+            ),
+            ShowRange => Type::arrow(vec![Type::named("Range")], s),
             ShowNumber => Type::arrow(vec![n], s),
             Concat => Type::arrow(vec![s.clone(), s.clone()], s),
         }
     }
 
-    pub(crate) fn apply<'a>(self, args: &[Value<'a>]) -> Result<Value<'a>, String> {
-        use Value::{Number, Tag, Text};
+    pub(crate) fn apply<'a>(self, args: &[Value<'a>]) -> Result<Value<'a>, crate::ExecutionError> {
+        use Value::{Index, Number, Range, Tag, Text};
+        use hulk_number::RangeError;
         let boolean = |value| Tag(if value { "True" } else { "False" }, [].into());
         Ok(match (self, args) {
-            (Neg, [Number(x)]) => Number(-x),
-            (Sub, [Number(x), Number(y)]) => Number(x - y),
-            (Mul, [Number(x), Number(y)]) => Number(x * y),
-            (Rem, [Number(x), Number(y)]) => Number(x % y),
-            (Add, [Number(x), Number(y)]) => Number(x + y),
-            (Div, [Number(x), Number(y)]) => Number(x / y),
-            (Pow, [Number(x), Number(y)]) => Number(libm::pow(*x, *y)),
+            (Validate, [Number(a), Number(b), Number(s)]) => {
+                match hulk_number::Range::validate(a.clone(), b.clone(), Some(s.clone())) {
+                    Ok(r) => Tag("Valid", [Range(r)].into()),
+                    Err(error) => Tag(
+                        match error {
+                            RangeError::BadStart => "BadStart",
+                            RangeError::BadEnd => "BadEnd",
+                            RangeError::BadStep => "BadStep",
+                            RangeError::ZeroStep => "ZeroStep",
+                        },
+                        [].into(),
+                    ),
+                }
+            }
+            (First, []) => Index(hulk_number::Index::first()),
+            (Advance, [Index(k)]) => {
+                let mut next = k.clone();
+                next.advance();
+                Index(next)
+            }
+            (At, [Range(r), Index(k)]) => match r.at(k) {
+                Some(x) => Tag("Yield", [Number(x)].into()),
+                None => Tag("End", [].into()),
+            },
+            (ShowRange, [Range(r)]) => Text(r.to_string().into()),
+            (Neg, [Number(x)]) => Number(-x.clone()),
+            (Sub, [Number(x), Number(y)]) => Number(x.minus(y)?),
+            (Mul, [Number(x), Number(y)]) => Number(x.times(y)?),
+            (Rem, [Number(x), Number(y)]) => Number(x.remainder(y)?),
+            (Add, [Number(x), Number(y)]) => Number(x.plus(y)?),
+            (Div, [Number(x), Number(y)]) => Number(x.divide(y)?),
+            (Pow, [Number(x), Number(y)]) => Number(x.power(y)?),
             (EqNumber, [Number(x), Number(y)]) => boolean(x == y),
             (LtNumber, [Number(x), Number(y)]) => boolean(x < y),
             (LeNumber, [Number(x), Number(y)]) => boolean(x <= y),
             (EqString, [Text(x), Text(y)]) => boolean(x == y),
             (LtString, [Text(x), Text(y)]) => boolean(x < y),
             (LeString, [Text(x), Text(y)]) => boolean(x <= y),
-            (ShowNumber, [Number(x)]) => Text(show_number(*x).into()),
+            (ShowNumber, [Number(x)]) => Text(show_number(x).into()),
             (Quote, [Text(s)]) => Text(quote(s).into()),
             (Concat, [Text(x), Text(y)]) => Text(format!("{x}{y}").into()),
-            _ => return Err("invalid native arguments".into()),
+            _ => {
+                return Err(crate::ExecutionError::Static(
+                    "invalid native arguments".into(),
+                ));
+            }
         })
     }
 }
@@ -162,6 +206,25 @@ impl Program {
     pub fn with_prelude(entry: Expr, constants: Vec<(String, Constant)>) -> Self {
         let a = Var("A".into());
         let data = vec![
+            Data {
+                name: "Validation".into(),
+                params: vec![],
+                constructors: vec![
+                    ("Valid".into(), vec![Type::named("Range")]),
+                    ("BadStart".into(), vec![]),
+                    ("BadEnd".into(), vec![]),
+                    ("BadStep".into(), vec![]),
+                    ("ZeroStep".into(), vec![]),
+                ],
+            },
+            Data {
+                name: "Candidate".into(),
+                params: vec![],
+                constructors: vec![
+                    ("End".into(), vec![]),
+                    ("Yield".into(), vec![Type::named("Number")]),
+                ],
+            },
             Data {
                 name: "Boolean".into(),
                 params: vec![],

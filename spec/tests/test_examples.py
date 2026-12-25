@@ -56,6 +56,27 @@ REJECTED = dict(status="rejected", phase="check", error="invalid", stdout="", st
 
 
 class BookAdapter(unittest.TestCase):
+    def test_resource_limits_are_tool_failures(self):
+        cwd = SPEC.parent / "reference"
+        subprocess.run(
+            ["cargo", "build", "--locked", "--example", "book-example", "--target-dir", "target"],
+            cwd=cwd, check=True,
+        )
+        command = [cwd / "target/debug/examples/book-example"]
+        for source, code in (
+            ("1e400000", "resource_limit"),
+            ("{print(1);2^1048576}", "resource_limit"),
+            ("function f(): Number => f(); f()", "stack_limit"),
+        ):
+            with self.subTest(source=source):
+                result = subprocess.run(
+                    command, input=json.dumps({"source": source, "stdin": ""}),
+                    text=True, capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(code, result.stderr)
+                self.assertEqual(result.stdout, "")
+
     @unittest.skipUnless(sys.platform == "linux", "requires Linux RLIMIT_AS")
     def test_string_storage_under_memory_limit(self):
         import resource

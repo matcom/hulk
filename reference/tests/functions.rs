@@ -17,31 +17,31 @@ fn check(source: &str, ty: &str, value: &str, trace: &str) -> TestResult {
 #[test]
 fn arguments_are_values_and_frames_are_fresh() -> TestResult {
     check(
-        "function sum(n: Int): Int { debug(n); if (n == 0) 0 else sum(n-1) + n }
+        "function sum(n: Number): Number { debug(n); if (n == 0) 0 else sum(n-1) + n }
            sum(3)",
-        "Int",
+        "Number",
         "6",
         "n = 3\nn = 2\nn = 1\nn = 0\n",
     )?;
     check(
-        "function distance(x: Int, y: Int) => y - x;
-           let mut n: Int = 9007199254740992 in distance(n,n := n + 1)",
-        "Int",
+        "function distance(x: Number, y: Number) => y - x;
+           let mut n: Number = 9007199254740992 in distance(n,n := n + 1)",
+        "Number",
         "1",
         "",
     )?;
     check(
-        "function increment(n): Int => debug(n + 1);
+        "function increment(n): Number => debug(n + 1);
            increment(9007199254740992)",
-        "Int",
+        "Number",
         "9007199254740993",
         "n + 1 = 9007199254740993\n",
     )?;
     check(
-        "function f(n: Int): Int {
+        "function f(n: Number): Number {
              let mut x = n in if (n == 0) 0 else {x := x + 1; f(n-1) + x}
-           } let x = 7 in f(2) + Int(x)!",
-        "Int",
+           } let x = 7 in f(2) + x",
+        "Number",
         "12",
         "",
     )
@@ -58,16 +58,16 @@ fn extraction_stops_at_its_site() -> TestResult {
             "3 = 3\n",
         ),
         (
-            "function use(a: Unit, b: Int, c: Unit) => print(4);
-          use(print(1),div(2,0)!,print(3))",
-            "failed_result",
+            "function use(a: Unit, b: String, c: Unit) => print(4);
+          use(print(1),readLine()!,print(3))",
+            "empty_option",
             "1\n",
             "",
         ),
         (
-            "function take(n: Int) => print(n);
-          take(Int(5.5)!)",
-            "failed_result",
+            "function take(n: String) => print(n);
+          take(readLine()!)",
+            "empty_option",
             "",
             "",
         ),
@@ -96,32 +96,41 @@ fn extraction_stops_at_its_site() -> TestResult {
 #[test]
 fn signatures_are_independent_of_callers() -> TestResult {
     for (source, code) in [
-        ("let n:Int = 3 in (if(true) n else 1) + 1", "operand_type"),
-        ("function f(x) => x+1; f(1.0)", "ambiguous_parameter"),
+        (
+            "let n:Number = 3 in (if(true) n else true) + 1",
+            "operand_type",
+        ),
+        ("function f(x) => x==x; f(1.0)", "ambiguous_parameter"),
         (
             "function f(x) => let y=x in y/2; f(1)",
             "ambiguous_parameter",
         ),
         (
-            "function f(x) => x; function g(): Int => f(1); g()",
+            "function f(x) => x; function g(): Number => f(1); g()",
             "ambiguous_parameter",
         ),
-        ("function f(x: Int) => x; let n=1 in f(n)", "operand_type"),
-        ("function f() => 1; let x:Int=f() in x", "operand_type"),
-        ("function f(x: Int) => x := 1; 0", "read_only"),
+        (
+            "function f(x: Number) => x; let n=true in f(n)",
+            "operand_type",
+        ),
+        ("function f() => 1; let x:Boolean=f() in x", "operand_type"),
+        ("function f(x: Number) => x := 1; 0", "read_only"),
         ("function f() => a; let a=1 in f()", "unknown_variable"),
         (
             "function f() => g(); function g() => f(); 1",
             "unknown_result",
         ),
-        ("function f(x: Int,x: Int) => x; 0", "duplicate_parameter"),
+        (
+            "function f(x: Number,x: Number) => x; 0",
+            "duplicate_parameter",
+        ),
         ("function f() {} function f() {} 1", "duplicate_function"),
         ("function debug() {} 0", "duplicate_function"),
         ("function print() {} 0", "duplicate_function"),
-        ("function f(): Int => 1.0; 1", "operand_type"),
+        ("function f(): Number => true; 1", "operand_type"),
         ("function f() => 1; f(2)", "arity"),
         ("function f() => 1 + true; print(0)", "operand_type"),
-        ("function f(x) => {x/2; Number(x)}; 0", "operand_type"),
+        ("function f(x) => {x/2; !x}; 0", "operand_type"),
     ] {
         let d = compile(source)
             .err()
@@ -137,26 +146,26 @@ fn signatures_are_independent_of_callers() -> TestResult {
         assert_eq!(compile(source).err().ok_or("bad syntax")?.phase, "parse");
     }
     check(
-        "function f(x,y) => { x + 1; x + y; Number(y); x+1 }; f(4,5)",
-        "Int",
+        "function f(x,y) => { x + 1; x + y; y*2; x+1 }; f(4,5)",
+        "Number",
         "5",
         "",
     )?;
     check(
-        "function f(x) => g(x+1); function g(n): Int => n; f(4)",
-        "Int",
+        "function f(x) => g(x+1); function g(n): Number => n; f(4)",
+        "Number",
         "5",
         "",
     )?;
     check("function f(x) => {x+1; x/2}; f(5)", "Number", "2.5", "")?;
     check(
-        "function f(): Int => g(); function g() => f(); 1",
+        "function f(): Number => g(); function g() => f(); 1",
         "Number",
         "1",
         "",
     )?;
     check(
-        "function f(n:Int) => if(n==0) 1 else f(n-1); f(2)",
+        "function f(n:Number) => if(n==0) 1 else f(n-1); f(2)",
         "Number",
         "1",
         "",
@@ -165,9 +174,9 @@ fn signatures_are_independent_of_callers() -> TestResult {
 
 #[test]
 fn recursive_union_and_json_links() -> TestResult {
-    let source = "function á(n:Int) => if(n==0) true else b(n-1);
-                  function b(n:Int) => c(n);
-                  function c(n:Int) => if(n==0) \"stop\" else á(n-1);
+    let source = "function á(n:Number) => if(n==0) true else b(n-1);
+                  function b(n:Number) => c(n);
+                  function c(n:Number) => if(n==0) \"stop\" else á(n-1);
                   á(1)";
     check(source, "String | Boolean", "stop", "")?;
     let tree: Value = serde_json::to_value(compile(source)?)?;
@@ -177,12 +186,15 @@ fn recursive_union_and_json_links() -> TestResult {
         assert_eq!(f["result"], "String | Boolean");
         assert_eq!(f["body"]["type"], f["result"]);
         assert_eq!(f["parameters"][0]["slot"], 0);
-        assert_eq!(f["parameters"][0]["type"], "Int");
+        assert_eq!(f["parameters"][0]["type"], "Number");
     }
     let call = &tree["functions"][0]["body"]["children"][2];
     assert_eq!(call["function"], 1);
     assert_eq!(call["children"][0]["kind"], "subtract");
-    assert_eq!(call["children"][0]["children"][1]["value"], "1");
+    assert_eq!(
+        call["children"][0]["children"][1]["value"],
+        serde_json::json!({"integer":"1"})
+    );
     assert_eq!(tree["root"]["kind"], "invoke");
     assert_eq!(tree["root"]["function"], 0);
     assert_eq!(
@@ -195,12 +207,12 @@ fn recursive_union_and_json_links() -> TestResult {
 #[test]
 fn recursion_does_not_exhaust_the_host_stack() -> TestResult {
     check(
-        "function sum(n:Int):Int => if(n==0) 0 else n+sum(n-1); sum(2000)",
-        "Int",
+        "function sum(n:Number):Number => if(n==0) 0 else n+sum(n-1); sum(2000)",
+        "Number",
         "2001000",
         "",
     )?;
-    let p = compile("function f():Int => f(); f()")?;
+    let p = compile("function f():Number => f(); f()")?;
     let d = run(&p, &mut &b""[..], &mut Vec::new(), &mut Vec::new())
         .err()
         .ok_or("expected resource limit")?;
@@ -304,7 +316,7 @@ fn an_unresolved_branch_cannot_supply_a_singleton_assignment_bound() -> TestResu
 }
 
 #[test]
-fn only_floating_remainders_support_equality() -> TestResult {
+fn remainder_constrains_operands_without_context() -> TestResult {
     for (test, expected) in [
         ("x%2 == 0", "true"),
         ("x%2 != 0", "false"),
@@ -315,20 +327,26 @@ fn only_floating_remainders_support_equality() -> TestResult {
         let tree = serde_json::to_value(compile(&source)?)?;
         assert_eq!(tree["functions"][0]["parameters"][0]["type"], "Number");
         assert_eq!(
-            compile(&source.replace("f(x)", "f(x:Int)"))
+            compile(&source.replace("f(x)", "f(x:String)"))
                 .err()
-                .ok_or("compared checked remainder")?
+                .ok_or("accepted string remainder")?
                 .code,
             "operand_type"
         );
     }
-    assert_eq!(
-        compile("function f(x) => x%2; f(4)")
-            .err()
-            .ok_or("defaulted remainder")?
-            .code,
-        "ambiguous_parameter"
-    );
+    check("function f(x) => x%2; f(4)", "Number", "0", "")?;
+    for n in [
+        "9007199254740992",
+        "9007199254740992.0",
+        "9.007199254740992e15",
+    ] {
+        check(
+            &format!("function next(x) => x+1; next({n})"),
+            "Number",
+            "9007199254740993",
+            "",
+        )?;
+    }
     Ok(())
 }
 
@@ -412,7 +430,7 @@ fn loop_results_forward_constraints_to_the_body() -> TestResult {
     for (head, printed, remainder) in [
         ("while(false)", "()\n", "()"),
         ("for(i in range(0,0))", "()\n", "()"),
-        ("for(i in range(0,1))", "4\n", "Ok(1)"),
+        ("for(i in range(0,1))", "4\n", "1"),
     ] {
         for (annotation, body, parameter, argument, result, value, output) in [
             (":Unit", format!("{head} x"), "Unit", "()", "Unit", "()", ""),
@@ -445,10 +463,10 @@ fn loop_results_forward_constraints_to_the_body() -> TestResult {
             ),
             (
                 "",
-                format!("let mut a=if(true) () else div(1,1) in a:={head} (x%2)"),
-                "Int",
+                format!("let mut a=if(true) () else 1 in a:={head} (x%2)"),
+                "Number",
                 "5",
-                "Unit | Result<Int, DivisionByZero>",
+                "Number | Unit",
                 remainder,
                 "",
             ),
@@ -490,29 +508,22 @@ fn loop_results_forward_constraints_to_the_body() -> TestResult {
 }
 
 #[test]
-fn checked_remainder_argument_follows_the_fixed_signature() -> TestResult {
-    let take = "function take(x) => let mut a=div(1,1) in a:=x;";
+fn remainder_argument_follows_the_fixed_signature() -> TestResult {
+    let take = "function take(x) => let mut a=1 in a:=x;";
     let f = "function f(x) => take(x%2);";
     for declarations in [format!("{take} {f}"), format!("{f} {take}")] {
-        let checked = "Result<Int, DivisionByZero>";
+        let checked = "Number";
         let tree = serde_json::to_value(compile(&format!("{declarations} 0"))?)?;
         for function in tree["functions"].as_array().ok_or("missing functions")? {
             assert_eq!(function["result"], checked);
-            assert_eq!(
-                function["parameters"][0]["type"],
-                if function["name"] == "take" {
-                    checked
-                } else {
-                    "Int"
-                }
-            );
+            assert_eq!(function["parameters"][0]["type"], checked);
         }
-        check(&format!("{declarations} f(3)"), checked, "Ok(1)", "")?;
-        let invalid = declarations.replace("function f(x)", "function f(x:Number)") + " 0";
+        check(&format!("{declarations} f(3)"), checked, "1", "")?;
+        let invalid = declarations.replace("function f(x)", "function f(x:String)") + " 0";
         assert_eq!(
             compile(&invalid)
                 .err()
-                .ok_or("accepted floating remainder")?
+                .ok_or("accepted string remainder")?
                 .code,
             "operand_type"
         );
@@ -521,12 +532,12 @@ fn checked_remainder_argument_follows_the_fixed_signature() -> TestResult {
 }
 
 #[test]
-fn an_int_branch_constrains_the_opposite_parameter() -> TestResult {
-    let branch = "(if(true) Int(1)! else 1)";
+fn a_numeric_branch_constrains_the_opposite_parameter() -> TestResult {
+    let branch = "(if(true) 1.0 else 1)";
     for (op, ty, left, right) in [
-        ("+", "Int", "3", "3"),
+        ("+", "Number", "3", "3"),
         ("==", "Boolean", "false", "false"),
-        ("%", "Result<Int, DivisionByZero>", "Ok(0)", "Ok(1)"),
+        ("%", "Number", "0", "1"),
     ] {
         for (expr, value) in [
             (format!("x {op} {branch}"), left),
@@ -534,11 +545,11 @@ fn an_int_branch_constrains_the_opposite_parameter() -> TestResult {
         ] {
             let tree = serde_json::to_value(compile(&format!("function f(x) => {expr}; 0"))?)?;
             let function = &tree["functions"][0];
-            assert_eq!(function["parameters"][0]["type"], "Int");
+            assert_eq!(function["parameters"][0]["type"], "Number");
             assert_eq!(function["result"], ty);
             check(&format!("function f(x) => {expr}; f(2)"), ty, value, "")?;
             assert_eq!(
-                compile(&format!("function f(x:Number) => {expr}; 0"))
+                compile(&format!("function f(x:String) => {expr}; 0"))
                     .err()
                     .ok_or("accepted mixed arithmetic")?
                     .code,

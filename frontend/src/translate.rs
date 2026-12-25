@@ -1,7 +1,7 @@
 use crate::{
     Error, Result,
     check::{Comparison, Operation as Op, Ty, Typed},
-    ir::{Branch as Arm, Fragment as Expr, Lowered},
+    ir::{Branch as Arm, Fragment as Expr, Function, Lowered},
     location,
     parse::Tree,
 };
@@ -12,6 +12,7 @@ impl Ty {
     fn core(self) -> Type {
         match self {
             Number => Type::named("Number"),
+            Range => Type::named("Range"),
             Text => Type::named("String"),
             Boolean => Type::named("Boolean"),
             Unit => Type::named("Unit"),
@@ -260,7 +261,8 @@ fn sequence(items: &mut impl Iterator<Item = Action>, count: usize) -> Action {
 
 struct Translator<'a> {
     source: &'a str,
-    bindings: Vec<usize>,
+    bindings: Vec<(usize, Ty)>,
+    functions: Vec<Function>,
     failure_sites: BTreeMap<String, crate::Span>,
     constants: Vec<(String, Constant)>,
 }
@@ -269,11 +271,13 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
     let mut tr = Translator {
         source,
         bindings: vec![],
+        functions: vec![],
         constants: vec![],
         failure_sites: Default::default(),
     };
     let mut data = BTreeMap::new();
     let mut actions: Vec<Action> = vec![];
+    let spans: Vec<_> = tree.nodes.iter().map(|n| n.span).collect();
     for node in tree.nodes {
         let at = node.site[0];
         let bad = Error::core(at, "invalid_translation");
@@ -283,11 +287,12 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
         if let Union(bits) = ty {
             data.entry(bits).or_insert_with(|| ty.declaration());
         }
-        let mut action = tr.lower(node.kind, args, node.site)?;
+        let span = node.span;
+        let mut action = tr.lower(node, args, &spans)?;
         if ty != action.ty {
             return Err(bad);
         }
-        action.expr.locate(node.span);
+        action.expr.locate(span);
         actions.push(action);
     }
     if actions.len() != 1 {
@@ -297,7 +302,12 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
     // Balanced blocks can introduce intermediate products of different
     // arities. Collect exactly the declarations the finished term uses.
     let mut states = BTreeMap::new();
-    for term in &action.expr.0 {
+    for term in tr
+        .functions
+        .iter()
+        .flat_map(|f| &f.terms)
+        .chain(&action.expr.0)
+    {
         if let crate::ir::Form::Construct(n, _, arity) = &term.form
             && n.starts_with("$Pack")
         {
@@ -305,6 +315,7 @@ pub fn lower(source: &str, tree: Tree<Typed>) -> Result<Lowered> {
         }
     }
     Ok(Lowered {
+        functions: tr.functions,
         source_type: action.ty,
         data: data.into_values().chain(states.into_values()).collect(),
         entry: action.ty.io(),
@@ -329,6 +340,7 @@ impl Translator<'_> {
         let x = name(var);
         Ok(match ty {
             Number => call("showNumber", vec![x]),
+            Range => call("showRange", vec![x]),
             Text if debug => call("quote", vec![x]),
             Text => x,
             Boolean => branches(x, self.text("true"), self.text("false")),
@@ -348,7 +360,153 @@ impl Translator<'_> {
         })
     }
 
-    fn lower(&mut self, typed: Typed, args: Vec<Action>, site: crate::Span) -> Result<Action> {
+    // Specialize Appendix D's walk to this body and its live locals.
+    // The range and private index never enter the source environment.
+    fn walk(
+        &mut self,
+        ty: Ty,
+        id: usize,
+        source: Action,
+        body: Action,
+        span: crate::Span,
+    ) -> Action {
+        let function = format!("$walk{}", self.functions.len());
+        let inputs = [
+            ("$range".into(), Range.core()),
+            ("$index".into(), Type::named("Index")),
+            ("$last".into(), ty.core()),
+        ]
+        .into_iter()
+        .chain(self.bindings.iter().map(|(i, t)| (local(i), t.core())))
+        .collect();
+        let updates = body.updates.clone();
+        let invoke = |index| Action {
+            ty,
+            updates: updates.clone(),
+            expr: call(
+                &function,
+                [name("$range"), index, name("$last")]
+                    .into_iter()
+                    .chain(self.bindings.iter().map(|(i, _)| name(&local(i))))
+                    .collect(),
+            ),
+        };
+        let again = body
+            .widen(ty)
+            .then("$last", invoke(call("advance", vec![name("$index")])));
+        let exit = Action::pack(ty, updates.clone(), "$last", None);
+        let mut step = Expr::cases(
+            call("at", vec![name("$range"), name("$index")]),
+            vec![
+                Arm("End".into(), vec![], exit.expr),
+                Arm("Yield".into(), vec![local(&id)], again.expr),
+            ],
+        );
+        step.locate(span);
+        let start = Action::pure(Unit, tag("MkUnit"))
+            .widen(ty)
+            .then("$last", invoke(call("first", vec![])));
+        self.functions.push(Function {
+            name: function,
+            inputs,
+            result: Type::Data("IO".into(), vec![start.result_type()]),
+            terms: step.0,
+        });
+        source.bind("$range", start)
+    }
+
+    fn range(&mut self, mut args: Vec<Action>, sites: [crate::Span; 3]) -> Action {
+        use hulk_number::RangeError::*;
+        if args.len() == 2 {
+            args.push(Action::pure(
+                Number,
+                self.constant(Constant::Number(1.into())),
+            ));
+        }
+        let mut arms = vec![Arm(
+            "Valid".into(),
+            vec!["r".into()],
+            Action::pure(Range, name("r")).expr,
+        )];
+        for (tag, error, span) in [
+            ("BadStart", BadStart, sites[0]),
+            ("BadEnd", BadEnd, sites[1]),
+            ("BadStep", BadStep, sites[2]),
+            ("ZeroStep", ZeroStep, sites[2]),
+        ] {
+            let (line, col) = location(self.source, span[0]);
+            let code = if error == ZeroStep {
+                "zero_step"
+            } else {
+                "nonfinite_range"
+            };
+            let message = format!("{line}:{col}: runtime {code}: {error}");
+            let constant = self.text(&message);
+            self.failure_sites.insert(message, span);
+            let mut fail = Expr::construct("Fail".into(), vec![Range.core()], vec![constant]);
+            fail.locate(span);
+            arms.push(Arm(tag.into(), vec![], fail));
+        }
+        let params = ["a", "b", "s"];
+        let validation = call("validate", params.map(name).into());
+        let mut action = Action {
+            ty: Range,
+            updates: Updates::new(),
+            expr: Expr::cases(validation, arms),
+        };
+        for (arg, param) in args.into_iter().zip(params).rev() {
+            action = arg.bind(param, action);
+        }
+        action
+    }
+
+    fn while_loop(&mut self, ty: Ty, condition: Action, body: Action, span: crate::Span) -> Action {
+        let function = format!("$while{}", self.functions.len());
+        let mut updates = condition.updates.clone();
+        updates.extend(&body.updates);
+        let inputs = std::iter::once(("$last".into(), ty.core()))
+            .chain(self.bindings.iter().map(|(id, t)| (local(id), t.core())))
+            .collect();
+        let invoke = || Action {
+            ty,
+            updates: updates.clone(),
+            expr: call(
+                &function,
+                std::iter::once(name("$last"))
+                    .chain(self.bindings.iter().map(|(id, _)| name(&local(id))))
+                    .collect(),
+            ),
+        };
+
+        // Both exits already provide all updated locals. Use then, not bind:
+        // projecting state after the recursive call would retain one
+        // continuation per iteration. The last test also updates the exit.
+        let again = body.widen(ty).then("$last", invoke());
+        let mut exit = Action::pack(ty, updates.clone(), "$last", None);
+        exit.expr = branches(name("$test"), again.expr, exit.expr);
+        let mut step = condition.then("$test", exit);
+        step.expr.locate(span);
+        let start = Action::pure(Unit, tag("MkUnit"))
+            .widen(ty)
+            .then("$last", invoke());
+        self.functions.push(Function {
+            name: function,
+            inputs,
+            result: Type::Data("IO".into(), vec![step.result_type()]),
+            terms: step.expr.0,
+        });
+        start
+    }
+
+    fn lower(
+        &mut self,
+        node: crate::parse::Node<Typed>,
+        args: Vec<Action>,
+        spans: &[crate::Span],
+    ) -> Result<Action> {
+        let typed = node.kind;
+        let site = node.site;
+        let span = node.span;
         let at = site[0];
         let bad = Error::core(at, "invalid_translation");
         let count = args.len();
@@ -367,14 +525,14 @@ impl Translator<'_> {
                 )
             }
             Op::Bind { declaration, .. } => {
-                self.bindings.push(declaration.id);
+                self.bindings.push((declaration.id, typed.ty));
                 args.next().ok_or(bad)?
             }
             Op::Let => {
                 // Wrap the body from right to left so the first initializer runs first.
                 let mut body = args.next_back().ok_or(bad)?;
                 for init in args.by_ref().rev() {
-                    let id = self.bindings.pop().ok_or(bad)?;
+                    let (id, _) = self.bindings.pop().ok_or(bad)?;
                     let mut outer = body.updates.clone();
                     outer.remove(&id);
                     body = init.bind(&local(&id), body.project(outer));
@@ -442,6 +600,35 @@ impl Translator<'_> {
                     Action::write("Stderr", text, Action::pure(ty, name("x"))),
                 )
             }
+            Op::Range => {
+                // A one-item block can lower to its child. Use the complete syntax
+                // spans even if lowering drops a pair of braces.
+                let mut sites = [site; 3];
+                for (slot, child) in sites.iter_mut().zip(node.children) {
+                    *slot = spans[child];
+                }
+                self.range(args.by_ref().collect(), sites)
+            }
+            Op::Iter(decl) => {
+                self.bindings.push((decl.id, Number));
+                args.next().ok_or(bad)?
+            }
+            Op::For => {
+                let (id, _) = self.bindings.pop().ok_or(bad)?;
+                self.walk(
+                    typed.ty,
+                    id,
+                    args.next().ok_or(bad)?,
+                    args.next().ok_or(bad)?,
+                    span,
+                )
+            }
+            Op::While => self.while_loop(
+                typed.ty,
+                args.next().ok_or(bad)?,
+                args.next().ok_or(bad)?,
+                span,
+            ),
             Op::Conditional => {
                 let condition = args.next().ok_or(bad)?;
                 condition.select(

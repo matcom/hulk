@@ -19,6 +19,7 @@ fn run(path: &str, execute: bool) -> Result<(), String> {
                 &mut io::stderr(),
             )
             .map_err(|e| match e {
+                ExecutionError::Numeric(e) => format!("tool resource_limit: {e}"),
                 ExecutionError::Static(reason) => format!("core: {reason}"),
                 ExecutionError::Failure(message) => message,
                 ExecutionError::Device(error) => format!("runtime: {error}"),

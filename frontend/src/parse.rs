@@ -52,6 +52,9 @@ pub enum Syntax<N = String, D = Binding> {
         label: String,
     },
     Conditional,
+    While,
+    Iter(D),
+    For,
     Not,
     Neg,
     Extract(String),
@@ -242,6 +245,32 @@ impl<'a> Parser<'a> {
                 self.node(start, at, Block, items)?
             }
             "if" => self.conditional(depth)?,
+            "for" => {
+                self.expect("(")?;
+                let header = self.pos;
+                let variable = self.identifier()?;
+                self.expect("in")?;
+                let source = self.expr(0, depth + 1)?;
+                let binding = self.node(
+                    header,
+                    variable.span,
+                    Iter(Binding {
+                        name: variable.lexeme.clone(),
+                        mutable: false,
+                    }),
+                    vec![source],
+                )?;
+                self.expect(")")?;
+                let body = self.expr(0, depth + 1)?;
+                self.node(start, at, For, vec![binding, body])?
+            }
+            "while" => {
+                self.expect("(")?;
+                let condition = self.expr(0, depth + 1)?;
+                self.expect(")")?;
+                let body = self.expr(0, depth + 1)?;
+                self.node(start, at, While, vec![condition, body])?
+            }
             "-" | "!" => {
                 let x = self.expr(7, depth + 1)?;
                 let kind = if token.lexeme == "!" { Not } else { Neg };
