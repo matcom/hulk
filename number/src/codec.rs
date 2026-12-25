@@ -7,7 +7,7 @@ const NAN: u64 = 0x7ff8_0000_0000_0000;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Payload {
+pub(super) enum Payload {
     Integer(String),
     Binary64(String),
 }

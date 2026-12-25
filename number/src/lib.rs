@@ -1,6 +1,9 @@
 //! Shared implementation of Appendix D. Keep the MPFR value private so every
 //! operation starts from an exact HULK value and finishes on the same grid.
 mod codec;
+mod range;
+
+pub use range::{Index, Range, RangeError};
 
 use rug::Float;
 use rug::float::Round;

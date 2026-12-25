@@ -1,4 +1,4 @@
-# HULK Number
+# HULK Number and Range
 
 This crate implements [Appendix D](../spec/appendices/numbers.md) for both
 compilers. Parse the unsigned source token with `str::parse::<Number>()`.
@@ -28,6 +28,26 @@ unordered. Only the codec and display use binary64, where every stored
 nonintegral finite value is already exact. Ryū JS supplies shortest
 decimals for those values. Integers use all their decimal digits before
 we adjust the notation.
+
+## Range traversal
+
+Evaluate all arguments in source order before calling `Range::validate`.
+Pass `None` for the default step. Map `BadStart`, `BadEnd` and `BadStep` to
+`nonfinite_range` at the corresponding argument and `ZeroStep` to
+`zero_step` at the step. Display uses the validated triple directly.
+Each `range.iter()` owns a fresh index. Core can instead store
+`Index::first()`, call `range.at(&index)` and use `index.advance()` after
+each yield. Serde restores a validated triple and a canonical natural
+index independently.
+
+Index zero returns the original start when in bounds. Later candidates
+use MPFR fused multiply-add with an exact copy of the integer index.
+The product can exceed the Number budget and still cancel against the
+start. Only the final rounded candidate matters. If that value exceeds
+the budget, it has passed every possible endpoint in the direction of
+travel. A span is below 2^(1,048,576 + 1) and the minimum step magnitude
+is 2^-1074, so indices of 2^(1,048,576 + 1075) or more also imply end.
+Indices below that threshold can require more bits than a Number.
 
 ## Tool limits
 
