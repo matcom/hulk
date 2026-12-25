@@ -292,6 +292,77 @@ fn numeric_sites_survive_grouping_and_cannot_disappear() -> Result {
 }
 
 #[test]
+fn imported_infix_operations_match_whole_tokens_before_io() -> Result {
+    let c = Case::new();
+    for phase in ["parser", "resolve", "typecheck"] {
+        for (expr, op, replacement, site) in [
+            ("3+2", "*", json!({"Arithmetic":"mul"}), [8, 9]),
+            (
+                "3>=2",
+                ">",
+                json!({"Compare":{"operator":">","operand":"Number"}}),
+                [8, 9],
+            ),
+            (
+                "3==2",
+                "!=",
+                json!({"Compare":{"operator":"!=","operand":"Number"}}),
+                [8, 10],
+            ),
+            ("3@@2", "@", json!({"Concat":{"space":false}}), [8, 9]),
+        ] {
+            let source = format!("{{print({expr});readLine()}}");
+            let mut doc = c.run("compile", &source, phase, "", 0)?;
+            let node = &mut doc["result"]["nodes"][2];
+            node["site"] = json!(site);
+            if phase == "typecheck" {
+                node["kind"]["operation"] = replacement;
+            } else {
+                node["kind"]["Binary"] = json!(op);
+            }
+            c.reject(&doc)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn imported_negation_requires_its_own_prefix_token() -> Result {
+    let c = Case::new();
+    for phase in ["parser", "resolve", "typecheck"] {
+        let mut doc = c.run("compile", "{print(0);readLine()}", phase, "", 0)?;
+        let nodes = doc["result"]["nodes"].as_array_mut().ok_or("nodes")?;
+        let kind = if phase == "typecheck" {
+            json!({"ty":"Number","operation":"Neg"})
+        } else {
+            json!("Neg")
+        };
+        nodes.insert(
+            1,
+            json!({"site":[7,7],"span":[7,8],"children":[0],"kind":kind}),
+        );
+        nodes[2]["children"] = json!([1]);
+        nodes[4]["children"] = json!([2, 3]);
+        c.reject(&doc)?;
+
+        let mut doc = c.run("compile", "{print(-0);readLine()}", phase, "", 0)?;
+        doc["source"]["text"] = json!("{print( 0);readLine()}");
+        c.reject(&doc)?;
+        let mut doc = c.run("compile", "{print( 0);readLine()}", phase, "", 0)?;
+        doc["source"]["text"] = json!("{print(-0);readLine()}");
+        c.reject(&doc)?;
+    }
+    let obs = replay(
+        "{print((-(-0)) + 2 * -3);readLine()}",
+        "abc\n",
+        "execute",
+        0,
+    )?;
+    assert_eq!(obs["result"]["stdout"], "-6\n");
+    Ok(())
+}
+
+#[test]
 fn only_computed_zero_can_be_negative() -> Result {
     let c = Case::new();
     let mut typed = c.run("compile", "0e400", "typecheck", "", 0)?;

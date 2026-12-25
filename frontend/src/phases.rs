@@ -111,7 +111,7 @@ enum Role<'a> {
     Local(usize),
     Invalid,
     Conditional,
-    Not,
+    Prefix(&'a str),
     Infix(&'a str),
     Extract,
     Other,
@@ -129,6 +129,14 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         .iter()
         .filter(|t| t.kind == lex::Kind::Number)
         .map(|t| t.span);
+    // Operators occur out of source order in postorder. Consume each site
+    // once. The declaration separator '=' has no expression node.
+    let mut operators: std::collections::HashSet<_> = tokens
+        .tokens
+        .iter()
+        .filter(|t| t.kind == lex::Kind::Operator && t.lexeme != "=")
+        .map(|t| t.span)
+        .collect();
     let mut locals = vec![];
     let mut next_id = 0;
     let mut heights: Vec<usize> = vec![];
@@ -163,6 +171,9 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         if matches!(current, Numeral(_) | Number(_))
             && (!node.children.is_empty() || numerals.next() != Some(node.site))
         {
+            return false;
+        }
+        if matches!(current, Prefix(_) | Infix(_) | Extract) && !operators.remove(&node.site) {
             return false;
         }
         match current {
@@ -233,10 +244,10 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
             Extract if node.children.len() != 1 || site != "!" || end > node.site[0] => {
                 return false;
             }
-            Conditional | Not => {
+            Conditional | Prefix(_) => {
                 let expected = match current {
                     Conditional if matches!(site, "if" | "elif") => 3,
-                    Not if site == "!" => 1,
+                    Prefix(op) if site == op => 1,
                     _ => return false,
                 };
                 if node.children.len() != expected
@@ -250,6 +261,7 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
                     return false;
                 };
                 if site != op
+                    || site == "!"
                     || tree.nodes[*left].span[1] > node.site[0]
                     || node.site[1] > tree.nodes[*right].span[0]
                 {
@@ -272,7 +284,7 @@ fn valid_tree<T>(tree: &Tree<T>, text: &str, role: impl Fn(&T) -> Role<'_>) -> b
         stack.truncate(start);
         stack.push(id);
     }
-    stack.len() == 1 && locals.is_empty() && numerals.next().is_none()
+    stack.len() == 1 && locals.is_empty() && numerals.next().is_none() && operators.is_empty()
 }
 impl Document {
     fn valid(&self) -> bool {
@@ -296,8 +308,9 @@ impl Document {
                     annotation,
                 } => Role::Bind(&declaration.name, declaration.mutable, None, annotation),
                 Syntax::Conditional => Role::Conditional,
-                Syntax::Not => Role::Not,
-                Syntax::Binary(op) if matches!(op.as_str(), "&" | "|" | ":=") => Role::Infix(op),
+                Syntax::Not => Role::Prefix("!"),
+                Syntax::Neg => Role::Prefix("-"),
+                Syntax::Binary(op) => Role::Infix(op),
                 Syntax::Extract(_) => Role::Extract,
                 _ => Role::Other,
             }),
@@ -319,8 +332,9 @@ impl Document {
                     ..
                 } => Role::Invalid,
                 Syntax::Conditional => Role::Conditional,
-                Syntax::Not => Role::Not,
-                Syntax::Binary(op) if matches!(op.as_str(), "&" | "|" | ":=") => Role::Infix(op),
+                Syntax::Not => Role::Prefix("!"),
+                Syntax::Neg => Role::Prefix("-"),
+                Syntax::Binary(op) => Role::Infix(op),
                 Syntax::Extract(_) => Role::Extract,
                 _ => Role::Other,
             }),
@@ -339,7 +353,11 @@ impl Document {
                     ),
                     Operation::Local(id) => Role::Local(*id),
                     Operation::Conditional => Role::Conditional,
-                    Operation::Not => Role::Not,
+                    Operation::Not => Role::Prefix("!"),
+                    Operation::Neg => Role::Prefix("-"),
+                    Operation::Arithmetic(op) => Role::Infix(op.symbol()),
+                    Operation::Compare { operator, .. } => Role::Infix(operator.symbol()),
+                    Operation::Concat { space } => Role::Infix(if *space { "@@" } else { "@" }),
                     Operation::Assign(_) => Role::Infix(":="),
                     Operation::And => Role::Infix("&"),
                     Operation::Or => Role::Infix("|"),

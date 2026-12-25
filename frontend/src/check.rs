@@ -233,6 +233,17 @@ impl TryFrom<String> for Comparison {
 }
 
 impl Comparison {
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            Self::Eq => "==",
+            Self::Ne => "!=",
+            Self::Lt => "<",
+            Self::Le => "<=",
+            Self::Gt => ">",
+            Self::Ge => ">=",
+        }
+    }
+
     pub fn accepts(self, t: Ty) -> bool {
         !matches!(t, Ty::Union(_))
             && (matches!(self, Self::Eq | Self::Ne) || matches!(t, Ty::Number | Ty::Text))
@@ -339,6 +350,17 @@ pub enum Arithmetic {
     Pow,
 }
 impl Arithmetic {
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::Rem => "%",
+            Self::Pow => "^",
+        }
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             Self::Add => "add",
